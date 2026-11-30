@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOOKS = os.path.join(CORE, "hooks")
@@ -29,6 +30,13 @@ def bash(hook, command, cwd="/tmp"):
 
 class Outbound(unittest.TestCase):
     H = "outbound-guard.py"
+
+    def setUp(self):
+        home = tempfile.TemporaryDirectory()  # why: keep the developer's own pack denylist out of these tests
+        self.addCleanup(home.cleanup)
+        patch = mock.patch.dict(os.environ, CLAUDE_HOME=home.name)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def test_jira_writes_ask(self):
         for tool in ("createJiraIssue", "editJiraIssue", "addOrEditJiraIssueComment", "transitionJiraIssue", "executeWrite"):
@@ -56,6 +64,13 @@ class Outbound(unittest.TestCase):
             self.assertEqual(run(self.H, "Bash", {"command": "gh pr comment 1 -b sesame"}, env=env), "deny")
             self.assertEqual(run(self.H, "Bash", {"command": "gh pr comment 1 -b hello"}, env=env), "ask")
 
+    def test_a_broken_check_still_asks(self):
+        with tempfile.TemporaryDirectory() as checks:
+            with open(os.path.join(checks, "broken.py"), "w") as f:
+                f.write("def check(text, cwd):\n    raise TimeoutError\n")
+            env = dict(os.environ, OUTBOUND_CHECKS_DIR=checks)
+            self.assertEqual(run(self.H, "Bash", {"command": "git push"}, env=env), "ask")
+
     def test_pack_checks_warn_without_blocking(self):
         with tempfile.TemporaryDirectory() as checks:
             with open(os.path.join(checks, "nudge.py"), "w") as f:
@@ -78,6 +93,128 @@ class Outbound(unittest.TestCase):
             self.assertIn("Baskets (level is followed it)", out["permissionDecisionReason"])
             out = reason(self.H, "Bash", {"command": "gh pr comment 1 -b 'unrelated'"}, cwd=repo, env=env)
             self.assertNotIn("Knowledge map", out["permissionDecisionReason"])
+
+
+class PublicPush(unittest.TestCase):
+    """The public-push check: a push to a public repository is scanned against each pack's denylist."""
+    H = "outbound-guard.py"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        t = self.tmp.name
+        self.home, self.pack, self.repo = (os.path.join(t, n) for n in ("home", "pack", "repo"))
+        os.makedirs(self.home)
+        os.makedirs(self.pack)
+        with open(os.path.join(self.home, "workflow-packs"), "w") as f:
+            f.write(self.pack + "\n")
+        bin_dir = os.path.join(t, "bin")
+        os.makedirs(bin_dir)
+        self.gh = os.path.join(bin_dir, "gh")
+        self.visibility("PUBLIC")
+        self.env = dict(os.environ, CLAUDE_HOME=self.home, PATH=bin_dir + os.pathsep + os.environ["PATH"],
+                        GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+        subprocess.run(["git", "init", "-q", "--bare", os.path.join(t, "remote.git")], check=True)
+        subprocess.run(["git", "clone", "-q", os.path.join(t, "remote.git"), self.repo], check=True, capture_output=True)
+        self.commit("README.md", "hello\n")
+        self.git("push", "-q", "origin", "HEAD")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def visibility(self, value):
+        with open(self.gh, "w") as f:
+            f.write(f"#!/bin/sh\necho {value}\n")
+        os.chmod(self.gh, 0o755)
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", self.repo, *args], check=True, capture_output=True, env=self.env)
+
+    def commit(self, name, text):
+        with open(os.path.join(self.repo, name), "w") as f:
+            f.write(text)
+        self.git("add", name)
+        self.git("commit", "-q", "-m", name)
+
+    def denylist(self, text):
+        with open(os.path.join(self.pack, "outbound-denylist.txt"), "w") as f:
+            f.write(text)
+
+    def push(self):
+        return reason(self.H, "Bash", {"command": "git push origin HEAD"}, cwd=self.repo, env=self.env)
+
+    def test_denylisted_word_denies_and_names_the_file(self):
+        self.denylist("# workplace names\nAcmeCorp\n")
+        self.commit("notes.md", "Ran it for acmecorp today.\n")
+        out = self.push()
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("notes.md", out["permissionDecisionReason"])
+        self.assertNotIn("acmecorp", out["permissionDecisionReason"].lower())
+
+    def test_denylisted_word_in_a_cd_then_push_command_denies(self):
+        self.denylist("AcmeCorp\n")
+        self.commit("notes.md", "AcmeCorp\n")
+        out = reason(self.H, "Bash", {"command": f"cd {self.repo} && git push"}, cwd="/tmp", env=self.env)
+        self.assertEqual(out["permissionDecision"], "deny")
+
+    def test_clean_push_asks_as_before(self):
+        self.denylist("AcmeCorp\n")
+        self.commit("notes.md", "Nothing to see; acmecorpus is a different word.\n")
+        out = self.push()
+        self.assertEqual(out["permissionDecision"], "ask")
+
+    def test_no_denylist_stays_silent(self):
+        self.commit("notes.md", "AcmeCorp\n")
+        self.assertEqual(self.push()["permissionDecision"], "ask")
+
+    def test_private_repository_is_not_scanned(self):
+        self.denylist("AcmeCorp\n")
+        self.visibility("PRIVATE")
+        self.commit("notes.md", "AcmeCorp\n")
+        self.assertEqual(self.push()["permissionDecision"], "ask")
+
+    def test_word_joined_by_an_underscore_denies(self):
+        self.denylist("AcmeCorp\n")
+        self.commit("notes.md", "see acmecorp_api\n")
+        self.assertEqual(self.push()["permissionDecision"], "deny")
+
+    def test_a_word_in_a_file_path_is_masked_in_the_reason(self):
+        self.denylist("AcmeCorp\n")
+        self.commit("acmecorp-notes.md", "hello\n")
+        out = self.push()
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("***-notes.md", out["permissionDecisionReason"])
+        self.assertNotIn("acmecorp", out["permissionDecisionReason"].lower())
+
+    def test_a_non_ascii_path_is_named(self):
+        self.denylist("AcmeCorp\n")
+        self.commit("café.md", "AcmeCorp\n")
+        self.assertIn("café.md", self.push()["permissionDecisionReason"])
+
+    def test_a_line_starting_with_plus_plus_does_not_hide_later_lines(self):
+        self.denylist("AcmeCorp\n")
+        self.commit("notes.md", "++ counter\nAcmeCorp\n")
+        self.assertEqual(self.push()["permissionDecision"], "deny")
+
+    def test_noprefix_config_does_not_hide_files(self):
+        self.denylist("AcmeCorp\n")
+        self.git("config", "diff.noprefix", "true")
+        self.commit("notes.md", "AcmeCorp\n")
+        self.assertEqual(self.push()["permissionDecision"], "deny")
+
+    def test_pushing_another_branch_is_scanned(self):
+        self.denylist("AcmeCorp\n")
+        self.git("switch", "-q", "-c", "feat")
+        self.commit("notes.md", "AcmeCorp\n")
+        self.git("switch", "-q", "-")
+        out = reason(self.H, "Bash", {"command": "git push origin feat"}, cwd=self.repo, env=self.env)
+        self.assertEqual(out["permissionDecision"], "deny")
+
+    def test_a_failing_gh_stays_silent(self):
+        self.denylist("AcmeCorp\n")
+        with open(self.gh, "w") as f:
+            f.write("#!/bin/sh\nexit 1\n")
+        self.commit("notes.md", "AcmeCorp\n")
+        self.assertEqual(self.push()["permissionDecision"], "ask")
 
 
 class Git(unittest.TestCase):
