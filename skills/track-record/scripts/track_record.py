@@ -79,18 +79,6 @@ def work_repos(root, login):
     return out
 
 
-def my_commits(repo, slug, login):
-    """Dates (YYYY-MM-DD, oldest first) of local commits under any email GitHub links to login in this repo."""
-    pages = gh("api", f"repos/{slug}/commits?author={login}&per_page=100", "--paginate", "--slurp")
-    emails = {c["commit"]["author"]["email"].lower() for page in pages or [] for c in page}
-    out = []
-    for line in git(repo, "log", "--reverse", "--format=%ae %ad", "--date=short").splitlines():
-        email, date = line.rsplit(" ", 1)
-        if email.lower() in emails:
-            out.append(date)
-    return out
-
-
 def report_dir():
     return os.environ.get("TRACK_RECORD_DIR") or os.path.expanduser("~/.claude/report")
 
@@ -178,12 +166,12 @@ def collect(root):
     for path, slug in work_repos(root, login):
         project = slug.split("/")[1]
         try:
-            commits, prs = my_commits(path, slug, login), merged_prs(project, slug, login)
+            prs = merged_prs(project, slug, login)
             reviews = reviews_given(project, slug, login)
         except GhError as e:
             skip(slug, e)
             continue
-        data["projects"].append({"name": project, "slug": slug, "path": path, "commits": commits})
+        data["projects"].append({"name": project, "slug": slug, "path": path})
         data["prs"] += prs
         data["reviews"] += reviews
         data["areas"] += known_areas(project, path)
@@ -368,10 +356,10 @@ def link(url, text):
     return f'<a href="{esc(url)}">{esc(text)}</a>'
 
 
-def colours(projects):
-    """Each project keeps one colour slot, in name order, so a colour always means the same project.
-    Past eight projects the rest fold into Other, the eighth slot."""
-    names = sorted(projects)
+def colours(activity):
+    """{project: merged PRs plus reviews} -> one colour slot per project with any, most active first, so the
+    busiest projects get their own colour. Past eight projects the rest fold into Other, the eighth slot."""
+    names = sorted((n for n, c in activity.items() if c), key=lambda n: (-activity[n], n))
     slots = {n: i for i, n in enumerate(names[:7])}
     for n in names[7:]:
         slots[n] = 7
@@ -566,7 +554,10 @@ def repo_tiles(data, slots):
 
 
 def render(data, today, sections=()):
-    slots, keys = colours([p["name"] for p in data["projects"]])
+    activity = {}
+    for item in data["prs"] + data["reviews"]:
+        activity[item["project"]] = activity.get(item["project"], 0) + 1
+    slots, keys = colours(activity)
     q = quality(data["prs"])
     reworked = [p for p in data["prs"] if p["rework"]]
     changes = [p for p in data["prs"] if p["changes_requested"]]
@@ -575,11 +566,7 @@ def render(data, today, sections=()):
     have = impact_lines()
     rate = f"{round(q['rework_rate'] * 100)}%" if q["rework_rate"] is not None else "n/a"
     parts = [
-        f"<h1>Track record</h1><p>{esc(data['login'])}, worked out on {today} from git, gh, the knowledge map and "
-        f"the grade ledger across {len(data['projects'])} work repositories"
-        + "".join(f"{'; ' if i else ': '}{esc(p['name'])}" + (f" (your commits {p['commits'][0][:7]} to {p['commits'][-1][:7]})"
-                  if p["commits"] else "") for i, p in enumerate(data["projects"])) + ". Every number links to its evidence. "
-        "The snapshot (snapshot.json) keeps only counts, area names, levels, grades and impact lines.</p>",
+        "<h1>Track record</h1>",
         repo_tiles(data, slots),
         f"<h2>Output{tag(True)}</h2><p>Merged PRs per month, stacked by project.</p>",
         legend(keys), stacked_bars(per_month(data["prs"], "merged"), slots, "merged PRs"), month_table(data["prs"], "merged", "merged PR", "output"),

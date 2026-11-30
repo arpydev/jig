@@ -69,15 +69,13 @@ def write_ledger(repo, rows):
 class FakeGh:
     """Answers the gh calls track_record makes, from fixed fictional JSON."""
 
-    def __init__(self, emails=(), prs=(), reviews=()):
-        self.emails, self.prs, self.reviews, self.calls = list(emails), list(prs), list(reviews), []
+    def __init__(self, prs=(), reviews=()):
+        self.prs, self.reviews, self.calls = list(prs), list(reviews), []
 
     def __call__(self, *args):
         self.calls.append(args)
         if args[:2] == ("api", "user"):
             return {"login": LOGIN}
-        if args[0] == "api" and "/commits" in args[1]:
-            return [[{"commit": {"author": {"email": e}}} for e in self.emails]]
         if args[:2] == ("api", "graphql") and any("reviewed-by:" in a for a in args):
             return {"data": {"search": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": self.reviews}}}
         if args[:2] == ("api", "graphql") and any("is:merged" in a for a in args):
@@ -153,14 +151,6 @@ class Scope(Base):
         make_repo(self.root, "shop", "git@github-work:acme-fictional/shop.git")
         self.assertEqual([slug for _, slug in tr.work_repos(self.root, LOGIN)], ["acme-fictional/shop"])
 
-    def test_commits_count_every_email_github_links_to_the_developer_and_no_one_elses(self):
-        repo = make_repo(self.root, "shop", "git@github.com:acme-fictional/shop.git")
-        commit(repo, "one", "Dev Fictional", "dev@work.example.com", "2026-03-02")
-        commit(repo, "two", "Dev F", "dev@home.example.com", "2026-04-03")
-        commit(repo, "three", "Other Person", "other@example.com", "2026-04-04")
-        self.use(FakeGh(emails=["dev@work.example.com", "dev@home.example.com", "dev@work.example.com"]))
-        self.assertEqual(tr.my_commits(repo, "acme-fictional/shop", LOGIN), ["2026-03-02", "2026-04-03"])
-
 
 class Failures(Base):
     def test_a_repository_gh_cannot_read_is_skipped_and_named(self):
@@ -170,10 +160,10 @@ class Failures(Base):
         class OneRepoFails(FakeGh):
             def __call__(self, *args):
                 if any("acme-fictional/gone" in a for a in args):
-                    raise tr.GhError("gh api repos/acme-fictional/gone/commits failed: HTTP 404")
+                    raise tr.GhError("gh api graphql failed: HTTP 404")
                 return super().__call__(*args)
 
-        self.use(OneRepoFails(emails=["dev@work.example.com"], prs=[pr(1, "2026-03-05")]))
+        self.use(OneRepoFails(prs=[pr(1, "2026-03-05")]))
         err = io.StringIO()
         with redirect_stderr(err):
             snap = self.build()
@@ -183,7 +173,7 @@ class Failures(Base):
 
     def test_hitting_the_pr_limit_is_warned_about(self):
         self.work_repo()
-        self.use(FakeGh(emails=["dev@work.example.com"], prs=[pr(1, "2026-03-05"), pr(2, "2026-03-06")]))
+        self.use(FakeGh(prs=[pr(1, "2026-03-05"), pr(2, "2026-03-06")]))
         saved, tr.PR_LIMIT = tr.PR_LIMIT, 2
         self.addCleanup(setattr, tr, "PR_LIMIT", saved)
         err = io.StringIO()
@@ -195,7 +185,7 @@ class Failures(Base):
 class Signals(Base):
     def test_merged_prs_per_month_and_rework_rate_match_gh(self):
         self.work_repo()
-        self.use(FakeGh(emails=["dev@work.example.com"], prs=[
+        self.use(FakeGh(prs=[
             pr(1, "2026-03-05", reviews=[("rev-a", "COMMENTED", "2026-03-03T09:00:00")],
                commits=["2026-03-02T09:00:00", "2026-03-04T09:00:00"]),
             pr(2, "2026-03-20", reviews=[("rev-a", "CHANGES_REQUESTED", "2026-03-18T09:00:00"),
@@ -220,18 +210,18 @@ class Signals(Base):
                 page["data"]["search"]["pageInfo"] = {"hasNextPage": "after=p1" not in args, "endCursor": "p1"}
                 return page
 
-        self.use(Paged(emails=["dev@work.example.com"]))
+        self.use(Paged())
         self.assertEqual(self.build()["output"], {"2026-03": {"shop": 1}, "2026-04": {"shop": 1}})
 
     def test_reviews_per_month_use_each_reviews_own_date(self):
         self.work_repo()
-        self.use(FakeGh(emails=["dev@work.example.com"], reviews=[
+        self.use(FakeGh(reviews=[
             reviewed(7, "2026-03-30", "2026-04-02"), reviewed(8, "2026-04-20")]))
         self.assertEqual(self.build()["reviews"], {"2026-03": {"shop": 1}, "2026-04": {"shop": 2}})
 
     def test_reviews_are_searched_per_repository_without_the_developers_own_prs(self):
         self.work_repo()
-        fake = self.use(FakeGh(emails=["dev@work.example.com"]))
+        fake = self.use(FakeGh())
         self.build()
         searches = [a for call in fake.calls for a in call if "reviewed-by:" in a]
         self.assertEqual(searches, [f"q=repo:acme-fictional/shop is:pr reviewed-by:{LOGIN} -author:{LOGIN}"])
@@ -248,13 +238,13 @@ class Signals(Base):
                 nodes = [reviewed(1, "2026-03-02")] if more else [reviewed(2, "2026-04-02")]
                 return {"data": {"search": {"nodes": nodes, "pageInfo": {"hasNextPage": more, "endCursor": "r1"}}}}
 
-        self.use(Paged(emails=["dev@work.example.com"]))
+        self.use(Paged())
         self.assertEqual(self.build()["reviews"], {"2026-03": {"shop": 1}, "2026-04": {"shop": 1}})
 
     def test_breadth_lists_areas_at_can_explain_or_above_and_folders_prs_changed(self):
         self.work_repo()
         write_map(self.root, "shop", [("Baskets", "can explain"), ("Search", "followed it"), ("Checkout", "can teach")])
-        self.use(FakeGh(emails=["dev@work.example.com"], prs=[
+        self.use(FakeGh(prs=[
             pr(1, "2026-03-05", files=["src/a.py", "infra/stack.ts", "README.md"]),
             pr(2, "2026-03-06", files=["src/b.py", "docs/x.md"]),
         ]))
@@ -266,7 +256,7 @@ class Signals(Base):
     def test_grades_over_time_and_blind_grade_agreement_match_the_ledger(self):
         repo = self.work_repo()
         write_ledger(repo, [("2026-04-01", "#2", "F", "D"), ("2026-05-01", "#3", "A", "C"), ("2026-06-01", "#4", "C", "")])
-        self.use(FakeGh(emails=["dev@work.example.com"]))
+        self.use(FakeGh())
         snap = self.build()
         self.assertEqual(snap["grades"], [{"date": "2026-04-01", "project": "shop", "grade": "F", "dev": "D"},
                                           {"date": "2026-05-01", "project": "shop", "grade": "A", "dev": "C"},
@@ -279,7 +269,7 @@ class Snapshot(Base):
         repo = self.work_repo()
         write_map(self.root, "shop", [("Baskets", "can explain")])
         write_ledger(repo, [("2026-04-01", "#2", "B", "B")])
-        self.use(FakeGh(emails=["dev@work.example.com"], prs=[
+        self.use(FakeGh(prs=[
             pr(41, "2026-03-05", title="ABC-123 Fix the fictional basket for Partnerco",
                reviews=[("rev-a", "APPROVED", "2026-03-04T09:00:00")], files=["src/a.py"]),
         ]))
@@ -297,7 +287,7 @@ class Snapshot(Base):
         repo = self.work_repo()
         write_map(self.root, "shop", [("Baskets", "can explain")])
         write_ledger(repo, [("2026-04-01", "#2", "B", "B")])
-        self.use(FakeGh(emails=["dev@work.example.com"], prs=[pr(41, "2026-03-05")]))
+        self.use(FakeGh(prs=[pr(41, "2026-03-05")]))
         tr.impact("https://github.com/acme-fictional/shop/pull/41", "Cut checkout errors")
         os.makedirs(self.out, exist_ok=True)
         with open(os.path.join(self.out, "aliases.json"), "w") as f:
@@ -313,7 +303,7 @@ class Page(Base):
         repo = self.work_repo()
         write_map(self.root, "shop", [("Baskets", "can explain")])
         write_ledger(repo, [("2026-04-01", "#2", "B", "C")])
-        self.use(FakeGh(emails=["dev@work.example.com"], prs=[
+        self.use(FakeGh(prs=[
             pr(1, "2026-03-05", title="Stop <script>alert(1)</script> in names",
                reviews=[("rev-a", "CHANGES_REQUESTED", "2026-03-04T09:00:00")], commits=["2026-03-04T12:00:00"]),
             pr(2, "2026-04-05"),
@@ -355,7 +345,7 @@ class PackSections(Base):
     def build_with(self, sections):
         self.work_repo()
         install_pack(os.environ["CLAUDE_HOME"], "acme", sections)
-        self.use(FakeGh(emails=["dev@work.example.com"], prs=[pr(1, "2026-03-05"), pr(2, "2026-04-05")]))
+        self.use(FakeGh(prs=[pr(1, "2026-03-05"), pr(2, "2026-04-05")]))
         err = io.StringIO()
         with redirect_stderr(err):
             snap = self.build()
@@ -393,7 +383,7 @@ class PackSections(Base):
 
     def test_with_no_packs_installed_there_are_no_sections(self):
         self.work_repo()
-        self.use(FakeGh(emails=["dev@work.example.com"]))
+        self.use(FakeGh())
         self.assertEqual(self.build()["sections"], {})
 
 
@@ -408,11 +398,11 @@ class Tiles(Base):
                     return {"data": {"search": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}}
                 return super().__call__(*args)
 
-        self.use(IdleHasNone(emails=["dev@work.example.com"], prs=[pr(1, "2026-03-05"), pr(2, "2026-04-05")],
+        self.use(IdleHasNone(prs=[pr(1, "2026-03-05"), pr(2, "2026-04-05")],
                                     reviews=[reviewed(7, "2026-03-30", "2026-04-02"), reviewed(8, "2026-04-20")]))
         self.build()
         page = self.page()
-        top = page[page.index("</h1>"):page.index("<h2>Output")].split("</p>", 1)[1]
+        top = page[page.index("</h1>"):page.index("<h2>Output")]
         self.assertIn('<a class="value" href="#output">2</a><span class="label">merged PRs</span>', top)
         search = "https://github.com/acme-fictional/shop/pulls?q=is%3Apr+is%3Amerged+author%3Adev-fictional"
         self.assertIn(f'<a class="value" href="{search}">2</a>', top)
@@ -424,10 +414,19 @@ class Tiles(Base):
         self.assertIn('id="reviewing"', page)
 
 
+class Colours(unittest.TestCase):
+    def test_the_most_active_projects_get_colours_and_idle_ones_none(self):
+        activity = {f"p{n}": n for n in range(1, 10)} | {"idle": 0}
+        slots, keys = tr.colours(activity)
+        self.assertEqual([n for n, _ in keys], ["p9", "p8", "p7", "p6", "p5", "p4", "p3", "Other"])
+        self.assertEqual((slots["p2"], slots["p1"]), (7, 7))
+        self.assertNotIn("idle", slots)
+
+
 class Impact(Base):
     def test_missing_lists_prs_with_no_impact_line_until_one_is_added(self):
         self.work_repo()
-        self.use(FakeGh(emails=["dev@work.example.com"], prs=[pr(1, "2026-03-05"), pr(2, "2026-03-06")]))
+        self.use(FakeGh(prs=[pr(1, "2026-03-05"), pr(2, "2026-03-06")]))
         url1, url2 = (f"https://github.com/acme-fictional/shop/pull/{n}" for n in (1, 2))
         self.assertEqual([p["url"] for p in tr.missing(self.root)], [url1, url2])
         tr.impact(url1, "Made refunds same-day")
