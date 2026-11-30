@@ -23,7 +23,7 @@ Done when the page is rebuilt and every PR `missing` listed has a line or was sk
 
 ## What the page shows
 
-- **Output**: merged PRs per month, stacked by project.
+- **Output**: tiles with the total merged PRs and reviews given, and one per repository with its PRs and reviews, then merged PRs per month, stacked by project.
 - **Breadth**: knowledge-map areas at "can explain" or above, against the top-level folders the merged PRs changed.
 - **Reviewing**: reviews given on other people's PRs per month, dated by each review.
 - **Quality**: rework rate (reviewed PRs with commits pushed after the first review) and PRs that got "changes requested".

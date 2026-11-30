@@ -24,6 +24,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.parse
 
 SKILLS = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 
@@ -475,7 +476,7 @@ def tag(in_snapshot):
     return f'<span class="tag">{"In the snapshot" if in_snapshot else "Page only"}</span>'
 
 
-def month_table(items, date_key, label):
+def month_table(items, date_key, label, anchor=""):
     """The table view behind a chart: every count with the links it is made of."""
     rows = {}
     for item in sorted(items, key=lambda i: i[date_key]):
@@ -483,7 +484,8 @@ def month_table(items, date_key, label):
     body = "".join(f"<tr><td>{esc(m)}</td><td>{esc(p)}</td><td>{len(its)}</td><td>"
                    + ", ".join(link(i["url"], i.get("title") or i["url"].rsplit("/", 1)[-1]) for i in its)
                    + "</td></tr>" for (m, p), its in rows.items())
-    return (f"<details><summary>Table view: every {esc(label)} with its link</summary><table><tr><th>Month</th>"
+    opened = f'<details id="{esc(anchor)}">' if anchor else "<details>"
+    return (f"{opened}<summary>Table view: every {esc(label)} with its link</summary><table><tr><th>Month</th>"
             f"<th>Project</th><th>Count</th><th>Evidence</th></tr>{body}</table></details>")
 
 
@@ -537,6 +539,32 @@ def pack_sections(data):
     return out
 
 
+def repo_tiles(data, slots):
+    """Total merged PRs and reviews given, then one tile per repository with either, most PRs first.
+    Each repository's counts link to their GitHub searches."""
+    prs, reviews = {}, {}
+    for p in data["prs"]:
+        prs[p["project"]] = prs.get(p["project"], 0) + 1
+    for r in data["reviews"]:
+        reviews[r["project"]] = reviews.get(r["project"], 0) + 1
+    slugs = {p["name"]: p["slug"] for p in data["projects"]}
+    login = data["login"]
+    merged_q = urllib.parse.urlencode({"q": f"is:pr is:merged author:{login}"})
+    review_q = urllib.parse.urlencode({"q": f"is:pr reviewed-by:{login} -author:{login}"})
+    reviewed_prs = len({r["url"] for r in data["reviews"]})
+    tiles = [f'<div class="tile"><a class="value" href="#output">{len(data["prs"])}</a>'
+             '<span class="label">merged PRs</span></div>',
+             f'<div class="tile"><a class="value" href="#reviewing">{len(data["reviews"])}</a>'
+             f'<span class="label">reviews given on {reviewed_prs} PRs</span></div>']
+    for project in sorted(set(prs) | set(reviews), key=lambda p: (-prs.get(p, 0), -reviews.get(p, 0), p)):
+        base = f"https://github.com/{slugs[project]}/pulls"
+        tiles.append(f'<div class="tile"><a class="value" href="{esc(f"{base}?{merged_q}")}">{prs.get(project, 0)}</a>'
+                     f'<span class="label"><span class="swatch" style="background: var(--series-{slots[project] + 1})">'
+                     f'</span>{esc(project)} · <a href="{esc(f"{base}?{review_q}")}">{reviews.get(project, 0)} review{"" if reviews.get(project) == 1 else "s"}</a>'
+                     "</span></div>")
+    return '<div class="tiles">' + "".join(tiles) + "</div>"
+
+
 def render(data, today, sections=()):
     slots, keys = colours([p["name"] for p in data["projects"]])
     q = quality(data["prs"])
@@ -552,10 +580,11 @@ def render(data, today, sections=()):
         + "".join(f"{'; ' if i else ': '}{esc(p['name'])}" + (f" (your commits {p['commits'][0][:7]} to {p['commits'][-1][:7]})"
                   if p["commits"] else "") for i, p in enumerate(data["projects"])) + ". Every number links to its evidence. "
         "The snapshot (snapshot.json) keeps only counts, area names, levels, grades and impact lines.</p>",
+        repo_tiles(data, slots),
         f"<h2>Output{tag(True)}</h2><p>Merged PRs per month, stacked by project.</p>",
-        legend(keys), stacked_bars(per_month(data["prs"], "merged"), slots, "merged PRs"), month_table(data["prs"], "merged", "merged PR"),
+        legend(keys), stacked_bars(per_month(data["prs"], "merged"), slots, "merged PRs"), month_table(data["prs"], "merged", "merged PR", "output"),
         f"<h2>Reviewing{tag(True)}</h2><p>Reviews given on other people's PRs, dated by each review.</p>",
-        legend(keys), stacked_bars(per_month(data["reviews"], "date"), slots, "reviews"), month_table(data["reviews"], "date", "review"),
+        legend(keys), stacked_bars(per_month(data["reviews"], "date"), slots, "reviews"), month_table(data["reviews"], "date", "review", "reviewing"),
         f"<h2>Quality{tag(True)}</h2><p>Rework is a PR with commits pushed after its first review, "
         "out of the PRs that had a review.</p><div class=\"tiles\">"
         f'<div class="tile"><a class="value" href="#reworked">{rate}</a><span class="label">rework rate '
