@@ -7,8 +7,9 @@ Draws a TypeScript state machine as states joined by the transitions the code al
 The kind bundles no TypeScript. `extract.mjs` runs `python3 ~/.claude/skills/ast/scripts/ast_tool.py find typescript` for the repository the file is in, and uses the compiler it prints.
 
 - **Exit 3 from the lookup**: none or several compilers are installed. Follow the `ast` skill: ask the developer, save their pick, run again.
-- **Exit 3 naming TypeScript 7**: TypeScript 7 has no stable JS API. Ask the developer for a TypeScript 5.x folder; if they have none, suggest `pnpm add typescript@5 --dir <temp folder>`. Pass it with `--typescript <path>/node_modules/typescript`.
-- **Exit 3 naming another tool** (such as `ts-morph` saved as the pick): pass a TypeScript 5.x folder with `--typescript <path>` the same way.
+- **Exit 3 saying a version has no JS API**: the loader tests the compiler for the functions the kinds call, not its version number. Ask the developer for a folder whose TypeScript has them; if they have none, suggest `pnpm add typescript@5 --dir ~/.cache/jig/typescript-5` (a temp folder gets cleared by the OS). Save it with the `ast` skill, or pass it once with `--typescript <path>/node_modules/typescript`.
+- **Exit 3 naming another tool** (such as `ts-morph` saved as the pick): pass a TypeScript folder with the JS API with `--typescript <path>` the same way.
+- **A warning that the repository's own TypeScript now has the JS API**: the run still succeeds. Follow the `ast` skill's "Keep the best tool".
 
 ## Extract
 

@@ -181,7 +181,7 @@ class CompilerLookupTest(unittest.TestCase):
             json.dump({"name": "typescript", "version": "7.0.1"}, f)
         r = self.extract()
         self.assertEqual((r.returncode, r.stdout), (3, ""))
-        self.assertIn("TypeScript 7.0.1 has no stable JS API", r.stderr)
+        self.assertIn("TypeScript 7.0.1 has no JS API", r.stderr)
         r = self.extract("--typescript", typescript5())
         self.assertEqual(r.returncode, 0, r.stderr)
 
