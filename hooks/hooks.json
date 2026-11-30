@@ -5,6 +5,7 @@
     "git-guard.py",
     "outbound-guard.py",
     "outbound-checks/knowledge.py",
+    "outbound-checks/public-push.py",
     "docs-guard.py",
     "update-check.py"
   ],
