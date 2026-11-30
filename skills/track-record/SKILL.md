@@ -28,6 +28,7 @@ Done when the page is rebuilt and every PR `missing` listed has a line or was sk
 - **Reviewing**: reviews given on other people's PRs per month, dated by each review.
 - **Quality**: rework rate (reviewed PRs with commits pushed after the first review) and PRs that got "changes requested".
 - **Independence**: grades over time, and how often the developer's blind grade is within one letter of the grader's.
+- **Pack sections**: any section an installed pack adds. A pack lists section scripts in its `pack.json` under `trackRecordSections`; each defines `section(data)` and returns `None` or `{"title", "html", "snapshot"}`, where `snapshot` is `None` for a page-only section. A section that fails or has a `<script>` tag is skipped and named.
 
 Left out on purpose: time to merge (it measures reviewers), lines and commit counts, and escaped defects and cycle time (they need tracker work items).
 
