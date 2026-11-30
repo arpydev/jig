@@ -8,15 +8,16 @@ confirmation are not matched, because the hook sees only the command
 that runs the script.
 
 Packs add text checks without changing this file: every outbound-checks/*.py next to this hook
-(OUTBOUND_CHECKS_DIR overrides the folder) may define check(text), returning a reason to deny the
-write or None, such as a pack's check that denies anything that looks like a real customer identifier,
-and warn(text, cwd), returning lines to add to the prompt without blocking, such as the core's
+(OUTBOUND_CHECKS_DIR overrides the folder) may define check(text) or check(text, cwd), returning a
+reason to deny the write or None, such as a pack's check that denies anything that looks like a real
+customer identifier, or the core's public-push check, and warn(text, cwd), returning lines to add to the prompt without blocking, such as the core's
 knowledge-map check.
 
 Never breaks a session: any error means it stays silent and the normal permission flow applies.
 """
 import glob
 import importlib.util
+import inspect
 import json
 import os
 import re
@@ -79,7 +80,13 @@ def outbound_text_check(text: str, cwd: str, ask_reason: str):
     """Deny on the first check's reason; otherwise ask, with every check's warnings added."""
     modules = list(checks())
     for module in modules:
-        reason = getattr(module, "check", lambda _: None)(text)
+        check = getattr(module, "check", None)
+        if not check:
+            continue
+        try:
+            reason = check(text, cwd) if len(inspect.signature(check).parameters) > 1 else check(text)
+        except Exception:
+            continue  # why: a broken check must not cost the push its "ask" prompt
         if reason:
             return ("deny", reason)
     warnings = []
