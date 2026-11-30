@@ -93,8 +93,7 @@ def report_dir():
 
 PR_LIMIT = 1000  # why: GitHub search returns at most 1,000 results
 
-# why: not `gh pr list --json commits`, which asks for 100 authors on each commit and goes over
-# GitHub's 500,000-node limit on a busy repository; only each commit's date is needed here
+# why: `gh pr list --json commits` asks for 100 authors per commit, over GitHub's 500,000-node limit
 PRS_QUERY = """query($q: String!, $after: String) {
   search(query: $q, type: ISSUE, first: 50, after: $after) {
     nodes { ... on PullRequest { number title url mergedAt
