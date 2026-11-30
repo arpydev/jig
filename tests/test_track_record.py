@@ -78,8 +78,10 @@ class FakeGh:
             return {"login": LOGIN}
         if args[0] == "api" and "/commits" in args[1]:
             return [[{"commit": {"author": {"email": e}}} for e in self.emails]]
-        if args[:2] == ("pr", "list"):
-            return self.prs
+        if args[:2] == ("api", "graphql") and any(a.startswith("q=repo:") for a in args):
+            return {"data": {"search": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
+                {**p, "reviews": {"nodes": p["reviews"]}, "files": {"nodes": p["files"]},
+                 "commits": {"nodes": [{"commit": c} for c in p["commits"]]}} for p in self.prs]}}}
         if args[:2] == ("api", "graphql"):
             return {"data": {"user": {"contributionsCollection": {"pullRequestReviewContributions": {
                 "nodes": self.reviews, "pageInfo": {"hasNextPage": False, "endCursor": None}}}}}}
@@ -200,6 +202,21 @@ class Signals(Base):
         self.assertEqual(snap["quality"], {"reviewed_prs": 2, "reworked_prs": 1, "rework_rate": 0.5,
                                            "changes_requested_prs": 1})
 
+    def test_merged_prs_are_read_from_every_search_page(self):
+        self.work_repo()
+
+        class Paged(FakeGh):
+            def __call__(self, *args):
+                if not any(a.startswith("q=repo:") for a in args):
+                    return super().__call__(*args)
+                self.prs = [pr(2, "2026-04-02")] if "after=p1" in args else [pr(1, "2026-03-05")]
+                page = super().__call__(*args)
+                page["data"]["search"]["pageInfo"] = {"hasNextPage": "after=p1" not in args, "endCursor": "p1"}
+                return page
+
+        self.use(Paged(emails=["dev@work.example.com"]))
+        self.assertEqual(self.build()["output"], {"2026-03": {"shop": 1}, "2026-04": {"shop": 1}})
+
     def test_reviews_per_month_use_each_reviews_own_date(self):
         self.work_repo()
 
@@ -233,7 +250,7 @@ class Signals(Base):
 
         class Paged(FakeGh):
             def __call__(self, *args):
-                if args[:2] != ("api", "graphql"):
+                if args[:2] != ("api", "graphql") or any(a.startswith("q=repo:") for a in args):
                     return super().__call__(*args)
                 self.calls.append(args)
                 first = "from=2024-06-01T00:00:00Z" in args
