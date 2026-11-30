@@ -93,31 +93,38 @@ def report_dir():
 
 PR_LIMIT = 1000  # why: GitHub search returns at most 1,000 results
 
-# why: `gh pr list --json commits` asks for 100 authors per commit, over GitHub's 500,000-node limit
-PRS_QUERY = """query($q: String!, $after: String) {
+SEARCH_QUERY = """query($q: String!, $after: String) {
   search(query: $q, type: ISSUE, first: 50, after: $after) {
-    nodes { ... on PullRequest { number title url mergedAt
-      reviews(first: 100) { nodes { author { login } state submittedAt } }
-      commits(first: 100) { nodes { commit { committedDate } } }
-      files(first: 100) { nodes { path } } } }
+    nodes { ... on PullRequest { %s } }
     pageInfo { hasNextPage endCursor } } }"""
+
+# why: `gh pr list --json commits` asks for 100 authors per commit, over GitHub's 500,000-node limit
+MERGED_FIELDS = """number title url mergedAt
+  reviews(first: 100) { nodes { author { login } state submittedAt } }
+  commits(first: 100) { nodes { commit { committedDate } } }
+  files(first: 100) { nodes { path } }"""
+
+
+def search_prs(q, fields):
+    """Every PR a GitHub search finds, read 50 at a time, with the GraphQL fields asked for."""
+    out, after = [], None
+    while True:
+        args = ["api", "graphql", "-f", f"query={SEARCH_QUERY % fields}", "-f", f"q={q}"]
+        if after:
+            args += ["-f", f"after={after}"]
+        page = gh(*args)["data"]["search"]
+        out += page["nodes"]
+        if not page["pageInfo"]["hasNextPage"]:
+            return out
+        after = page["pageInfo"]["endCursor"]
 
 
 def search_merged_prs(slug, login):
     """The developer's merged PRs in one repository as flat dicts: reviews, commits and files are lists."""
-    raw, after = [], None
-    while True:
-        args = ["api", "graphql", "-f", f"query={PRS_QUERY}", "-f", f"q=repo:{slug} is:pr is:merged author:{login}"]
-        if after:
-            args += ["-f", f"after={after}"]
-        page = gh(*args)["data"]["search"]
-        for p in page["nodes"]:
-            raw.append({**p, "reviews": (p.get("reviews") or {}).get("nodes") or [],
-                        "commits": [c["commit"] for c in (p.get("commits") or {}).get("nodes") or []],
-                        "files": (p.get("files") or {}).get("nodes") or []})
-        if not page["pageInfo"]["hasNextPage"]:
-            return raw
-        after = page["pageInfo"]["endCursor"]
+    return [{**p, "reviews": (p.get("reviews") or {}).get("nodes") or [],
+             "commits": [c["commit"] for c in (p.get("commits") or {}).get("nodes") or []],
+             "files": (p.get("files") or {}).get("nodes") or []}
+            for p in search_prs(f"repo:{slug} is:pr is:merged author:{login}", MERGED_FIELDS)]
 
 
 def merged_prs(project, slug, login):
@@ -140,38 +147,13 @@ def merged_prs(project, slug, login):
     return out
 
 
-REVIEWS_QUERY = """query($login: String!, $from: DateTime!, $to: DateTime!, $after: String) {
-  user(login: $login) { contributionsCollection(from: $from, to: $to) {
-    pullRequestReviewContributions(first: 100, after: $after) {
-      nodes { occurredAt pullRequest { url author { login } repository { nameWithOwner } } }
-      pageInfo { hasNextPage endCursor } } } } }"""
-
-
-def reviews_given(login, projects, since, today):
-    """One entry per review the developer gave on someone else's PR in a work repo, dated by the review.
-    projects maps a lower-case owner/name to its project name.
-    contributionsCollection spans at most a year, so the range is read a year at a time."""
-    out, start = [], since
-    while start <= today:
-        end = min(start + datetime.timedelta(days=364), today)
-        after = None
-        while True:
-            args = ["api", "graphql", "-f", f"query={REVIEWS_QUERY}", "-f", f"login={login}",
-                    "-f", f"from={start}T00:00:00Z", "-f", f"to={end}T23:59:59Z"]
-            if after:
-                args += ["-f", f"after={after}"]
-            page = gh(*args)["data"]["user"]["contributionsCollection"]["pullRequestReviewContributions"]
-            for n in page["nodes"]:
-                pr = n["pullRequest"]
-                slug = pr["repository"]["nameWithOwner"].lower()
-                author = (pr.get("author") or {}).get("login", "")
-                if slug in projects and author.lower() != login.lower():
-                    out.append({"project": projects[slug], "url": pr["url"], "date": n["occurredAt"][:10]})
-            if not page["pageInfo"]["hasNextPage"]:
-                break
-            after = page["pageInfo"]["endCursor"]
-        start = end + datetime.timedelta(days=1)
-    return out
+def reviews_given(project, slug, login):
+    """One entry per review the developer gave on someone else's PR in one repository, dated by the review."""
+    # why: not contributionsCollection, which counts organisation repositories only as restricted contributions
+    fields = f"url reviews(first: 100, author: {json.dumps(login)}) {{ nodes {{ submittedAt }} }}"
+    return [{"project": project, "url": p["url"], "date": r["submittedAt"][:10]}
+            for p in search_prs(f"repo:{slug} is:pr reviewed-by:{login} -author:{login}", fields)
+            for r in (p.get("reviews") or {}).get("nodes") or [] if r.get("submittedAt")]
 
 
 def collect_prs(root):
@@ -185,7 +167,7 @@ def collect_prs(root):
     return out
 
 
-def collect(root, today=None):
+def collect(root):
     """Everything the page and snapshot show, read live from git, gh, the knowledge map and the ledger."""
     login = gh("api", "user")["login"]
     data = {"login": login, "projects": [], "prs": [], "reviews": [], "areas": [], "grades": []}
@@ -193,17 +175,15 @@ def collect(root, today=None):
         project = slug.split("/")[1]
         try:
             commits, prs = my_commits(path, slug, login), merged_prs(project, slug, login)
+            reviews = reviews_given(project, slug, login)
         except GhError as e:
             skip(slug, e)
             continue
         data["projects"].append({"name": project, "slug": slug, "path": path, "commits": commits})
         data["prs"] += prs
+        data["reviews"] += reviews
         data["areas"] += known_areas(project, path)
         data["grades"] += graded_runs(project, path)
-    today = today or datetime.date.today()
-    dates = [d for p in data["projects"] for d in p["commits"]] + [p["merged"] for p in data["prs"]]
-    since = datetime.date.fromisoformat(min(dates)) if dates else today - datetime.timedelta(days=364)
-    data["reviews"] = reviews_given(login, {p["slug"].lower(): p["name"] for p in data["projects"]}, since, today)
     return data
 
 
@@ -355,7 +335,19 @@ a { color: inherit; }
 .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
 svg text { fill: var(--text-secondary); font-size: 11px; }
 svg .grid { stroke: var(--grid); stroke-width: 1; }
-svg .seg:hover { opacity: 0.8; }
+.chart { position: relative; }
+.chart svg { display: block; }
+.col { position: absolute; top: 0; bottom: 0; border-radius: 4px; outline: none; }
+.col:hover, .col:focus-visible { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+.col .tip { display: none; position: absolute; top: 0; left: 100%; z-index: 1; white-space: nowrap;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; font-size: 12px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%); }
+.col.flip .tip { left: auto; right: 100%; }
+.col:hover .tip, .col:focus-visible .tip { display: block; }
+.tip .head { color: var(--text-secondary); margin-bottom: 2px; }
+.tip .row { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); }
+.tip .row strong { color: var(--text-primary); min-width: 1.5em; text-align: right; }
+.tip .key { display: inline-block; width: 10px; height: 2px; border-radius: 1px; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 8px 0; }
 th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
 th { color: var(--text-secondary); font-weight: 600; }
@@ -399,7 +391,8 @@ def months_between(first, last):
 
 
 def stacked_bars(counts, slots, noun):
-    """Inline SVG: one bar per month, stacked by project, with a native tooltip on each segment."""
+    """Inline SVG: one bar per month, stacked by project. A transparent HTML column over each month shows
+    every project's count on hover or focus, with CSS only."""
     if not counts:
         return f'<p class="note">No {noun} yet.</p>'
     months = months_between(min(counts), max(counts))
@@ -411,6 +404,7 @@ def stacked_bars(counts, slots, noun):
     bar = min(32, band * 0.6)
     y = lambda v: top + (h - top - bottom) * (1 - v / ceiling)
     out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="{esc(noun)} per month">']
+    cols = []
     for v in range(0, ceiling + 1, step):
         out.append(f'<line class="grid" x1="{left}" x2="{w}" y1="{y(v):.1f}" y2="{y(v):.1f}"/>'
                    f'<text x="{left - 6}" y="{y(v) + 4:.1f}" text-anchor="end">{v}</text>')
@@ -428,12 +422,18 @@ def stacked_bars(counts, slots, noun):
             r = min(4, height / 2, bar / 2) if j == len(stack) - 1 else 0
             path = (f"M{x:.1f},{y1 + height:.1f} v{-(height - r):.1f} q0,{-r} {r},{-r} h{bar - 2 * r:.1f} "
                     f"q{r},0 {r},{r} v{height - r:.1f} z")
-            out.append(f'<path class="seg" d="{path}" fill="var(--series-{slots[project] + 1})">'
-                       f'<title>{esc(month)} · {esc(project)}: {n} {esc(noun)}</title></path>')
+            out.append(f'<path class="seg" d="{path}" fill="var(--series-{slots[project] + 1})"/>')
             base += n
         if len(months) <= 18 and base:
             out.append(f'<text x="{x + bar / 2:.1f}" y="{y(base) - 4:.1f}" text-anchor="middle">{base}</text>')
-    return "\n".join(out) + "</svg>"
+        if base:
+            rows = "".join(f'<div class="row"><span class="key" style="background: var(--series-{slots[p] + 1})"></span>'
+                           f'<strong>{n}</strong>{esc(p)}</div>' for p, n in reversed(stack))
+            flip = " flip" if i >= len(months) / 2 else ""
+            cols.append(f'<div class="col{flip}" tabindex="0" aria-label="{esc(month)}: {base} {esc(noun)}" '
+                        f'style="left: {100 * (left + band * i) / w:.2f}%; width: {100 * band / w:.2f}%">'
+                        f'<div class="tip"><div class="head">{esc(month)} · {base} {esc(noun)}</div>{rows}</div></div>')
+    return '<div class="chart">' + "\n".join(out) + "</svg>" + "".join(cols) + "</div>"
 
 
 def grade_chart(grades):
