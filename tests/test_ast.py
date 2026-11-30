@@ -27,8 +27,12 @@ class FixtureRepo(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def install(self, package):
-        d = os.path.join(self.root, "node_modules", package)
+    def install(self, package, folder=""):
+        if folder:
+            os.makedirs(os.path.join(self.root, folder), exist_ok=True)
+            with open(os.path.join(self.root, folder, "package.json"), "w") as f:
+                json.dump({"name": os.path.basename(folder)}, f)
+        d = os.path.join(self.root, folder, "node_modules", package)
         os.makedirs(d)
         with open(os.path.join(d, "package.json"), "w") as f:
             json.dump({"name": package, "version": "0.0.0-fixture"}, f)
@@ -39,8 +43,8 @@ class FixtureRepo(unittest.TestCase):
         with open(os.path.join(self.root, ".claude", "workflow.json"), "w") as f:
             json.dump(dict(SETTINGS, **extra), f)
 
-    def ast(self, *args):
-        return run(sys.executable, AST_TOOL, *args, "--repo", self.root)
+    def ast(self, *args, inside=""):
+        return run(sys.executable, AST_TOOL, *args, "--repo", os.path.join(self.root, inside))
 
 
 class FindTest(FixtureRepo):
@@ -68,6 +72,24 @@ class FindTest(FixtureRepo):
         self.assertEqual(r.returncode, 2)
         self.assertEqual(sorted(r.stdout.splitlines()), sorted([first, second]))
         self.assertIn("ask the developer", r.stderr)
+
+    def test_a_package_folders_tool_is_found_when_the_root_has_none(self):
+        path = self.install("typescript", "cdk")
+        r = self.ast("find", "typescript")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, path), r.stderr)
+
+    def test_tools_in_several_package_folders_are_all_listed(self):
+        first, second = self.install("typescript", "cdk"), self.install("typescript", "web/admin")
+        r = self.ast("find", "typescript")
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(sorted(r.stdout.splitlines()), sorted([first, second]))
+
+    def test_inside_a_package_its_own_tool_wins(self):
+        os.makedirs(os.path.join(self.root, "cdk", "lib"))
+        path = self.install("typescript", "cdk")
+        self.install("typescript", "web/admin")
+        r = self.ast("find", "typescript", inside="cdk/lib")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, path), r.stderr)
 
     def test_a_broken_settings_file_is_reported_not_read_as_nothing_saved(self):
         os.makedirs(os.path.join(self.root, ".claude"))
@@ -102,6 +124,16 @@ class SaveTest(FixtureRepo):
         with open(os.path.join(self.root, ".claude", "workflow.json")) as f:
             saved = json.load(f)
         self.assertEqual(saved, dict(SETTINGS, ast={"python": "libcst", "typescript": "tree-sitter-typescript"}))
+
+    def test_installed_lists_the_repositorys_own_tools_even_with_a_saved_pick(self):
+        path = self.install("typescript", "cdk")
+        self.settings(ast={"typescript": "/elsewhere/typescript"})
+        r = self.ast("installed", "typescript")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, path), r.stderr)
+
+    def test_installed_prints_nothing_when_the_repository_has_none(self):
+        r = self.ast("installed", "typescript")
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
 
     def test_saving_without_settings_fails_and_points_to_setup(self):
         r = self.ast("save", "typescript", "tree-sitter-typescript")

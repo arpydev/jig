@@ -30,3 +30,7 @@ Installing the pick is the developer's call. For a Node package, use pnpm unless
 ## Save the pick
 
 Run `python3 ~/.claude/skills/ast/scripts/ast_tool.py save <language> <tool>`, where `<tool>` is the path or command the developer chose. It writes `ast.<language>` to the project settings, so the next `find` returns it and the question is asked once per repository. With no project settings, it says to run the `setup-workflow` skill first.
+
+## Keep the best tool
+
+A saved pick that stands in for the repository's own tool (an older compiler kept because the newer one lacks an API) is a stopgap. When a loader warns that the repository's own tool now works, tell the developer, with both versions, and offer the `save` command it prints; switch only on their yes.
