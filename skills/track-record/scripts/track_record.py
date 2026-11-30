@@ -91,13 +91,38 @@ def report_dir():
     return os.environ.get("TRACK_RECORD_DIR") or os.path.expanduser("~/.claude/report")
 
 
-PR_LIMIT = 1000
+PR_LIMIT = 1000  # why: GitHub search returns at most 1,000 results
+
+# why: `gh pr list --json commits` asks for 100 authors per commit, over GitHub's 500,000-node limit
+PRS_QUERY = """query($q: String!, $after: String) {
+  search(query: $q, type: ISSUE, first: 50, after: $after) {
+    nodes { ... on PullRequest { number title url mergedAt
+      reviews(first: 100) { nodes { author { login } state submittedAt } }
+      commits(first: 100) { nodes { commit { committedDate } } }
+      files(first: 100) { nodes { path } } } }
+    pageInfo { hasNextPage endCursor } } }"""
+
+
+def search_merged_prs(slug, login):
+    """The developer's merged PRs in one repository as flat dicts: reviews, commits and files are lists."""
+    raw, after = [], None
+    while True:
+        args = ["api", "graphql", "-f", f"query={PRS_QUERY}", "-f", f"q=repo:{slug} is:pr is:merged author:{login}"]
+        if after:
+            args += ["-f", f"after={after}"]
+        page = gh(*args)["data"]["search"]
+        for p in page["nodes"]:
+            raw.append({**p, "reviews": (p.get("reviews") or {}).get("nodes") or [],
+                        "commits": [c["commit"] for c in (p.get("commits") or {}).get("nodes") or []],
+                        "files": (p.get("files") or {}).get("nodes") or []})
+        if not page["pageInfo"]["hasNextPage"]:
+            return raw
+        after = page["pageInfo"]["endCursor"]
 
 
 def merged_prs(project, slug, login):
     """The developer's merged PRs in one repository, with the facts the signals need."""
-    raw = gh("pr", "list", "--repo", slug, "--author", login, "--state", "merged", "--limit", str(PR_LIMIT),
-             "--json", "number,title,url,mergedAt,reviews,commits,files")
+    raw = search_merged_prs(slug, login)
     if len(raw or []) >= PR_LIMIT:
         print(f"track_record.py: {slug}: stopped at {PR_LIMIT} merged PRs; older ones are left out", file=sys.stderr)
     out = []
