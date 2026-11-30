@@ -109,11 +109,12 @@ class Base(unittest.TestCase):
         self.saved_gh = tr.gh
         os.environ["TRACK_RECORD_DIR"] = self.out
         os.environ["KNOWLEDGE_DIR"] = os.path.join(self.root, "knowledge")
+        os.environ["CLAUDE_HOME"] = os.path.join(self.root, "claude-home")
 
     def tearDown(self):
         tr.gh = self.saved_gh
-        os.environ.pop("TRACK_RECORD_DIR", None)
-        os.environ.pop("KNOWLEDGE_DIR", None)
+        for name in ("TRACK_RECORD_DIR", "KNOWLEDGE_DIR", "CLAUDE_HOME"):
+            os.environ.pop(name, None)
         self.tmp.cleanup()
 
     def use(self, fake):
@@ -328,6 +329,72 @@ class Page(Base):
         for n in (1, 2):
             self.assertIn(f'href="https://github.com/acme-fictional/shop/pull/{n}"', page)
         self.assertIn("In the snapshot", page)
+
+
+def install_pack(home, name, sections):
+    """A fictional installed pack: {file name: Python source} under scripts/, listed in pack.json and workflow-packs."""
+    pack = os.path.join(home, "packs", name)
+    os.makedirs(os.path.join(pack, "scripts"))
+    for file, source in sections.items():
+        with open(os.path.join(pack, "scripts", file), "w") as f:
+            f.write(source)
+    with open(os.path.join(pack, "pack.json"), "w") as f:
+        json.dump({"name": name, "trackRecordSections": [f"scripts/{file}" for file in sections]}, f)
+    with open(os.path.join(home, "workflow-packs"), "a") as f:
+        f.write(pack + "\n")
+
+
+COUNTING = """
+def section(data):
+    return {"title": "Fictional work items", "html": f"<p>{len(data['prs'])} PRs counted</p>",
+            "snapshot": {"counted": len(data["prs"])}}
+"""
+
+
+class PackSections(Base):
+    def build_with(self, sections):
+        self.work_repo()
+        install_pack(os.environ["CLAUDE_HOME"], "acme", sections)
+        self.use(FakeGh(emails=["dev@work.example.com"], prs=[pr(1, "2026-03-05"), pr(2, "2026-04-05")]))
+        err = io.StringIO()
+        with redirect_stderr(err):
+            snap = self.build()
+        return snap, self.page(), err.getvalue()
+
+    def test_a_pack_section_is_on_the_page_and_in_the_snapshot(self):
+        snap, page, _ = self.build_with({"items.py": COUNTING})
+        self.assertIn("<h2>Fictional work items<span class=\"tag\">In the snapshot</span></h2><p>2 PRs counted</p>", page)
+        self.assertLess(page.index("Fictional work items"), page.index("<h2>Impact"))
+        self.assertEqual(snap["sections"], {"Fictional work items": {"counted": 2}})
+
+    def test_a_section_with_no_snapshot_is_page_only(self):
+        snap, page, _ = self.build_with({"items.py": 'def section(data):\n    return {"title": "Local", "html": "<p>x</p>", "snapshot": None}\n'})
+        self.assertIn("<h2>Local<span class=\"tag\">Page only</span></h2>", page)
+        self.assertEqual(snap["sections"], {})
+
+    def test_a_section_that_returns_none_is_left_out(self):
+        snap, page, err = self.build_with({"items.py": "def section(data):\n    return None\n"})
+        self.assertEqual(snap["sections"], {})
+        self.assertEqual(err, "")
+
+    def test_a_failing_section_is_skipped_and_named_and_the_rest_still_build(self):
+        snap, page, err = self.build_with({"broken.py": "def section(data):\n    raise RuntimeError('no access')\n",
+                                           "items.py": COUNTING})
+        self.assertIn("skipped section", err)
+        self.assertIn("broken.py: no access", err)
+        self.assertEqual(snap["sections"], {"Fictional work items": {"counted": 2}})
+        self.assertEqual(snap["output"], {"2026-03": {"shop": 1}, "2026-04": {"shop": 1}})
+
+    def test_a_section_with_a_script_tag_is_skipped(self):
+        snap, page, err = self.build_with({"items.py": 'def section(data):\n    return {"title": "T", "html": "<SCRIPT>x</SCRIPT>", "snapshot": 1}\n'})
+        self.assertNotIn("<script", page.lower())
+        self.assertIn("items.py: its HTML has a <script> tag", err)
+        self.assertEqual(snap["sections"], {})
+
+    def test_with_no_packs_installed_there_are_no_sections(self):
+        self.work_repo()
+        self.use(FakeGh(emails=["dev@work.example.com"]))
+        self.assertEqual(self.build()["sections"], {})
 
 
 class Impact(Base):

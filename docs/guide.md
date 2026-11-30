@@ -144,4 +144,6 @@ The ledger starts at autonomy level 0, where every checkpoint waits for you. Lev
 
 A pack is a folder with `skills/`, `agents/`, `hooks/`, step addition files and a `pack.json`. It holds one organisation's facts and rules, which the core never does. Skills the pack lists in `projectSkills` load only in the repositories that use them, so a company's release skills don't appear in a personal project.
 
+A pack can also add a section to the `track-record` page: list the scripts in `pack.json` under `"trackRecordSections"`. Each defines `section(data)`, which gets the collected PRs and projects and returns a title, HTML and what goes in the snapshot (or `None` to keep it page only).
+
 A typical pack adds its tracker settings, its own grill, domain and design rules as step additions, and skills for its releases, ticket writing and code conventions.
