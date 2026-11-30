@@ -208,11 +208,15 @@ class CompilerLookupTest(FixtureRepo):
 
     typescript = False
 
-    def fake_typescript(self, version):
+    def fake_typescript(self, version, js_api=False):
+        """A TypeScript package of any version; with js_api, it hands out the real TypeScript 5 compiler."""
         d = os.path.join(self.root, "node_modules", "typescript")
         os.makedirs(d)
         with open(os.path.join(d, "package.json"), "w") as f:
-            json.dump({"name": "typescript", "version": version}, f)
+            json.dump({"name": "typescript", "version": version, "main": "index.js"}, f)
+        with open(os.path.join(d, "index.js"), "w") as f:
+            f.write(f"module.exports = require({json.dumps(typescript5())});\n" if js_api else "module.exports = {};\n")
+        return d
 
     def test_no_compiler_in_the_repository_relays_the_lookup(self):
         self.add("keeps-rule.ts", source="keeps-rule.ts")
@@ -225,7 +229,7 @@ class CompilerLookupTest(FixtureRepo):
         self.add("keeps-rule.ts", source="keeps-rule.ts")
         r = self.extract("keeps-rule.ts", "TicketStatus")
         self.assertEqual((r.returncode, r.stdout), (3, ""))
-        self.assertIn("TypeScript 7.0.1 has no stable JS API", r.stderr)
+        self.assertIn("TypeScript 7.0.1 has no JS API", r.stderr)
         self.assertIn("TypeScript 5.x", r.stderr)
         self.assertIn("--typescript <path>", r.stderr)
 
@@ -235,6 +239,23 @@ class CompilerLookupTest(FixtureRepo):
         r = self.extract("keeps-rule.ts", "TicketStatus", "--typescript", typescript5())
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout), read_json(fixture("ticket-graph.json")))
+        self.assertNotIn("switch", r.stderr)
+
+    def test_a_typescript_7_with_a_js_api_is_used(self):
+        self.fake_typescript("7.0.1", js_api=True)
+        self.add("keeps-rule.ts", source="keeps-rule.ts")
+        r = self.extract("keeps-rule.ts", "TicketStatus")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout), read_json(fixture("ticket-graph.json")))
+
+    def test_an_older_compiler_warns_when_the_repositorys_own_now_works(self):
+        own = self.fake_typescript("7.0.1", js_api=True)
+        self.add("keeps-rule.ts", source="keeps-rule.ts")
+        r = self.extract("keeps-rule.ts", "TicketStatus", "--typescript", typescript5())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout), read_json(fixture("ticket-graph.json")))
+        self.assertIn("TypeScript 7.0.1", r.stderr)
+        self.assertIn(f"ast_tool.py save typescript {own}", r.stderr)
 
     def test_the_kind_bundles_no_typescript(self):
         package = read_json(os.path.join(KIND, "package.json"))

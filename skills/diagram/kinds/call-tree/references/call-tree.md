@@ -4,7 +4,7 @@ Draws every function one starting function reaches, across files, grouped by the
 
 ## Get the compiler
 
-The kind bundles no TypeScript and needs the full compiler, because following an import means resolving symbols across files. Get it the same way as the [status flow](../../status-flow/references/status-flow.md#get-the-compiler) kind: the `ast` lookup, or a TypeScript 5.x folder passed with `--typescript <path>` (exit 3 says which).
+The kind bundles no TypeScript and needs the full compiler, because following an import means resolving symbols across files. Get it the same way as the [status flow](../../status-flow/references/status-flow.md#get-the-compiler) kind: the `ast` lookup, or a TypeScript folder with the JS API passed with `--typescript <path>` (exit 3 says which).
 
 ## Extract
 
