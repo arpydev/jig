@@ -78,13 +78,12 @@ class FakeGh:
             return {"login": LOGIN}
         if args[0] == "api" and "/commits" in args[1]:
             return [[{"commit": {"author": {"email": e}}} for e in self.emails]]
-        if args[:2] == ("api", "graphql") and any(a.startswith("q=repo:") for a in args):
+        if args[:2] == ("api", "graphql") and any("reviewed-by:" in a for a in args):
+            return {"data": {"search": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": self.reviews}}}
+        if args[:2] == ("api", "graphql") and any("is:merged" in a for a in args):
             return {"data": {"search": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
                 {**p, "reviews": {"nodes": p["reviews"]}, "files": {"nodes": p["files"]},
                  "commits": {"nodes": [{"commit": c} for c in p["commits"]]}} for p in self.prs]}}}
-        if args[:2] == ("api", "graphql"):
-            return {"data": {"user": {"contributionsCollection": {"pullRequestReviewContributions": {
-                "nodes": self.reviews, "pageInfo": {"hasNextPage": False, "endCursor": None}}}}}}
         raise AssertionError(f"unexpected gh call {args}")
 
 
@@ -94,6 +93,12 @@ def pr(number, merged, title="Fictional change", reviews=(), commits=(), files=(
             "reviews": [{"author": {"login": who}, "state": state, "submittedAt": f"{when}Z"} for who, state, when in reviews],
             "commits": [{"committedDate": f"{when}Z"} for when in commits],
             "files": [{"path": f} for f in files]}
+
+
+def reviewed(number, *dates, slug="acme-fictional/shop"):
+    """A search hit for a PR the developer reviewed, with one review per date."""
+    return {"url": f"https://github.com/{slug}/pull/{number}",
+            "reviews": {"nodes": [{"submittedAt": f"{d}T10:00:00Z"} for d in dates]}}
 
 
 class Base(unittest.TestCase):
@@ -207,7 +212,7 @@ class Signals(Base):
 
         class Paged(FakeGh):
             def __call__(self, *args):
-                if not any(a.startswith("q=repo:") for a in args):
+                if not any("is:merged" in a for a in args):
                     return super().__call__(*args)
                 self.prs = [pr(2, "2026-04-02")] if "after=p1" in args else [pr(1, "2026-03-05")]
                 page = super().__call__(*args)
@@ -219,57 +224,31 @@ class Signals(Base):
 
     def test_reviews_per_month_use_each_reviews_own_date(self):
         self.work_repo()
-
-        def review(when, author="rev-a", repo="acme-fictional/shop", number=7):
-            return {"occurredAt": f"{when}T10:00:00Z", "pullRequest": {
-                "url": f"https://github.com/{repo}/pull/{number}", "author": {"login": author},
-                "repository": {"nameWithOwner": repo}}}
-
         self.use(FakeGh(emails=["dev@work.example.com"], reviews=[
-            review("2026-03-30"), review("2026-04-02"), review("2026-04-20", number=8),
-            review("2026-04-21", author=LOGIN), review("2026-04-22", repo="dev-fictional/notes"),
-        ]))
+            reviewed(7, "2026-03-30", "2026-04-02"), reviewed(8, "2026-04-20")]))
         self.assertEqual(self.build()["reviews"], {"2026-03": {"shop": 1}, "2026-04": {"shop": 2}})
 
-    def test_a_review_counts_when_github_spells_the_repository_in_other_case(self):
+    def test_reviews_are_searched_per_repository_without_the_developers_own_prs(self):
         self.work_repo()
-        self.use(FakeGh(emails=["dev@work.example.com"], reviews=[
-            {"occurredAt": "2026-04-02T10:00:00Z", "pullRequest": {
-                "url": "https://github.com/Acme-Fictional/Shop/pull/7", "author": {"login": "rev-a"},
-                "repository": {"nameWithOwner": "Acme-Fictional/Shop"}}}]))
-        self.assertEqual(self.build()["reviews"], {"2026-04": {"shop": 1}})
+        fake = self.use(FakeGh(emails=["dev@work.example.com"]))
+        self.build()
+        searches = [a for call in fake.calls for a in call if "reviewed-by:" in a]
+        self.assertEqual(searches, [f"q=repo:acme-fictional/shop is:pr reviewed-by:{LOGIN} -author:{LOGIN}"])
 
-    def test_reviews_are_read_a_year_at_a_time_and_every_page(self):
-        repo = make_repo(self.root, "shop", "git@github.com:acme-fictional/shop.git")
-        commit(repo, "one", "Dev Fictional", "dev@work.example.com", "2024-06-01")
-
-        def node(when, number):
-            return {"occurredAt": f"{when}T10:00:00Z", "pullRequest": {
-                "url": f"https://github.com/acme-fictional/shop/pull/{number}", "author": {"login": "rev-a"},
-                "repository": {"nameWithOwner": "acme-fictional/shop"}}}
+    def test_reviews_are_read_from_every_search_page(self):
+        self.work_repo()
 
         class Paged(FakeGh):
             def __call__(self, *args):
-                if args[:2] != ("api", "graphql") or any(a.startswith("q=repo:") for a in args):
+                if not any("reviewed-by:" in a for a in args):
                     return super().__call__(*args)
                 self.calls.append(args)
-                first = "from=2024-06-01T00:00:00Z" in args
-                if first and "after=c1" not in args:
-                    nodes, more = [node("2024-07-01", 1)], True
-                elif first:
-                    nodes, more = [node("2024-08-01", 2)], False
-                elif "from=2025-06-01T00:00:00Z" in args:
-                    nodes, more = [node("2025-07-01", 3)], False
-                else:
-                    nodes, more = [], False
-                return {"data": {"user": {"contributionsCollection": {"pullRequestReviewContributions": {
-                    "nodes": nodes, "pageInfo": {"hasNextPage": more, "endCursor": "c1" if more else None}}}}}}
+                more = "after=r1" not in args
+                nodes = [reviewed(1, "2026-03-02")] if more else [reviewed(2, "2026-04-02")]
+                return {"data": {"search": {"nodes": nodes, "pageInfo": {"hasNextPage": more, "endCursor": "r1"}}}}
 
-        fake = self.use(Paged(emails=["dev@work.example.com"]))
-        data = tr.collect(self.root, today=datetime.date(2026, 6, 1))
-        self.assertEqual([r["date"] for r in data["reviews"]], ["2024-07-01", "2024-08-01", "2025-07-01"])
-        windows = sorted({a for call in fake.calls if call[:2] == ("api", "graphql") for a in call if a.startswith("from=")})
-        self.assertEqual(windows, ["from=2024-06-01T00:00:00Z", "from=2025-06-01T00:00:00Z", "from=2026-06-01T00:00:00Z"])
+        self.use(Paged(emails=["dev@work.example.com"]))
+        self.assertEqual(self.build()["reviews"], {"2026-03": {"shop": 1}, "2026-04": {"shop": 1}})
 
     def test_breadth_lists_areas_at_can_explain_or_above_and_folders_prs_changed(self):
         self.work_repo()
@@ -341,7 +320,8 @@ class Page(Base):
         self.build()
         page = self.page()
         self.assertEqual(page.count("<svg"), 2)  # why: no reviews here, so only output and grades are charts
-        self.assertIn("2026-03 · shop: 1 merged PRs</title>", page)
+        self.assertIn("<div class=\"head\">2026-03 · 1 merged PRs</div>", page)
+        self.assertIn("<strong>1</strong>shop</div>", page)
         for banned in ("<script", "<link", "src=", "url(", "@import"):
             self.assertNotIn(banned, page.lower())
         self.assertIn("Stop &lt;script&gt;", page)
