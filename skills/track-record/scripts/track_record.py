@@ -10,6 +10,9 @@ Usage:
 origin owner is not the developer's GitHub login (`gh api user`). The report folder is ~/.claude/report
 (TRACK_RECORD_DIR overrides it), outside every repository. Sources are read live: git, gh, the knowledge
 map through knowledge.py and the grade ledger through ledger.py. The only hand-kept file is impact.md.
+An installed pack (listed in <claude home>/workflow-packs; CLAUDE_HOME overrides ~/.claude) can add sections:
+each script its pack.json lists under "trackRecordSections" defines section(data), returning None or
+{"title", "html", "snapshot"}. A snapshot of None keeps the section on the page only.
 Every gh call goes through gh(), so tests can replace it. A repository gh can't read is skipped and named on stderr.
 """
 import argparse
@@ -292,7 +295,7 @@ def aliases(projects):
     return {p["name"]: by_slug[p["slug"].lower()] for p in projects if p["slug"].lower() in by_slug}
 
 
-def snapshot(data):
+def snapshot(data, sections=()):
     """The CV-safe part: counts per month per project, area names, levels, grades and impact lines.
     No PR titles, URLs, ticket keys, other people's names or code. Project names go through aliases()."""
     names = aliases(data["projects"])
@@ -306,7 +309,8 @@ def snapshot(data):
             "quality": quality(prs),
             "grades": [{"date": g["date"], "project": g["project"], "grade": g["grade"], "dev": g["dev"]}
                        for g in sorted(grades, key=lambda g: g["date"])],
-            "agreement": agreement(grades)}
+            "agreement": agreement(grades),
+            "sections": {s["title"]: s["snapshot"] for s in sections if s.get("snapshot") is not None}}
 
 
 # why: the dataviz skill's validated palette (light, dark); the slot order is what keeps adjacent hues apart
@@ -491,7 +495,49 @@ def pr_list(prs, anchor, label):
                       for p in sorted(prs, key=lambda p: p["merged"])) + "</ul></details>")
 
 
-def render(data, today):
+def claude_home():
+    return os.environ.get("CLAUDE_HOME") or os.path.expanduser("~/.claude")
+
+
+def section_scripts():
+    """The section scripts every installed pack lists in its pack.json, in install order."""
+    record = os.path.join(claude_home(), "workflow-packs")
+    if not os.path.exists(record):
+        return []
+    out = []
+    with open(record, encoding="utf-8") as f:
+        packs = [line.strip() for line in f if line.strip()]
+    for pack in packs:
+        path = os.path.join(pack, "pack.json")
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                out += [os.path.join(pack, s) for s in json.load(f).get("trackRecordSections", [])]
+    return out
+
+
+def pack_sections(data):
+    """[{"title", "html", "snapshot"}] from each pack section script. One that fails, or whose HTML has a
+    <script> tag, is skipped and named on stderr, so the page stays script-free and still builds."""
+    out = []
+    for path in section_scripts():
+        try:
+            spec = importlib.util.spec_from_file_location(f"track_record_section_{len(out)}", path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            got = module.section(data)
+        except Exception as e:  # why: a pack's section must never stop the core's page from building
+            print(f"track_record.py: skipped section {path}: {e}", file=sys.stderr)
+            continue
+        if not got:
+            continue
+        if "<script" in got["html"].lower():
+            print(f"track_record.py: skipped section {path}: its HTML has a <script> tag", file=sys.stderr)
+            continue
+        out.append(got)
+    return out
+
+
+def render(data, today, sections=()):
     slots, keys = colours([p["name"] for p in data["projects"]])
     q = quality(data["prs"])
     reworked = [p for p in data["prs"] if p["rework"]]
@@ -536,6 +582,7 @@ def render(data, today):
             f"<tr><td>{link('file://' + g['ledger'], g['date'])}</td><td>{esc(g['project'])}</td><td>{esc(g['run'])}</td>"
             f"<td>{esc(g['grade'])}</td><td>{esc(g['dev'])}</td></tr>"
             for g in sorted(data["grades"], key=lambda g: g["date"])) + "</table></details>",
+        *(f"<h2>{esc(s['title'])}{tag(s.get('snapshot') is not None)}</h2>{s['html']}" for s in sections),
         f"<h2>Impact{tag(True)}</h2><p>Why each PR mattered, in your words, from {esc(impact_path())}. "
         f"{len(missing_from(data['prs']))} merged PRs have no line yet.</p><ul>" + "".join(
             f"<li>{link(p['url'], p['merged'][:7] + ' ' + p['project'])}: {esc(have[p['url']])}</li>"
@@ -555,9 +602,10 @@ def write(path, text):
 
 def build(root):
     data = collect(root)
+    sections = pack_sections(data)
     out = report_dir()
-    write(os.path.join(out, "snapshot.json"), json.dumps(snapshot(data), indent=2) + "\n")
-    write(os.path.join(out, "report.html"), render(data, datetime.date.today().isoformat()))
+    write(os.path.join(out, "snapshot.json"), json.dumps(snapshot(data, sections), indent=2) + "\n")
+    write(os.path.join(out, "report.html"), render(data, datetime.date.today().isoformat(), sections))
     return data
 
 
