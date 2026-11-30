@@ -397,6 +397,33 @@ class PackSections(Base):
         self.assertEqual(self.build()["sections"], {})
 
 
+class Tiles(Base):
+    def test_top_tiles_give_totals_and_each_repositorys_merged_prs_and_reviews_linked_to_their_searches(self):
+        self.work_repo()
+        make_repo(self.root, "idle", "git@github.com:acme-fictional/idle.git")
+
+        class IdleHasNone(FakeGh):
+            def __call__(self, *args):
+                if any("repo:acme-fictional/idle is:pr" in a for a in args):
+                    return {"data": {"search": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}}
+                return super().__call__(*args)
+
+        self.use(IdleHasNone(emails=["dev@work.example.com"], prs=[pr(1, "2026-03-05"), pr(2, "2026-04-05")],
+                                    reviews=[reviewed(7, "2026-03-30", "2026-04-02"), reviewed(8, "2026-04-20")]))
+        self.build()
+        page = self.page()
+        top = page[page.index("</h1>"):page.index("<h2>Output")].split("</p>", 1)[1]
+        self.assertIn('<a class="value" href="#output">2</a><span class="label">merged PRs</span>', top)
+        search = "https://github.com/acme-fictional/shop/pulls?q=is%3Apr+is%3Amerged+author%3Adev-fictional"
+        self.assertIn(f'<a class="value" href="{search}">2</a>', top)
+        self.assertIn('<a class="value" href="#reviewing">3</a><span class="label">reviews given on 2 PRs</span>', top)
+        reviews = "https://github.com/acme-fictional/shop/pulls?q=is%3Apr+reviewed-by%3Adev-fictional+-author%3Adev-fictional"
+        self.assertIn(f'<a href="{reviews}">3 reviews</a>', top)
+        self.assertNotIn("idle", top)
+        self.assertIn('id="output"', page)
+        self.assertIn('id="reviewing"', page)
+
+
 class Impact(Base):
     def test_missing_lists_prs_with_no_impact_line_until_one_is_added(self):
         self.work_repo()
