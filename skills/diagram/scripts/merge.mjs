@@ -1,7 +1,15 @@
+// @ts-check
 import { writeFileSync } from "node:fs";
 import { GraphError, SECTIONS, checkGraph, loadGraph, pair, runCli } from "./graph.mjs";
 
+/** @import { Graph, RawGraph } from "./graph.mjs" */
+
+/**
+ * @param {Graph} before
+ * @param {Graph} after
+ */
 function merge(before, after) {
+  /** @type {Record<string, unknown>} */
   const merged = { title: after.title || before.title };
   for (const [, key, idOf] of SECTIONS) {
     merged[key] = pair(before, after, key, idOf).map(([, old, now]) => ({
@@ -9,7 +17,7 @@ function merge(before, after) {
       mark: !old ? "added" : !now ? "removed" : "unchanged",
     }));
   }
-  return checkGraph(merged, "merged graph");
+  return checkGraph(/** @type {RawGraph} */ (merged), "merged graph");
 }
 
 runCli(async () => {
