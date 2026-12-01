@@ -1,21 +1,31 @@
+// @ts-check
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { checkGraph, GraphError } from "../../../scripts/graph.mjs";
 import { runKind, typescriptFor } from "../../../scripts/typescript.mjs";
 
+/** @import { CallExpression, Declaration, FunctionLikeDeclaration, NamedDeclaration, Node, Program, SourceFile } from "typescript" */
+/** @import { TS } from "../../../scripts/typescript.mjs" */
+/** @import { Edge, Group, Node as GraphNode } from "../../../scripts/graph.mjs" */
+
 const USAGE = "usage: extract.mjs <file.ts> --function <name or Class.method> [--typescript <path>] [--out <graph.json>]";
 
+/** @param {string[]} argv */
 function parseArgs(argv) {
   const args = [...argv];
-  const flag = (name) => {
+  const flag = (/** @type {string} */ name) => {
     const i = args.indexOf(name);
     return i >= 0 ? args.splice(i, 2)[1] : undefined;
   };
   const options = { function: flag("--function"), typescript: flag("--typescript"), out: flag("--out") };
   if (args.length !== 1 || !options.function) throw new GraphError(USAGE);
-  return { file: path.resolve(args[0]), ...options };
+  return { file: path.resolve(args[0]), ...options, function: options.function };
 }
 
+/**
+ * @param {TS} ts
+ * @param {string} file
+ */
 function createProgram(ts, file) {
   const config = ts.findConfigFile(path.dirname(file), ts.sys.fileExists);
   if (!config) {
@@ -27,18 +37,30 @@ function createProgram(ts, file) {
   return { program: ts.createProgram([file], { ...options, noEmit: true }), root: path.dirname(config) };
 }
 
+/** @param {string} fileName */
 function packageOf(fileName) {
   const parts = fileName.split(/[\\/]/);
   const i = parts.lastIndexOf("node_modules");
   return parts[i + 1].startsWith("@") ? `${parts[i + 1]}/${parts[i + 2]}` : parts[i + 1];
 }
 
+/**
+ * @param {TS} ts
+ * @param {Program} program
+ * @param {string} root
+ * @param {string} entryFile
+ * @param {string} entryName
+ */
 function extract(ts, program, root, entryFile, entryName) {
   const checker = program.getTypeChecker();
+  /** @type {Map<string, Pick<Group, "id" | "label">>} */
   const groups = new Map();
+  /** @type {Map<string, { node: Pick<GraphNode, "id" | "label" | "group">, decl: Declaration, leaf: boolean }>} */
   const nodes = new Map();
+  /** @type {Map<string, Pick<Edge, "from" | "to">>} */
   const edges = new Map();
 
+  /** @type {(decl: Node) => FunctionLikeDeclaration | undefined} */
   const bodyOf = (decl) => {
     if (ts.isVariableDeclaration(decl) && decl.initializer && ts.isFunctionLike(decl.initializer)) return decl.initializer;
     if ((ts.isFunctionDeclaration(decl) || ts.isMethodDeclaration(decl) || ts.isFunctionExpression(decl) || ts.isArrowFunction(decl)) && decl.body) {
@@ -46,16 +68,18 @@ function extract(ts, program, root, entryFile, entryName) {
     }
     return undefined;
   };
+  /** @type {(decl: Declaration) => string} */
   const nameOf = (decl) => {
-    const own = decl.name.getText();
-    const owner = decl.parent;
-    return ts.isMethodDeclaration(decl) && owner.name ? `${owner.name.text}.${own}` : own;
+    // why: every declaration that reaches here is a named function, method or variable.
+    const own = /** @type {NonNullable<NamedDeclaration["name"]>} */ (/** @type {NamedDeclaration} */ (decl).name).getText();
+    const owner = /** @type {NamedDeclaration} */ (decl.parent);
+    return ts.isMethodDeclaration(decl) && owner.name ? `${/** @type {{ text: string }} */ (owner.name).text}.${own}` : own;
   };
-  const isPackage = (sf) => program.isSourceFileFromExternalLibrary(sf) || /[\\/]node_modules[\\/]/.test(sf.fileName);
-  const isFunction = (decl) =>
+  const isPackage = (/** @type {SourceFile} */ sf) => program.isSourceFileFromExternalLibrary(sf) || /[\\/]node_modules[\\/]/.test(sf.fileName);
+  const isFunction = (/** @type {Declaration} */ decl) =>
     ts.isFunctionDeclaration(decl) || ts.isMethodDeclaration(decl) || ts.isMethodSignature(decl) || Boolean(bodyOf(decl));
 
-  const addNode = (decl) => {
+  const addNode = (/** @type {Declaration} */ decl) => {
     const sf = decl.getSourceFile();
     const name = nameOf(decl);
     const leaf = isPackage(sf);
@@ -66,7 +90,7 @@ function extract(ts, program, root, entryFile, entryName) {
     return id;
   };
 
-  const calleeOf = (call) => {
+  const calleeOf = (/** @type {CallExpression} */ call) => {
     let symbol = checker.getSymbolAtLocation(call.expression);
     if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
     const decl = symbol?.declarations?.find((d) => bodyOf(d)) ?? symbol?.declarations?.[0];
@@ -77,24 +101,25 @@ function extract(ts, program, root, entryFile, entryName) {
     return decl;
   };
 
-  const callsIn = (fn) => {
+  const callsIn = (/** @type {Declaration} */ fn) => {
+    /** @type {Declaration[]} */
     const found = [];
-    const walk = (node) => {
+    const walk = (/** @type {Node} */ node) => {
       if (ts.isCallExpression(node)) {
         const decl = calleeOf(node);
         if (decl) found.push(decl);
       }
       ts.forEachChild(node, walk);
     };
-    ts.forEachChild(bodyOf(fn), walk);
+    ts.forEachChild(/** @type {FunctionLikeDeclaration} */ (bodyOf(fn)), walk);
     return found;
   };
 
-  const entry = findEntry(ts, program.getSourceFile(entryFile), entryName, bodyOf, nameOf);
+  const entry = findEntry(ts, /** @type {SourceFile} */ (program.getSourceFile(entryFile)), entryName, bodyOf, nameOf);
   const queue = [addNode(entry)];
   const queued = new Set(queue);
   for (let i = 0; i < queue.length; i++) {
-    const from = nodes.get(queue[i]);
+    const from = /** @type {{ node: { id: string }, decl: Declaration, leaf: boolean }} */ (nodes.get(queue[i]));
     if (from.leaf) continue;
     for (const decl of callsIn(from.decl)) {
       const to = addNode(decl);
@@ -112,8 +137,18 @@ function extract(ts, program, root, entryFile, entryName) {
   };
 }
 
+/**
+ * @param {TS} ts
+ * @param {SourceFile} sf
+ * @param {string} name
+ * @param {(decl: Node) => FunctionLikeDeclaration | undefined} bodyOf
+ * @param {(decl: Declaration) => string} nameOf
+ * @returns {Declaration}
+ */
 function findEntry(ts, sf, name, bodyOf, nameOf) {
+  /** @type {Declaration | undefined} */
   let found;
+  /** @param {Node} node */
   const visit = (node) => {
     if (found) return;
     if ((ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) || ts.isVariableDeclaration(node)) && node.name && bodyOf(node)) {
