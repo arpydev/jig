@@ -7,7 +7,7 @@ description: Draw a graph file as a diagram, check a proof diagram against its p
 
 A diagram kind's extractor reads the code and writes a graph file ([format](references/graph-file.md)). The scripts below draw and check any graph file, whatever its kind.
 
-Install once with `pnpm install --dir ~/.claude/skills/diagram`. Only drawing needs it.
+Install once with `pnpm install --prod --dir ~/.claude/skills/diagram`. Only drawing needs it.
 
 ## Kinds
 

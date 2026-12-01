@@ -4,5 +4,9 @@
   "type": "module",
   "dependencies": {
     "elkjs": "^0.12.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.9.3"
   }
 }

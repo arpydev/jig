@@ -1,3 +1,4 @@
+// @ts-check
 import { readFileSync } from "node:fs";
 
 export const COLOURS = {
@@ -7,19 +8,41 @@ export const COLOURS = {
   mismatch: { stroke: "#ef8f00", fill: "#fff3e0" },
 };
 
+/** @typedef {keyof typeof COLOURS} Mark */
+/** @typedef {{ id: string, label: string, mark: Mark }} Group */
+/** @typedef {{ id: string, label: string, group?: string, mark: Mark }} Node */
+/** @typedef {{ from: string, to: string, label: string, mark: Mark }} Edge */
+/** @typedef {Group | Node | Edge} Item */
+/** @typedef {{ title: string, groups: Group[], nodes: Node[], edges: Edge[] }} Graph */
+/**
+ * A graph as read from JSON, before checkGraph fills in labels and marks.
+ * @typedef {{ id: string, label?: string, group?: string, mark?: string }} RawShape
+ * @typedef {{ from: string, to: string, label?: string, mark?: string }} RawEdge
+ * @typedef {{ title?: string, groups?: RawShape[], nodes?: RawShape[], edges?: RawEdge[] }} RawGraph
+ */
+/** @typedef {"group" | "node" | "edge"} Kind */
+/** @typedef {"groups" | "nodes" | "edges"} Key */
+/** @typedef {[Kind, Key, (item: any) => string, string[]]} Section */
+
 export class GraphError extends Error {}
 
+/** @param {string} path */
 export function loadGraph(path) {
   let graph;
   try {
     graph = JSON.parse(readFileSync(path, "utf8"));
   } catch (e) {
-    throw new GraphError(`${path}: ${e.message}`);
+    throw new GraphError(`${path}: ${/** @type {Error} */ (e).message}`);
   }
   return checkGraph(graph, path);
 }
 
+/**
+ * @param {RawGraph} graph
+ * @returns {Graph}
+ */
 export function checkGraph(graph, name = "graph") {
+  /** @type {(msg: string) => never} */
   const fail = (msg) => { throw new GraphError(`${name}: ${msg}`); };
   const groups = graph.groups ?? [];
   const nodes = graph.nodes ?? [];
@@ -46,52 +69,76 @@ export function checkGraph(graph, name = "graph") {
   for (const item of [...groups, ...nodes, ...edges]) {
     if (item.mark !== undefined && !Object.hasOwn(COLOURS, item.mark)) fail(`unknown mark ${item.mark}`);
   }
+  // why: the loop above rejects any mark that isn't a COLOURS key.
+  const markOf = (/** @type {string | undefined} */ mark) => /** @type {Mark} */ (mark ?? "unchanged");
   return {
     title: graph.title ?? "",
-    groups: groups.map((g) => ({ label: g.id, ...g, mark: g.mark ?? "unchanged" })),
-    nodes: nodes.map((n) => ({ label: n.id, ...n, mark: n.mark ?? "unchanged" })),
-    edges: edges.map((e) => ({ label: "", ...e, mark: e.mark ?? "unchanged" })),
+    groups: groups.map((g) => ({ label: g.id, ...g, mark: markOf(g.mark) })),
+    nodes: nodes.map((n) => ({ label: n.id, ...n, mark: markOf(n.mark) })),
+    edges: edges.map((e) => ({ label: "", ...e, mark: markOf(e.mark) })),
   };
 }
 
+/** @param {{ from: string, to: string }} edge */
 export function edgeKey(edge) {
   return `${edge.from} -> ${edge.to}`;
 }
 
+/** @type {Section[]} */
 export const SECTIONS = [
-  ["group", "groups", (g) => g.id, ["label", "mark"]],
-  ["node", "nodes", (n) => n.id, ["label", "group", "mark"]],
+  ["group", "groups", (/** @type {Group} */ g) => g.id, ["label", "mark"]],
+  ["node", "nodes", (/** @type {Node} */ n) => n.id, ["label", "group", "mark"]],
   ["edge", "edges", edgeKey, ["label", "mark"]],
 ];
 
+/**
+ * @param {Graph} left
+ * @param {Graph} right
+ * @param {Key} key
+ * @param {(item: Item) => string} idOf
+ * @returns {Array<[string, Item | undefined, Item | undefined]>}
+ */
 export function pair(left, right, key, idOf) {
-  const lefts = new Map(left[key].map((item) => [idOf(item), item]));
-  const rights = new Map(right[key].map((item) => [idOf(item), item]));
+  /** @type {Item[]} */
+  const leftItems = left[key];
+  /** @type {Item[]} */
+  const rightItems = right[key];
+  const lefts = new Map(leftItems.map((item) => [idOf(item), item]));
+  const rights = new Map(rightItems.map((item) => [idOf(item), item]));
+  /** @type {Array<[string, Item | undefined, Item | undefined]>} */
   const pairs = [...rights].map(([id, item]) => [id, lefts.get(id), item]);
   for (const [id, item] of lefts) if (!rights.has(id)) pairs.push([id, item, undefined]);
   return pairs;
 }
 
+/**
+ * @param {Graph} graph
+ * @param {Kind} kind
+ * @param {Item} item
+ */
 export function describe(graph, kind, item) {
-  if (kind === "edge") {
-    const name = (id) => graph.nodes.find((n) => n.id === id).label;
+  if (kind === "edge" && "from" in item) {
+    const name = (/** @type {string} */ id) => /** @type {Node} */ (graph.nodes.find((n) => n.id === id)).label;
     const label = item.label ? ` (${item.label})` : "";
     return `edge ${name(item.from)} -> ${name(item.to)}${label}`;
   }
   return `${kind} ${item.label}`;
 }
 
+/** @param {Graph} graph */
 export function differences(graph) {
+  /** @type {Array<[Kind, Item]>} */
   const items = [
-    ...graph.groups.map((g) => ["group", g]),
-    ...graph.nodes.map((n) => ["node", n]),
-    ...graph.edges.map((e) => ["edge", e]),
+    ...graph.groups.map((g) => /** @type {[Kind, Item]} */ (["group", g])),
+    ...graph.nodes.map((n) => /** @type {[Kind, Item]} */ (["node", n])),
+    ...graph.edges.map((e) => /** @type {[Kind, Item]} */ (["edge", e])),
   ];
   return items
     .filter(([, item]) => item.mark !== "unchanged")
     .map(([kind, item]) => ({ mark: item.mark, text: `${item.mark} ${describe(graph, kind, item)}` }));
 }
 
+/** @param {() => Promise<void>} main */
 export function runCli(main) {
   main().catch((e) => {
     console.error(e instanceof GraphError ? e.message : e.stack);

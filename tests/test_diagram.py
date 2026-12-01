@@ -25,9 +25,10 @@ def fixture(name):
 def needs_node():
     if not shutil.which("node"):
         raise unittest.SkipTest("node is not installed: the diagram scripts need Node")
-    if not os.path.isdir(os.path.join(SKILL, "node_modules", "elkjs")):
+    # why: the documented install is --prod, so a checkout may have elkjs but not the type checker.
+    if not all(os.path.isdir(os.path.join(SKILL, "node_modules", p)) for p in ("elkjs", "typescript")):
         if not shutil.which("pnpm"):
-            raise unittest.SkipTest("pnpm is not installed: can't install the diagram skill's elkjs")
+            raise unittest.SkipTest("pnpm is not installed: can't install the diagram skill's packages")
         r = run("pnpm", "install", "--frozen-lockfile", "--dir", SKILL)
         if r.returncode:
             raise unittest.SkipTest("pnpm install failed in skills/diagram: " + r.stderr[-300:])
@@ -221,14 +222,24 @@ class GraphFileTest(NodeTest):
         self.assertIn("unknown mark moved", r.stderr)
 
 
+class TypesTest(NodeTest):
+    """Every diagram script passes TypeScript's strict check of its JSDoc types."""
+
+    def test_the_scripts_type_check(self):
+        r = run("pnpm", "--dir", SKILL, "exec", "tsc", "-p", SKILL)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
 class PackageTest(unittest.TestCase):
-    """The skill installs with pnpm and elkjs is its only runtime dependency."""
+    """The skill installs with pnpm; elkjs is its only runtime dependency and the type checker is dev-only."""
 
     def test_elkjs_is_the_only_dependency_and_pnpm_locks_it(self):
         with open(os.path.join(SKILL, "package.json")) as f:
             package = json.load(f)
         self.assertEqual(list(package.get("dependencies", {})), ["elkjs"])
-        self.assertEqual(package.get("devDependencies", {}), {})
+        self.assertEqual(sorted(package.get("devDependencies", {})), ["@types/node", "typescript"])
+        with open(os.path.join(SKILL, "SKILL.md")) as f:
+            self.assertIn("pnpm install --prod --dir", f.read())
         with open(os.path.join(SKILL, "pnpm-lock.yaml")) as f:
             self.assertIn("elkjs", f.read())
         for other in ("package-lock.json", "yarn.lock"):
