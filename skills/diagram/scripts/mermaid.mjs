@@ -1,12 +1,17 @@
+// @ts-check
 import { COLOURS, GraphError, loadGraph, runCli } from "./graph.mjs";
 
-const quote = (s) => `"${String(s).replace(/"/g, "#quot;")}"`;
+/** @import { Graph, Node } from "./graph.mjs" */
 
+const quote = (/** @type {unknown} */ s) => `"${String(s).replace(/"/g, "#quot;")}"`;
+
+/** @param {Graph} graph */
 function mermaid(graph) {
+  /** @type {Map<string, string>} */
   const ids = new Map();
   graph.groups.forEach((g, i) => ids.set(`g:${g.id}`, `g${i}`));
   graph.nodes.forEach((n, i) => ids.set(`n:${n.id}`, `n${i}`));
-  const node = (n) => `${ids.get(`n:${n.id}`)}[${quote(n.label)}]`;
+  const node = (/** @type {Node} */ n) => `${ids.get(`n:${n.id}`)}[${quote(n.label)}]`;
   const lines = ["```mermaid", "flowchart LR"];
   for (const g of graph.groups) {
     lines.push(`  subgraph ${ids.get(`g:${g.id}`)}[${quote(g.label)}]`);

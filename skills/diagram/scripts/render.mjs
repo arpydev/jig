@@ -1,6 +1,12 @@
+// @ts-check
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { COLOURS, GraphError, differences, loadGraph, runCli } from "./graph.mjs";
+
+/** @import { Graph, Mark, Node } from "./graph.mjs" */
+/** @import { ElkEdgeSection, ElkExtendedEdge, ElkNode } from "elkjs" */
+// why: ELK sets every position and size once layout() resolves.
+/** @typedef {{ x: number, y: number, width: number, height: number }} Placed */
 
 const FONT = 13;
 const CHAR = 7.5;
@@ -11,15 +17,20 @@ function loadElk() {
     const ELK = createRequire(import.meta.url)("elkjs/lib/elk.bundled.js");
     return new ELK();
   } catch {
-    throw new GraphError(`elkjs is not installed: run pnpm install --dir ${new URL("..", import.meta.url).pathname}`);
+    throw new GraphError(`elkjs is not installed: run pnpm install --prod --dir ${new URL("..", import.meta.url).pathname}`);
   }
 }
 
-const escape = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const textWidth = (s) => Math.ceil(s.length * CHAR);
+const escape = (/** @type {unknown} */ s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const textWidth = (/** @type {string} */ s) => Math.ceil(s.length * CHAR);
 
+/**
+ * @param {Graph} graph
+ * @returns {ElkNode}
+ */
 function elkGraph(graph) {
-  const box = (n) => ({ id: `n:${n.id}`, width: textWidth(n.label) + 2 * PAD, height: 36 });
+  const box = (/** @type {Node} */ n) => ({ id: `n:${n.id}`, width: textWidth(n.label) + 2 * PAD, height: 36 });
+  /** @type {ElkNode[]} */
   const children = graph.groups.map((g) => ({
     id: `g:${g.id}`,
     layoutOptions: { "elk.padding": `[top=${FONT + 22},left=14,bottom=14,right=14]` },
@@ -48,11 +59,15 @@ function elkGraph(graph) {
   };
 }
 
+/** @param {ElkNode} laid */
 function flatten(laid) {
+  /** @type {Record<string, Placed>} */
   const shapes = {};
+  /** @type {Record<string, ElkExtendedEdge>} */
   const edges = {};
+  /** @param {ElkNode} n */
   const walk = (n) => {
-    shapes[n.id] = n;
+    shapes[n.id] = /** @type {Placed} */ (n);
     for (const e of n.edges ?? []) edges[e.id] = e;
     for (const c of n.children ?? []) walk(c);
   };
@@ -60,15 +75,19 @@ function flatten(laid) {
   return { shapes, edges };
 }
 
+/**
+ * @param {Graph} graph
+ * @param {ElkNode} laid
+ */
 function drawSvg(graph, laid) {
   const { shapes, edges } = flatten(laid);
   const out = [];
-  for (const mark of Object.keys(COLOURS)) {
+  for (const mark of /** @type {Mark[]} */ (Object.keys(COLOURS))) {
     out.push(`<marker id="arrow-${mark}" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${COLOURS[mark].stroke}"/></marker>`);
   }
   out.unshift("<defs>");
   out.push("</defs>");
-  const dash = (mark) => (mark === "removed" ? ' stroke-dasharray="6 4"' : "");
+  const dash = (/** @type {Mark} */ mark) => (mark === "removed" ? ' stroke-dasharray="6 4"' : "");
   for (const g of graph.groups) {
     const s = shapes[`g:${g.id}`];
     const c = COLOURS[g.mark];
@@ -77,10 +96,10 @@ function drawSvg(graph, laid) {
   graph.edges.forEach((e, i) => {
     const laidEdge = edges[`e:${i}`];
     const c = COLOURS[e.mark];
-    const points = laidEdge.sections.flatMap((s) => [s.startPoint, ...(s.bendPoints ?? []), s.endPoint]);
+    const points = /** @type {ElkEdgeSection[]} */ (laidEdge.sections).flatMap((s) => [s.startPoint, ...(s.bendPoints ?? []), s.endPoint]);
     const d = points.map((p, j) => `${j ? "L" : "M"}${p.x},${p.y}`).join(" ");
     const parts = [`<path d="${d}" fill="none" stroke="${c.stroke}" stroke-width="1.5"${dash(e.mark)} marker-end="url(#arrow-${e.mark})"/>`];
-    for (const l of laidEdge.labels ?? []) {
+    for (const l of /** @type {Placed[]} */ (laidEdge.labels ?? [])) {
       parts.push(`<text x="${l.x}" y="${l.y + FONT}" fill="${c.stroke}">${escape(e.label)}</text>`);
     }
     out.push(`<g class="edge" data-from="${escape(e.from)}" data-to="${escape(e.to)}" data-mark="${e.mark}">${parts.join("")}</g>`);
@@ -90,11 +109,13 @@ function drawSvg(graph, laid) {
     const c = COLOURS[n.mark];
     out.push(`<g class="node" data-id="${escape(n.id)}" data-mark="${n.mark}"><rect x="${s.x}" y="${s.y}" width="${s.width}" height="${s.height}" rx="6" fill="${c.fill}" stroke="${c.stroke}" stroke-width="1.5"${dash(n.mark)}/><text x="${s.x + s.width / 2}" y="${s.y + s.height / 2 + FONT / 2 - 1}" text-anchor="middle" fill="#212121">${escape(n.label)}</text></g>`);
   }
-  const w = Math.ceil(laid.width) + 2;
-  const h = Math.ceil(laid.height) + 2;
+  const { width, height } = /** @type {Placed} */ (laid);
+  const w = Math.ceil(width) + 2;
+  const h = Math.ceil(height) + 2;
   return `<svg width="${w}" height="${h}" viewBox="-1 -1 ${w} ${h}" font-family="sans-serif" font-size="${FONT}">${out.join("\n")}</svg>`;
 }
 
+/** @param {Graph} graph */
 function drawList(graph) {
   const items = differences(graph);
   if (!items.length) return "<p>No differences.</p>";
@@ -102,6 +123,10 @@ function drawList(graph) {
   return `<ul class="differences">\n${li.join("\n")}\n</ul>`;
 }
 
+/**
+ * @param {Graph} graph
+ * @param {string} svg
+ */
 function page(graph, svg) {
   const title = escape(graph.title || "Diagram");
   return `<!doctype html>
