@@ -19,7 +19,7 @@ Scripts prove what they can. Ask the developer only what they can't.
    - Is this a team repository? Team means `committed: false`, and the glossary and ADRs go outside the repository.
    - Where should run data go? Recommend `.claude/workflow-runs`.
    - Which pack project skills does this repository use (`packProjectSkills`)? Recommend those already in `linkedSkills`.
-   - Which tracker does this project use? Recommend GitHub. Then agree `tracker.tickets`: how `implement-spec` fetches a spec's tickets with their blockers, as a command or an instruction. For GitHub, recommend `gh` with the repository's native issue dependencies. Jira or any other tracker (kind `other`) gets its own setup: work out with the developer how its tickets and blockers are read, and record that.
+   - Which tracker does this project use? Recommend GitHub. Then agree `tracker.tickets`: how one ticket is read, and how a spec's tickets and their blockers are read, as a command or an instruction covering both. For GitHub, recommend `gh` with the repository's native issue dependencies. Jira or any other tracker (kind `other`) gets its own setup: work out with the developer how one ticket, and a spec's tickets with blockers, are read, and record that.
    - How many implementer subagents may run at once (`implementers`)? Recommend 1 until a spec has run, then what the machine's test suites allow side by side.
    - Is the drafted `worktreeSetup` right, and does a worktree need any ignored file copied from `$MAIN`?
    - Any step additions from a pack?
