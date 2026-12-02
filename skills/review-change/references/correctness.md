@@ -12,6 +12,7 @@ For each changed file, ask:
 
 - What can each external value really be (empty string, null, missing, extra field)? Does every schema accept it? A frontend schema stricter than what the backend can send makes a whole list fail to parse.
 - On every async path: what happens on error, cancel, timeout and early return? Is any state left set, such as a loading flag left on when the input changes mid-request? Does a read made straight after a write (a reload, a re-fetch, a status check) use a consistent read, or can it show the state from before the write?
+- Does the change narrow who can read some data? List every place that re-reads it after a write (reloads, re-fetches, status checks) and the role each runs under; a re-read under a role that can no longer see the data fails or comes back empty.
 - Is any error caught and turned into a normal-looking result, such as an infrastructure failure reported as "not found"? Is that deliberate and logged?
 - Does it assume a row, setting or env var exists for every tenant and environment?
 - What happens under throttling or partial responses (unprocessed items in a batch, retries without backoff, unbounded loops)? When mapping a provider error to a status, list every code it can carry and decide each one.
