@@ -8,7 +8,7 @@ Never write to an external system (an issue or ticket, a comment, a status chang
 
 ## Plans the developer can read at a glance
 
-A plan says what will change in plain words, one row per change with its reason, real decisions only, tests per acceptance criterion, one line for everything checked that needs nothing, and questions last. Size it to the change: a wording fix or one-line fix gets a one- or two-line plan; new data or infrastructure gets the full shape. Show conclusions, not the working. Flag any build change the plan didn't list before making it. A plan the developer can't read at a glance can't be checked, so wrong or unneeded changes get approved.
+A plan says what will change in plain words, one row per change with its reason, real decisions only, tests per acceptance criterion, one line for everything checked that needs nothing, and questions last. Size it to the change: a wording fix or one-line fix gets a one- or two-line plan; new data or infrastructure gets the full shape. Show conclusions, not the working. A medium plan fits on one screen. Use no code blocks unless a shape is itself the decision (an API shape, a schema). Use one name per thing throughout. Flag any build change the plan didn't list before making it. A plan the developer can't read at a glance can't be checked, so wrong or unneeded changes get approved.
 
 ## Simple code and minimal infrastructure
 
