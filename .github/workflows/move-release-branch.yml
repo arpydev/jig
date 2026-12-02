@@ -1,0 +1,28 @@
+# A release made in the GitHub UI creates only the tag. Move the `release` branch to it,
+# the way release.sh does. Fast-forward only: a no-op when release.sh already moved it.
+name: Move release branch
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  move:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.release.tag_name }}
+      - name: Fast-forward release to the tag
+        run: |
+          if ! git fetch origin release; then
+            git push origin HEAD:refs/heads/release
+          elif git merge-base --is-ancestor HEAD origin/release; then
+            echo "release already at or past ${{ github.event.release.tag_name }}"
+          else
+            git push origin HEAD:refs/heads/release
+          fi
