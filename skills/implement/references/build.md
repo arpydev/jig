@@ -1,0 +1,21 @@
+# Build
+
+## Branch
+
+Cut the branch from the plan's base with `git switch -c <branch> --no-track <base>`. Without `--no-track` the base becomes the upstream, so tools show the branch out of sync and a stray push can land on the base. If a branch already tracks its base, run `git branch --unset-upstream`.
+
+Stash only with a named message (`git stash push -u -m "<name>"`), apply it by that name, and tell the developer the name. The stash list is shared with every other checkout and session.
+
+## Layers
+
+Build one layer at a time, in the order the plan lists (for example domain, then infrastructure, then interface). Call the Skill tool with `tdd` where possible, at the seams the plan agreed.
+
+Run typechecking regularly, single test files regularly, and the full test suite once at the end. The project's checks are `settings.py get checks`.
+
+After each layer, run its checks, fix what breaks and report what changed. If an existing test breaks because of the change (a module-load mock, say), fix it minimally and say so. Then run `gate layer`: `wait` stops for the developer, `go` carries on to the next layer and reports after it.
+
+Once the last layer's tests pass, draw the proof diagram as [plan.md](plan.md)'s Diagrams section says.
+
+## Tests
+
+Every new test catches something real, shown by a break table: follow [implement-spec's tests.md](../../implement-spec/references/tests.md).

@@ -85,6 +85,8 @@ Expect the developer to change the ticket as you go ("ignore the blocker, we'll 
 - **Time**: UTC vs UK time, "N weeks after" what timestamp, clock changes.
 - **Failure behaviour**: must the main flow carry on if this part fails?
 - **Retries**: can this step run twice (Step Functions retries, re-sent events)? What stops duplicates?
+- **Fallbacks**: a fallback to a default value is a decision. Say what the default decides and who would notice it kicking in, and let the developer choose.
+- **Callers**: list every caller of the logic being changed (entry points, retries, schedules, queues), so none is missed.
 
 ## Done
 

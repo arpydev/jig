@@ -74,6 +74,8 @@ class SettingsTest(Repo):
         self.assertEqual(r.returncode, 1)
         for text in ("tracker.tickets", "implementers", "worktreeSetup"):
             self.assertIn(text, r.stdout)
+        self.assertIn("one ticket", r.stdout)
+        self.assertIn("a spec's tickets", r.stdout)
         good = dict(GOOD, tracker={"kind": "github", "tickets": "gh issue view"}, implementers=3, worktreeSetup="true")
         for kind in ("gitlab", "other"):
             self.write(".claude/workflow.json", json.dumps(dict(GOOD, tracker={"kind": kind})))

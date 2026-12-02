@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""One session per stage of an implement run: code decides when a session's stage is over.
+
+Usage (run from the repository, or pass --repo):
+  stage.py start   <ticket>          every session, first: create or resume the run
+  stage.py advance <ticket> <phase>  at each approved checkpoint (<phase> is the phase starting)
+  stage.py check   <ticket>          once the handoff is written: check it and print the brief
+  stage.py stay    <ticket>          only when the developer says to stay in this session
+Options: --session <id> (default CLAUDE_CODE_SESSION_ID), --repo <path> (default the current folder).
+
+Stages: A = grill, plan; B = build; C = deploy, verify; D = review, retro. Moving forward into a
+new stage marks this session as ended, and the stage-guard hook then blocks every tool except
+writing the handoff, running this script and offering a fresh session. Going back to an earlier
+phase (a loop) never ends a session.
+
+Advancing to deploy or later is refused while <ticket>-plan.json exists without a matching
+<ticket>-proof.json, checked the way implement-spec's drive.py checks it.
+
+Files, all in <runData>/runs/: <ticket>-implement.json (the state), <ticket>.md (the friction
+log, retro's template) and <ticket>-handoff.md (the handoff, template in ../references/handoff.md).
+"""
+import argparse
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+from datetime import date
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+SKILL = os.path.dirname(HERE)
+SKILLS = os.path.dirname(SKILL)
+SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
+DRIVE = os.path.join(SKILLS, "implement-spec", "scripts", "drive.py")
+HANDOFF_TEMPLATE = os.path.join(SKILL, "references", "handoff.md")
+SCRIPT = os.path.abspath(__file__)
+PHASES = ["grill", "plan", "build", "deploy", "verify", "review", "retro"]
+STAGE_OF = {"grill": "A", "plan": "A", "build": "B", "deploy": "C", "verify": "C", "review": "D", "retro": "D"}
+READ = {
+    "grill": "the grilling skill (call the Skill tool with `grilling`)",
+    "plan": os.path.join(SKILL, "references", "plan.md"),
+    "build": os.path.join(SKILL, "references", "build.md"),
+    "deploy": "the deploy row of " + os.path.join(SKILL, "SKILL.md"),
+    "verify": os.path.join(SKILL, "references", "verify.md"),
+    "review": os.path.join(SKILL, "references", "review.md"),
+    "retro": "the retro skill's steps",
+}
+HANDOFF_MAX_BYTES = 6000
+
+
+def fail(msg):
+    print(f"stage.py: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def setting(repo, *args):
+    r = subprocess.run([sys.executable, SETTINGS, *args, "--repo", repo], capture_output=True, text=True)
+    if r.returncode:
+        fail(r.stderr.strip())
+    return r.stdout.strip()
+
+
+class Run:
+    """The run's files in <runData>/runs/, found as drive.py finds them."""
+
+    def __init__(self, repo, ticket):
+        self.spec = ticket
+        main = os.path.dirname(os.path.dirname(setting(repo, "path")))
+        run_data = os.path.expanduser(setting(repo, "get", "runData"))
+        self.runs = os.path.join(run_data if os.path.isabs(run_data) else os.path.join(main, run_data), "runs")
+        self.state_path = self.file("implement.json")
+        self.log_path = os.path.join(self.runs, f"{ticket}.md")
+        self.handoff = self.file("handoff.md")
+
+    def file(self, name):
+        return os.path.join(self.runs, f"{self.spec}-{name}")
+
+    def load(self):
+        if not os.path.exists(self.state_path):
+            fail(f"no run for {self.spec}; run `stage.py start {self.spec}` first")
+        with open(self.state_path) as f:
+            return json.load(f)
+
+    def save(self, state):
+        os.makedirs(self.runs, exist_ok=True)
+        tmp = self.state_path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(state, f, indent=2)
+        os.replace(tmp, self.state_path)
+
+
+def brief(run, phase):
+    return (f"Continue implement for {run.spec} at the {phase} phase. Run `python3 {SCRIPT} start {run.spec}` "
+            f"from the repository, then read {run.handoff} and {run.log_path}.")
+
+
+def note_session(run, session):
+    if not os.path.exists(run.log_path):
+        with open(run.log_path, "w") as f:
+            f.write(f"# {run.spec}: <summary>\n\nStarted: {date.today().isoformat()}\nSessions: {session}\n"
+                    "Skill: implement\n\n## Friction log\n| Step | Type | What happened | Cost |\n|---|---|---|---|\n")
+        return
+    with open(run.log_path) as f:
+        text = f.read()
+    if re.search(rf"^Sessions:.*\b{re.escape(session)}\b", text, flags=re.M):
+        return
+    if re.search(r"^Sessions:.*$", text, flags=re.M):
+        text = re.sub(r"^(Sessions:.*)$", lambda m: f"{m.group(1)}, {session}", text, count=1, flags=re.M)
+    else:
+        text = text.replace("\n", f"\nSessions: {session}\n", 1)
+    with open(run.log_path, "w") as f:
+        f.write(text)
+
+
+def ended(state, session):
+    return session in state["ended_sessions"] and session not in state["stay"]
+
+
+def cmd_start(run, session):
+    os.makedirs(run.runs, exist_ok=True)
+    if os.path.exists(run.state_path):
+        state = run.load()
+        if ended(state, session):
+            fail("this session's stage is over; carry on in a fresh session")
+    else:
+        state = {"run": run.spec, "phase": "grill", "stage": "A", "sessions": [], "ended_sessions": [], "stay": []}
+    if session not in state["sessions"]:
+        state["sessions"].append(session)
+    run.save(state)
+    note_session(run, session)
+    phase = state["phase"]
+    print(f"{run.spec}: {phase} phase (stage {state['stage']}). Read now: {READ[phase]}")
+    if phase != "grill":
+        print(f"Also read {run.handoff} and {run.log_path}; they replace the earlier sessions.")
+
+
+def diagram_problem(run):
+    """drive.py's check that the proof diagram matches the plan diagram; None when fine."""
+    spec = importlib.util.spec_from_file_location("implement_spec_drive", DRIVE)
+    drive = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(drive)
+    try:
+        return drive.diagram_problem(run, None)
+    except OSError as e:
+        return f"the diagram scripts need Node: {e}"
+
+
+def cmd_advance(run, session, phase):
+    state = run.load()
+    if ended(state, session):
+        fail("this session's stage is over; write the handoff, run `stage.py check`, and offer a fresh session")
+    if PHASES.index(phase) >= PHASES.index("deploy"):
+        problem = diagram_problem(run)
+        if problem:
+            fail(f"can't advance to {phase}: {problem}")
+    old, new = state["stage"], STAGE_OF[phase]
+    state["phase"], state["stage"] = phase, new
+    ends = new > old and session not in state["stay"]
+    if ends:
+        state["ended_sessions"].append(session)
+    run.save(state)
+    if not ends:
+        print(f"{run.spec}: {phase} phase (stage {new}), same session. Read now: {READ[phase]}")
+        return
+    print(f"{run.spec}: stage {old} is over; the {phase} phase runs in a fresh session.\n"
+          f"1. Overwrite {run.handoff} from the template in {HANDOFF_TEMPLATE}; "
+          f"'Read first' names {READ[phase]}.\n"
+          f"2. Run `python3 {SCRIPT} check {run.spec}`.\n"
+          f"3. Offer the fresh session with the brief it prints (a fresh context, never a fork).\n"
+          f"Until then the stage-guard hook blocks every other tool in this session.")
+
+
+def template_headings():
+    with open(HANDOFF_TEMPLATE) as f:
+        return re.findall(r"^## .+$", f.read(), flags=re.M)
+
+
+def cmd_check(run):
+    state = run.load()
+    if not os.path.exists(run.handoff):
+        fail(f"{run.handoff} is missing")
+    with open(run.handoff, "rb") as f:
+        raw = f.read()
+    text = raw.decode("utf-8", errors="ignore")
+    problems = [f"missing heading '{h}'" for h in template_headings() if not re.search(rf"^{re.escape(h)}\s*$", text, re.M)]
+    if f"next is {state['phase']}" not in text.split("\n", 1)[0]:
+        problems.append(f"the first line must say 'next is {state['phase']}'")
+    if len(raw) > HANDOFF_MAX_BYTES:
+        problems.append(f"{len(raw)} bytes; keep it under 6 KB ({HANDOFF_MAX_BYTES} bytes): "
+                        "what the next stage needs, not how you got there")
+    if problems:
+        fail("handoff not ready:\n- " + "\n- ".join(problems))
+    print(f"Handoff OK ({len(raw)} bytes). Brief for the fresh session:\n{brief(run, state['phase'])}")
+
+
+def cmd_stay(run, session):
+    state = run.load()
+    if session not in state["stay"]:
+        state["stay"].append(session)
+    state["ended_sessions"] = [s for s in state["ended_sessions"] if s != session]
+    run.save(state)
+    print(f"{run.spec}: this session stays open for the rest of the run (the developer's choice).")
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="stage.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("command", choices=["start", "advance", "check", "stay"])
+    p.add_argument("ticket")
+    p.add_argument("phase", nargs="?", choices=PHASES)
+    p.add_argument("--session", default=os.environ.get("CLAUDE_CODE_SESSION_ID"))
+    p.add_argument("--repo", default=os.getcwd())
+    a = p.parse_args(argv)
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", a.ticket) or a.ticket.startswith("."):
+        fail(f"'{a.ticket}' is not a run name: use letters, digits, dot, dash or underscore")
+    if (a.command == "advance") != bool(a.phase):
+        fail("advance takes a phase, and only advance does")
+    if a.command != "check" and not a.session:
+        fail("no session id: CLAUDE_CODE_SESSION_ID is unset; pass --session <id>")
+    run = Run(a.repo, a.ticket)
+    if a.command == "start":
+        cmd_start(run, a.session)
+    elif a.command == "advance":
+        cmd_advance(run, a.session, a.phase)
+    elif a.command == "check":
+        cmd_check(run)
+    else:
+        cmd_stay(run, a.session)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

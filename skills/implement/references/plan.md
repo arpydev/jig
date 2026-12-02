@@ -1,0 +1,27 @@
+# Plan
+
+The plan is for the developer to read, check and approve. Show conclusions, each with its reason.
+
+## Reuse how the repo already does it
+
+Before planning anything new, find how the repo already does this kind of change (a role check, a flag, a status check) and reuse it. Put any drawback of the existing way to the developer as a question, rather than designing around it: a new layer for a small fix costs a review round.
+
+## State, one line each
+
+- **Branch base**: the branch you will cut from. Stacking on an open PR is fine; say so and why.
+- **Test data**: what the verify phase needs seeded or set up so the change can be tested.
+- **Ticket wording drift**: any ticket sentence that no longer matches the agreed understanding, with the new wording drafted for the developer.
+
+## Must not change
+
+A request to change one thing ("speed up checkout") is never permission to loosen what sits next to it ("drop address validation"). List the behaviours the change sits next to: validation, auth and role checks, conditional writes, flags and existing outcomes. For each, say how it will be proven unchanged:
+
+- an existing test that must pass **unchanged**;
+- a new negative test ("X still returns 400", "Y still isn't written");
+- a check in the developer's own environment.
+
+If the request implies loosening one of them, ask first.
+
+## Diagrams
+
+When a `diagram` kind covers the change, draw the plan diagram with the plan: extract the current graph, write the graph you expect after the change, run `python3 ~/.claude/skills/implement-spec/scripts/drive.py diagram <ticket> plan <current.json> <expected.json>`, and show the drawing with the plan. It waits for the developer with the rest of the plan. Once the tests pass, extract the real graph and run `drive.py diagram <ticket> proof <current.json> <actual.json> --kind <kind>`. A mismatch is a failing test at every autonomy level: fix the code, or agree a new plan diagram with the developer. All graph files go in `<runData>/runs/` (`settings.py get runData`), never in the repository. A PR body takes the `<ticket>-pr.md` it writes. When no kind covers the change, follow `diagram`'s stop-and-ask.
