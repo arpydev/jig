@@ -322,6 +322,84 @@ class Docs(unittest.TestCase):
         self.assertEqual(self.write(os.path.join(tree, "GLOSSARY.md")), "deny")
 
 
+class StageGuard(unittest.TestCase):
+    """Blocks every tool in a session whose implement stage has ended; reads only *-implement.json."""
+    H = "stage-guard.py"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = os.path.realpath(self.tmp.name)
+        subprocess.run(["git", "init", "-q", self.repo], check=True)
+        os.makedirs(os.path.join(self.repo, ".claude"))
+        with open(os.path.join(self.repo, ".claude", "workflow.json"), "w") as f:
+            json.dump({"runData": ".claude/workflow-runs"}, f)
+        self.runs = os.path.join(self.repo, ".claude", "workflow-runs", "runs")
+        os.makedirs(self.runs)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def state(self, name, ended=("t",), stay=()):
+        with open(os.path.join(self.runs, name), "w") as f:
+            json.dump({"run": "7", "phase": "build", "stage": "B", "sessions": ["t"],
+                       "ended_sessions": list(ended), "stay": list(stay)}, f)
+
+    def call(self, tool, tool_input, cwd=None):
+        return run(self.H, tool, tool_input, cwd or self.repo)
+
+    def test_ended_session_blocks_every_tool(self):
+        self.state("7-implement.json")
+        self.assertEqual(self.call("Edit", {"file_path": os.path.join(self.repo, "src", "a.py")}), "deny")
+        self.assertEqual(self.call("Bash", {"command": "make test"}), "deny")
+        self.assertEqual(self.call("Grep", {"pattern": "x"}), "deny")
+        out = reason(self.H, "Read", {"file_path": os.path.join(self.repo, "a.py")}, self.repo)
+        self.assertIn("stage.py check 7", out["permissionDecisionReason"])
+
+    def test_ended_session_allows_the_handoff(self):
+        self.state("7-implement.json")
+        self.assertIsNone(self.call("Write", {"file_path": os.path.join(self.runs, "7-handoff.md")}))
+        self.assertIsNone(self.call("Edit", {"file_path": os.path.join(self.runs, "7.md")}))
+        self.assertIsNone(self.call("Bash", {"command": "python3 ~/.claude/skills/implement/scripts/stage.py check 7"}))
+
+    def test_other_sessions_and_stay_allow(self):
+        self.state("7-implement.json", ended=("other",))
+        self.assertIsNone(self.call("Edit", {"file_path": os.path.join(self.repo, "a.py")}))
+        self.state("7-implement.json", ended=("t",), stay=("t",))
+        self.assertIsNone(self.call("Edit", {"file_path": os.path.join(self.repo, "a.py")}))
+
+    def test_foreign_state_file_is_ignored(self):
+        self.state("spec-state.json")
+        self.state("7-other.json")
+        self.assertIsNone(self.call("Edit", {"file_path": os.path.join(self.repo, "a.py")}))
+
+    def test_worktree_reads_the_main_checkout(self):
+        self.state("7-implement.json")
+        subprocess.run(["git", "-C", self.repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q",
+                        "--allow-empty", "-m", "init"], check=True)
+        tree = os.path.join(self.repo, "tree")
+        subprocess.run(["git", "-C", self.repo, "worktree", "add", "-q", tree], check=True)
+        self.assertEqual(self.call("Bash", {"command": "ls"}, cwd=tree), "deny")
+
+    def test_fails_open(self):
+        self.assertIsNone(self.call("Edit", {"file_path": "/tmp/a.py"}, cwd="/"))
+        with open(os.path.join(self.runs, "7-implement.json"), "w") as f:
+            f.write("not json")
+        self.assertIsNone(self.call("Edit", {"file_path": os.path.join(self.repo, "a.py")}))
+        out = subprocess.run([sys.executable, "-I", os.path.join(HOOKS, self.H)], input="garbage",
+                             capture_output=True, text=True)
+        self.assertEqual((out.returncode, out.stdout), (0, ""))
+
+    def test_registered_for_every_tool(self):
+        with open(os.path.join(HOOKS, "hooks.json")) as f:
+            spec = json.load(f)
+        self.assertIn(self.H, spec["files"])
+        entries = [e for e in spec["entries"] if self.H in e["command"]]
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["event"], "PreToolUse")
+        self.assertNotIn("matcher", entries[0])
+        self.assertIn("python3 -I", entries[0]["command"])
+
+
 class InstallHooks(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
