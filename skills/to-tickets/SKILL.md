@@ -131,6 +131,10 @@ Work the **frontier**: any ticket whose blockers are all done. For a purely line
 
 Do NOT close or modify any parent issue.
 
+### 11. Hand the build to a fresh session
+
+The build starts in a fresh session, so its replies don't re-read the grill and the drafts. Once the tickets are published, offer that session with a short brief that points at the published tickets and the agreed plan: `/implement-spec <spec>` for several tickets (loose issues with no spec issue are `<first>-<last>`), or `implement` for one. When the developer asks to build in this session instead, say what it costs (this session's context is re-read on every build reply) and let them choose.
+
 <local-ticket-template>
 
 # <NN>: <Ticket title>
@@ -204,3 +208,4 @@ Taken 2026-11-23 from github.com/mattpocock/skills at commit abeeaf9 (`skills/en
 | 2026-11-25 | Each ticket carries a "Why" line, a test per AC and the test data needed | The tickets are the plan in spec to PR, and these were the gaps against a pack's delivery plan | Propose upstream |
 | 2026-11-25 | "Likely to touch" names each area's folder | `drive.py` matches touches as paths, so areas alone ran every ticket alone | Local only |
 | 2026-11-26 | GitHub publishing runs `scripts/publish.py` | Publishing by hand rebuilt the same steps each run and skipped GitHub's own blocked-by links | Local only |
+| 2026-12-02 | Step 11 hands the build to a fresh session (`/implement-spec` or `implement`) | A build run in the grilling session re-read the grill and drafts on every reply | Local only |
