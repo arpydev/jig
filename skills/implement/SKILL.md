@@ -1,23 +1,52 @@
 ---
 name: implement
-description: "Implement a piece of work based on a spec or set of tickets."
-disable-model-invocation: true
+description: "Carry one ticket through grill, plan, build, deploy, verify, review and retro, with a checkpoint after each phase. Use when the developer hands over one ticket (\"let's do this ticket\", \"plan this ticket\", \"take this ticket end to end\") or a single piece of work to build."
 ---
 
 <!-- From mattpocock/skills by way of another project (MIT, see ../../LICENSE-mattpocock-skills). It arrived already changed, so there is no upstream/ snapshot. -->
 
-Implement the work described by the user in the spec or tickets.
+Carry one ticket from "here's the ticket" to "ready for a PR", with the developer in charge the whole way. This is the single path for one ticket: a project's or pack's additions for each phase run here. A spec with several tickets goes through `/implement-spec` instead.
 
-If the user passes a ticket reference, fetch it from the issue tracker and state its title before starting. If the reference is ambiguous, ask.
+Settings come from `python3 ~/.claude/skills/setup-workflow/scripts/settings.py` (called `settings.py` below). Checkpoints come from `python3 ~/.claude/skills/grade-run/scripts/ledger.py gate <checkpoint>` (called `gate` below): `go` carries on and reports, `wait` stops for the developer.
 
-Before starting, run `python3 ~/.claude/skills/setup-workflow/scripts/settings.py steps build` and `settings.py steps verify`, read each file they print and load each `skill:<name>`. They are this project's rules for building and testing, and they win over this skill where they disagree.
+## Start
 
-Call the Skill tool with "tdd" where possible, at pre-agreed seams.
+1. Fetch the ticket once, the way `settings.py get tracker.tickets` says, and state its title. If the reference is ambiguous, ask. Work the developer describes without a ticket skips the fetch; name the run after it in a few words.
+2. Call the Skill tool with `retro` and start its friction log for the run `<ticket>`.
+3. Track the phases below as the task list, so the developer sees where things stand.
 
-When a `diagram` kind covers the change, draw the plan diagram with the plan: extract the current graph, write the graph you expect after the change, run `python3 ~/.claude/skills/implement-spec/scripts/drive.py diagram <ticket> plan <current.json> <expected.json>`, and show the drawing with the plan. Whether that waits for the developer follows the autonomy level, like the rest of the plan. Once the tests pass, extract the real graph and run `drive.py diagram <ticket> proof <current.json> <actual.json> --kind <kind>`. A mismatch is a failing test at every autonomy level: fix the code, or agree a new plan diagram with the developer. All graph files go in `<runData>/runs/` (`settings.py get runData`), never in the repository. A PR body takes the `<ticket>-pr.md` it writes. When no kind covers the change, follow `diagram`'s stop-and-ask.
+## Phases
 
-Run typechecking regularly, single test files regularly, and the full test suite once at the end. The project's checks are `settings.py get checks`.
+Each phase starts with `settings.py steps <phase>`: read each file it prints and load each `skill:<name>`. They are this project's rules for that phase, and they win over this skill where they disagree. Where a phase calls a skill that runs its own additions (`grilling`, `review-change`, `retro`), that skill does it. Read a phase's reference file when the phase starts, not before.
 
-Once done, call the Skill tool with "review-change" to review the work.
+| Phase | Work | Read | Checkpoint |
+|---|---|---|---|
+| grill | Call the Skill tool with `grilling` on the ticket. Once the developer confirms the shared understanding, run `settings.py steps spec` and apply its additions before the plan. | | `gate grill`: always waits for the developer to confirm the understanding |
+| plan | Write the plan and its diagram. | [references/plan.md](references/plan.md) | `gate plan`: always waits; only an explicit "go ahead" approves it, a question doesn't |
+| build | Build layer by layer, test-first. | [references/build.md](references/build.md) | `gate layer` after each layer; the proof diagram matches before verify |
+| deploy | Deploy as the step additions say, to the developer's own environment. Any other environment is `gate outward` first. | | Say what you will deploy and where before deploying; `gate outward` outside the developer's own environment |
+| verify | Prove each acceptance criterion in the developer's own environment. | [references/verify.md](references/verify.md) | `gate layer`: evidence per acceptance criterion reported, with what wasn't tested |
+| review | Fresh review, then the checks before the PR. | [references/review.md](references/review.md) | Always waits: the developer picks which findings to fix now; opening the PR is `gate outward` |
+| retro | Finish the `retro` skill's steps for the run. | | Always waits: each proposed change shown; apply only approved ones |
 
-Commit your work to the current branch.
+A phase with no step additions and nothing to do (deploy in a repo with nothing to deploy) is skipped with one line saying so.
+
+Phases loop: a failed verify, or a review finding the developer accepts, goes back to build, then re-runs the checks, verify and review.
+
+Commit and push only when the developer asks. A push, and any write to the tracker (a comment, a status change, an edit), is `gate outward`.
+
+## One session per stage
+
+Each stage runs in its own fresh session, so no session's context grows too large: A is grill and plan, B is build, C is deploy and verify, D is review and retro. `S` is `python3 ~/.claude/skills/implement/scripts/stage.py`, run from the repository.
+
+- **Every session, first:** `S start <ticket>`. In a resumed run, read only what it names.
+- **At each checkpoint the developer approves:** `S advance <ticket> <next phase>`. Within a stage, or looping back, carry on. Moving forward into a new stage ends this session: follow the steps it prints, writing the handoff from [references/handoff.md](references/handoff.md), running `S check <ticket>` and offering a fresh session (never a fork) with the brief it prints. From then on the `stage-guard` hook blocks every other tool in this session.
+- `S stay <ticket>` keeps this session for the rest of the run. Run it only when the developer says, in their own words, to stay.
+- Treat a `context-guard` nudge as a stage end: finish the step, write the handoff, `S check` and offer the fresh session.
+
+## Throughout
+
+- Facts you can look up are your job; decisions are the developer's. Read the code before asking.
+- Claim a cause only once you have traced it. Look first.
+- Say what isn't verified.
+- When a finding of yours was wrong, correct it openly.

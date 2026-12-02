@@ -7,6 +7,7 @@
     "outbound-checks/knowledge.py",
     "outbound-checks/public-push.py",
     "docs-guard.py",
+    "stage-guard.py",
     "update-check.py"
   ],
   "entries": [
@@ -38,6 +39,11 @@
       "event": "PreToolUse",
       "matcher": "Write|Edit",
       "command": "python3 -I {hooks}/docs-guard.py",
+      "timeout": 10
+    },
+    {
+      "event": "PreToolUse",
+      "command": "python3 -I {hooks}/stage-guard.py",
       "timeout": 10
     },
     {

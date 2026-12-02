@@ -1,0 +1,263 @@
+"""Tests for skills/implement/scripts/stage.py: one session per stage of an implement run."""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+STAGE = os.path.join(CORE, "skills", "implement", "scripts", "stage.py")
+DRIVE = os.path.join(CORE, "skills", "implement-spec", "scripts", "drive.py")
+HANDOFF_TEMPLATE = os.path.join(CORE, "skills", "implement", "references", "handoff.md")
+FIXTURES = os.path.join(CORE, "tests", "fixtures", "diagram", "run")
+SETTINGS = {"version": 1, "committed": True, "tracker": {"kind": "github", "tickets": "gh issue view"},
+            "checks": "true", "docs": {"glossary": "GLOSSARY.md", "adr": "docs/adr"},
+            "runData": ".claude/workflow-runs", "verifySkill": "verify-demo"}
+ENV = dict(os.environ)
+ENV.pop("CLAUDE_CODE_SESSION_ID", None)
+
+GOOD_HANDOFF = """# 7 handoff: next is build
+
+Branch: issue-7 on main   Deployed: not yet
+
+## Read first
+references/build.md
+
+## Agreed understanding
+One acceptance criterion.
+
+## Plan
+| # | What |
+
+## Done so far
+Nothing yet.
+
+## Next
+Build the first layer.
+"""
+
+
+class StageBase(unittest.TestCase):
+    """A throwaway repository with workflow settings, and helpers to run stage.py in it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.realpath(self.tmp.name)
+        subprocess.run(["git", "init", "-q", self.root], check=True)
+        os.makedirs(os.path.join(self.root, ".claude"))
+        with open(os.path.join(self.root, ".claude", "workflow.json"), "w") as f:
+            json.dump(SETTINGS, f)
+        self.runs = os.path.join(self.root, ".claude", "workflow-runs", "runs")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def stage(self, *args, session="s1"):
+        extra = ["--session", session] if session else []
+        return subprocess.run([sys.executable, "-I", STAGE, *args, "--repo", self.root, *extra],
+                              capture_output=True, text=True, env=ENV)
+
+    def ok(self, *args, session="s1"):
+        r = self.stage(*args, session=session)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout
+
+    def refused(self, *args, session="s1"):
+        r = self.stage(*args, session=session)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        return r.stderr
+
+    def state(self, ticket="7"):
+        with open(os.path.join(self.runs, f"{ticket}-implement.json")) as f:
+            return json.load(f)
+
+    def write_handoff(self, text):
+        with open(os.path.join(self.runs, "7-handoff.md"), "w") as f:
+            f.write(text)
+
+
+class StageTest(StageBase):
+    # start
+
+    def test_start_creates_state_and_friction_log_and_names_the_phase(self):
+        out = self.ok("start", "7")
+        self.assertEqual(self.state()["phase"], "grill")
+        self.assertEqual(self.state()["sessions"], ["s1"])
+        self.assertIn("grill", out)
+        self.assertIn("stage A", out)
+        with open(os.path.join(self.runs, "7.md")) as f:
+            log = f.read()
+        self.assertIn("Sessions: s1", log)
+        self.assertIn("Skill: implement", log)
+        self.assertIn("## Friction log", log)
+
+    def test_start_in_a_new_session_resumes_and_points_at_the_handoff(self):
+        self.ok("start", "7")
+        self.ok("advance", "7", "build")
+        out = self.ok("start", "7", session="s2")
+        self.assertEqual(self.state()["sessions"], ["s1", "s2"])
+        self.assertEqual(self.state()["phase"], "build")
+        self.assertIn("references/build.md", out)
+        self.assertIn("7-handoff.md", out)
+        with open(os.path.join(self.runs, "7.md")) as f:
+            self.assertIn("Sessions: s1, s2", f.read())
+
+    def test_start_keeps_an_existing_friction_log(self):
+        os.makedirs(self.runs)
+        with open(os.path.join(self.runs, "7.md"), "w") as f:
+            f.write("# 7: started by retro\n\nSessions: s0\n")
+        self.ok("start", "7")
+        with open(os.path.join(self.runs, "7.md")) as f:
+            text = f.read()
+        self.assertIn("started by retro", text)
+        self.assertIn("Sessions: s0, s1", text)
+
+    def test_start_refuses_in_a_session_whose_stage_ended(self):
+        self.ok("start", "7")
+        self.ok("advance", "7", "build")
+        self.assertIn("fresh session", self.refused("start", "7"))
+
+    def test_needs_a_session_id(self):
+        self.assertIn("session", self.refused("start", "7", session=None))
+
+    def test_refuses_a_bad_run_name(self):
+        self.refused("start", "../x")
+
+    # advance
+
+    def test_advance_within_a_stage_keeps_the_session(self):
+        self.ok("start", "7")
+        out = self.ok("advance", "7", "plan")
+        self.assertIn("same session", out)
+        self.assertIn("references/plan.md", out)
+        self.assertEqual(self.state()["ended_sessions"], [])
+
+    def test_advance_into_a_new_stage_ends_the_session_and_prints_the_handoff_steps(self):
+        self.ok("start", "7")
+        out = self.ok("advance", "7", "build")
+        self.assertEqual(self.state()["ended_sessions"], ["s1"])
+        self.assertEqual(self.state()["stage"], "B")
+        self.assertIn("7-handoff.md", out)
+        self.assertIn("references/handoff.md", out)
+        self.assertIn("stage.py check 7", out)
+
+    def test_looping_back_keeps_the_session(self):
+        self.ok("start", "7")
+        self.ok("advance", "7", "build")
+        self.ok("start", "7", session="s2")
+        self.ok("advance", "7", "verify", session="s2")
+        self.ok("start", "7", session="s3")
+        out = self.ok("advance", "7", "build", session="s3")
+        self.assertIn("same session", out)
+        self.assertNotIn("s3", self.state()["ended_sessions"])
+        self.assertEqual(self.state()["phase"], "build")
+
+    def test_advance_refuses_an_unknown_phase(self):
+        self.ok("start", "7")
+        self.refused("advance", "7", "ship")
+
+    def test_advance_refuses_in_a_session_whose_stage_ended(self):
+        self.ok("start", "7")
+        self.ok("advance", "7", "build")
+        self.refused("advance", "7", "deploy")
+
+    def test_advance_without_a_plan_diagram_carries_on(self):
+        self.ok("start", "7")
+        self.ok("stay", "7")
+        self.ok("advance", "7", "deploy")
+        self.assertEqual(self.state()["phase"], "deploy")
+
+    # check
+
+    def test_check_passes_a_good_handoff_and_prints_the_brief(self):
+        self.ok("start", "7")
+        self.ok("advance", "7", "build")
+        self.write_handoff(GOOD_HANDOFF)
+        out = self.ok("check", "7", session=None)
+        self.assertIn("stage.py start 7", out)
+        self.assertIn("7-handoff.md", out)
+
+    def test_check_refuses_a_missing_heading(self):
+        self.ok("start", "7")
+        self.ok("advance", "7", "build")
+        self.write_handoff(GOOD_HANDOFF.replace("## Done so far\n", ""))
+        self.assertIn("## Done so far", self.refused("check", "7"))
+
+    def test_check_refuses_the_wrong_phase(self):
+        self.ok("start", "7")
+        self.ok("advance", "7", "build")
+        self.write_handoff(GOOD_HANDOFF.replace("next is build", "next is verify"))
+        self.assertIn("next is build", self.refused("check", "7"))
+
+    def test_check_refuses_a_handoff_over_6_kb(self):
+        self.ok("start", "7")
+        self.ok("advance", "7", "build")
+        self.write_handoff(GOOD_HANDOFF + "x" * 6000)
+        self.assertIn("6", self.refused("check", "7"))
+
+    def test_check_refuses_a_missing_handoff(self):
+        self.ok("start", "7")
+        self.ok("advance", "7", "build")
+        self.assertIn("missing", self.refused("check", "7"))
+
+    def test_check_headings_come_from_the_template(self):
+        with open(HANDOFF_TEMPLATE) as f:
+            template = f.read()
+        for heading in ("## Read first", "## Agreed understanding", "## Plan", "## Done so far", "## Next"):
+            self.assertIn(heading, template)
+
+    # stay
+
+    def test_stay_keeps_the_session_for_the_rest_of_the_run(self):
+        self.ok("start", "7")
+        self.ok("advance", "7", "build")
+        self.ok("stay", "7")
+        self.assertEqual(self.state()["ended_sessions"], [])
+        out = self.ok("advance", "7", "review")
+        self.assertIn("same session", out)
+        self.assertEqual(self.state()["ended_sessions"], [])
+
+
+class ProofTest(StageBase):
+    """Advancing to deploy or later waits for a proof diagram that matches the plan diagram."""
+
+    def setUp(self):
+        if not shutil.which("node"):
+            self.skipTest("node is not installed: the diagram scripts need Node")
+        super().setUp()
+        self.ok("start", "7")
+        self.ok("stay", "7")
+        self.ok("advance", "7", "build")
+        self.diagram("plan", "expected.json")
+
+    def diagram(self, which, after):
+        extra = ["--kind", "call-tree"] if which == "proof" else []
+        return subprocess.run([sys.executable, DRIVE, "diagram", "7", which, os.path.join(FIXTURES, "current.json"),
+                               os.path.join(FIXTURES, after), *extra, "--repo", self.root],
+                              capture_output=True, text=True, env=ENV)
+
+    def test_a_missing_proof_refuses(self):
+        err = self.refused("advance", "7", "deploy")
+        self.assertIn("proof diagram", err)
+        self.assertEqual(self.state()["phase"], "build")
+
+    def test_a_mismatched_proof_refuses(self):
+        self.diagram("proof", "after-mismatch.json")
+        err = self.refused("advance", "7", "verify")
+        self.assertIn("doesn't match", err)
+        self.assertEqual(self.state()["phase"], "build")
+
+    def test_a_matching_proof_advances(self):
+        self.assertEqual(self.diagram("proof", "after-match.json").returncode, 0)
+        self.ok("advance", "7", "deploy")
+        self.assertEqual(self.state()["phase"], "deploy")
+
+    def test_phases_before_deploy_ignore_the_diagram(self):
+        self.ok("advance", "7", "plan")
+        self.assertEqual(self.state()["phase"], "plan")
+
+
+if __name__ == "__main__":
+    unittest.main()
