@@ -105,6 +105,11 @@ End with a one-line summary: total findings per axis, and the worst issue _withi
 
 The caller triages, not the reviewers. Check every finding against the code yourself, and confirm it or say why it's wrong. Show the developer the rejected ones too, with your reason, so they can overrule you. Existing problems are reported, not silently fixed.
 
+Then two more checks:
+
+- **AC-to-proof table:** one row per acceptance criterion: the code that meets it and the test or output that proves it. Draft new wording for any ticket text the change made stale (dropped approaches, changed behaviour). Draft only; never post it.
+- **Fixes made after the review:** re-break each new or changed guard, as in the break table in `../implement-spec/references/tests.md`, and show it fail without the fix.
+
 ## Why separate axes
 
 A change can pass one axis and fail another:
