@@ -112,7 +112,7 @@ def problems(root, s):
     if not isinstance(s["checks"], str) or not s["checks"].strip():
         out.append("checks must be the command that runs the project's checks")
     if "tickets" in s["tracker"] and not (isinstance(s["tracker"]["tickets"], str) and s["tracker"]["tickets"].strip()):
-        out.append("tracker.tickets must say how to fetch the tickets: a command or an instruction")
+        out.append("tracker.tickets must say how to fetch one ticket, or a spec's tickets with their blockers: a command or an instruction")
     n = s.get("implementers", 1)
     if isinstance(n, bool) or not isinstance(n, int) or n < 1:
         out.append("implementers must be a whole number of 1 or more")
