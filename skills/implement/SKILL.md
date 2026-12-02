@@ -35,6 +35,15 @@ Phases loop: a failed verify, or a review finding the developer accepts, goes ba
 
 Commit and push only when the developer asks. A push, and any write to the tracker (a comment, a status change, an edit), is `gate outward`.
 
+## One session per stage
+
+Each stage runs in its own fresh session, so no session's context grows too large: A is grill and plan, B is build, C is deploy and verify, D is review and retro. `S` is `python3 ~/.claude/skills/implement/scripts/stage.py`, run from the repository.
+
+- **Every session, first:** `S start <ticket>`. In a resumed run, read only what it names.
+- **At each checkpoint the developer approves:** `S advance <ticket> <next phase>`. Within a stage, or looping back, carry on. Moving forward into a new stage ends this session: follow the steps it prints, writing the handoff from [references/handoff.md](references/handoff.md), running `S check <ticket>` and offering a fresh session (never a fork) with the brief it prints. From then on the `stage-guard` hook blocks every other tool in this session.
+- `S stay <ticket>` keeps this session for the rest of the run. Run it only when the developer says, in their own words, to stay.
+- Treat a `context-guard` nudge as a stage end: finish the step, write the handoff, `S check` and offer the fresh session.
+
 ## Throughout
 
 - Facts you can look up are your job; decisions are the developer's. Read the code before asking.
