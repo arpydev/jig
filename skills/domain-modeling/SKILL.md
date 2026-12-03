@@ -18,7 +18,7 @@ python3 ~/.claude/skills/setup-workflow/scripts/settings.py get docs.glossary
 python3 ~/.claude/skills/setup-workflow/scripts/settings.py get docs.adr
 ```
 
-A path outside the repository keeps them out of git. Before writing there, check that the folder isn't inside a git repository (`git -C <folder> rev-parse` should fail). With no settings, use `GLOSSARY.md` at the repo root and `docs/adr/`.
+A path outside the repository keeps them out of the project's git history: a plain folder, or a separate docs repository whose changes go in by pull request. Before writing there, check the folder isn't inside this project's own repository: `git -C <folder> rev-parse --show-toplevel` must fail or print a different folder from the project's. With no settings, use `GLOSSARY.md` at the repo root and `docs/adr/`.
 
 Then run `python3 ~/.claude/skills/setup-workflow/scripts/settings.py steps domain`. Read each file it prints and load each `skill:<name>`: they say what else belongs in this project's glossary and how to write it, and they win over this skill where they disagree.
 
@@ -70,4 +70,5 @@ Taken 2026-11-23 from github.com/mattpocock/skills at commit abeeaf9 (`skills/en
 | 2026-11-23 | Glossary and ADRs live where the project settings say; a path outside the repository is checked to be outside any git checkout | Team repositories keep them out of git until the team agrees | Local only |
 | 2026-11-23 | Glossary vs memory split; project step additions (`domain`) add more, such as a company knowledge base | Three sources would disagree | Local only |
 | 2026-11-23 | Ask before each ADR; say which glossary term changed | The developer approves each step | Local only |
+| 2026-12-03 | The outside path may be another git repository, only not the project's own | A squad keeps its shared glossary in its own docs repository and changes it by PR | Local only |
 | 2026-11-24 | Project-only rules (a company knowledge base, data rules, spelling, `origin/main`) moved to a pack's `domain` step addition | The core holds no company facts | Local only |
