@@ -58,12 +58,13 @@ Read the friction log and the session, then present candidates to the developer,
 
 1. **What happened**: one or two lines from the log.
 2. **Root cause**: why the skill let it happen.
-3. **Where the fix belongs**. Work down this list and pick the first that fits. Anything code or a live system can prove belongs in the environment, not in a written rule or memory: a rule can be skimmed and a memory goes stale, but a script or check gets it right every time. Build the lever: do a step by hand the first time, then script it, and make the script safe to rerun. Encode lessons in structure, not in prose.
+3. **Where the fix belongs**. Work down this list and pick the first that fits. Anything code or a live system can prove belongs in the environment, not in a written rule: a rule can be skimmed and goes stale, but a script or check gets it right every time. Build the lever: do a step by hand the first time, then script it, and make the script safe to rerun. Encode lessons in structure, not in prose.
    - **A script**: the answer can be worked out from code or live systems, so a script works it out on demand and returns a small result. It goes in the skill's `scripts/` folder, follows the rules in `references/lookups.md`, and gets a line in its repository's Scripts index.
    - **An automated check or hook**: a mechanical mistake a lint rule, test, CI job or hook could catch. A lint rule goes in through the ratchet: `python3 ~/.claude/skills/setup-workflow/scripts/ratchet.py add <rule> --command '<command>' --reason '<why>'` in the project, so the breaches that already exist become its baseline and the count can only go down.
    - **This skill**: the workflow was missing a step, check or warning.
    - **The repo's `AGENTS.md` or shared skills**: a rule every agent in that repo should follow. Name the gap; don't edit or draft it.
-   - **Memory**: only what the environment can't prove, such as the developer's preferences, team agreements, and decisions with their reasons.
+   - **A pack's context file**: a standing fact about the pack's projects that nothing can prove, such as a team agreement or a decision with its reason. Give a temporary fact a date to remove it by ("Until late December 2026, then remove"). A fact the whole team shares goes to the team's docs instead, by a pull request the developer approves.
+   - **`preferences.md`**: how the developer likes to work in any project.
    - **Nothing**: a one-off. Say so; not everything needs a rule.
 4. **The proposed change**: the exact wording or diff.
 
@@ -85,7 +86,7 @@ A fix that would help any project (a core skill, script, hook or `preferences.md
 - Prefer sharpening an existing line to adding a new one. Explain the reason in the wording, so a later run can judge edge cases.
 - Propose removals as well as additions: a rule written in more than one place, a rule a newer line now covers or makes wrong, a rule that hasn't mattered in several runs, and prose that a script, check or hook now enforces. Keep `SKILL.md` lean and put detail in the reference file for the step it affects. A long checklist gets skimmed, and skimming is how things get missed.
 - Every fifth retro of a skill (count the run logs in `<runData>/runs/` whose `Skill:` line names it), or when its `SKILL.md` passes 150 lines, start the retro with a pruning pass over the whole skill, not just this run's lessons: merge rules said in more than one file, cut ones a newer line covers, and drop ticket-key anecdotes while keeping their reason. Show the cuts for approval like any other change. Per-run retros only ever add, so without this the skill only grows.
-- Record each lesson in `<runData>/learnings/<skill>.md`: one row per lesson, with the runs it came from and what was done. Once a lesson is in a script, check, the skill or memory, move its row to `<runData>/applied/<skill>.md`, so `learnings/` holds only lessons still waiting to recur.
+- Record each lesson in `<runData>/learnings/<skill>.md`: one row per lesson, with the runs it came from and what was done. Once a lesson is in a script, check, skill, context file or `preferences.md`, move its row to `<runData>/applied/<skill>.md`, so `learnings/` holds only lessons still waiting to recur.
 - If a lesson applies to several workflow skills, fix it in each one or here, and say which.
 
 ## Templates
@@ -113,7 +114,7 @@ Skill: <the workflow skill running>
 ```markdown
 # Learnings across runs: <skill>
 
-Read this before each run. Bump a lesson's count when it recurs. Lessons now in the skill or memory are in `applied/<skill>.md`.
+Read this before each run. Bump a lesson's count when it recurs. Lessons now in a script, check, skill, context file or `preferences.md` are in `applied/<skill>.md`.
 
 | Lesson | Seen in | Count | Status |
 |---|---|---|---|

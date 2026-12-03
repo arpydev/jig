@@ -25,7 +25,7 @@ Then run `python3 ~/.claude/skills/setup-workflow/scripts/settings.py steps doma
 What goes where:
 
 - **Glossary:** words for one repo's domain, such as a status, a kind of order or a list in the admin portal.
-- **Memory:** how the developer likes to work. Glossary terms don't go in memory.
+- **`preferences.md` or a pack's context file:** how the developer likes to work. Glossary terms don't go there.
 
 ## During the session
 
