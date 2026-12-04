@@ -22,6 +22,17 @@ def call(call_id, name, tool_input):
         {"type": "tool_use", "id": call_id, "name": name, "input": tool_input}]}}
 
 
+def used(message_id, at, tokens_in, tokens_out, *blocks):
+    return {"type": "assistant", "timestamp": at, "message": {
+        "id": message_id, "content": list(blocks),
+        "usage": {"input_tokens": tokens_in, "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0, "output_tokens": tokens_out}}}
+
+
+def bash(call_id, command):
+    return {"type": "tool_use", "id": call_id, "name": "Bash", "input": {"command": command}}
+
+
 def result(call_id, text):
     return {"type": "user", "message": {"content": [
         {"type": "tool_result", "tool_use_id": call_id, "content": text}]}}
@@ -102,6 +113,66 @@ class LookupsTest(unittest.TestCase):
                              capture_output=True, text=True)
         self.assertNotEqual(run.returncode, 0)
         self.assertIn("No such transcript", run.stderr)
+
+
+
+class RunCostTest(unittest.TestCase):
+    def transcript(self, *entries):
+        return LookupsTest.transcript(self, *entries)
+
+    def indexed_run(self):
+        return self.transcript(
+            developer("Where is the order total worked out?"),
+            used("m1", "2026-12-10T09:00:00Z", 100, 20,
+                 bash("a", "python3 -I ~/.claude/skills/ast/scripts/code_index.py definition orderTotal")),
+            result("a", "z" * 300),
+            used("m1", "2026-12-10T09:00:01Z", 100, 20,
+                 bash("b", "cd repo && python3 ~/.claude/skills/ast/scripts/code_index.py callers orderTotal")),
+            result("b", "z" * 200),
+            used("m2", "2026-12-10T09:30:00Z", 1000, 80, {"type": "text", "text": "done"}),
+        )
+
+    def test_totals_add_tokens_time_and_code_index_queries(self):
+        cost = lookups.explore([self.indexed_run()], scripts=SCRIPTS)["cost"]
+        self.assertEqual(cost["code index queries"], 2)
+        self.assertEqual(cost["tokens"], 1200)
+        self.assertEqual(cost["minutes"], 30)
+        self.assertEqual(cost["date"], "2026-12-10")
+        out = lookups.report([self.indexed_run()], scripts=SCRIPTS)
+        self.assertIn("Run cost: 1200 tokens, 30 minutes, 2 code index queries", out)
+
+    def test_time_leaves_out_idle_gaps_over_half_an_hour(self):
+        path = self.transcript(
+            used("m1", "2026-12-10T09:00:00Z", 1, 1, {"type": "text", "text": "a"}),
+            used("m2", "2026-12-10T09:20:00Z", 1, 1, {"type": "text", "text": "b"}),
+            used("m3", "2026-12-11T14:00:00Z", 1, 1, {"type": "text", "text": "c"}),
+            used("m4", "2026-12-11T14:10:00Z", 1, 1, {"type": "text", "text": "d"}),
+        )
+        self.assertEqual(lookups.explore([path], scripts=SCRIPTS)["cost"]["minutes"], 30)
+
+    def test_tokens_include_the_runs_subagents_once_per_message(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, folder)
+        main = os.path.join(folder, "s1.jsonl")
+        with open(main, "w") as f:
+            f.write(json.dumps(used("m1", "2026-12-10T09:00:00Z", 100, 20, {"type": "text", "text": "a"})) + "\n")
+        os.makedirs(os.path.join(folder, "s1", "subagents"))
+        for name, entries in (("agent-a.jsonl", [used("s1", "2026-12-10T09:01:00Z", 1000, 5, {"type": "text", "text": "b"}),
+                                                  used("s1", "2026-12-10T09:01:01Z", 1000, 5, {"type": "text", "text": "c"})]),
+                              ("agent-b.jsonl", [used("s2", "2026-12-10T09:02:00Z", 30000, 0, {"type": "text", "text": "d"})])):
+            with open(os.path.join(folder, "s1", "subagents", name), "w") as f:
+                f.writelines(json.dumps(e) + "\n" for e in entries)
+        with open(os.path.join(folder, "s2.jsonl"), "w") as f:
+            f.write(json.dumps(used("m9", "2026-12-10T09:00:00Z", 7, 0, {"type": "text", "text": "e"})) + "\n")
+        self.assertEqual(lookups.explore([main], scripts=SCRIPTS)["cost"]["tokens"], 120 + 1005 + 30000)
+
+    def test_a_timestamp_with_no_offset_is_read_as_utc(self):
+        path = self.transcript(
+            used("m1", "2026-12-10T09:00:00Z", 1, 1, {"type": "text", "text": "a"}),
+            used("m2", "2026-12-10T09:10:00", 1, 1, {"type": "text", "text": "b"}),
+            used("m3", "2026-12-10T09:25:00+00:00", 1, 1, {"type": "text", "text": "c"}),
+        )
+        self.assertEqual(lookups.explore([path], scripts=SCRIPTS)["cost"]["minutes"], 25)
 
 
 if __name__ == "__main__":

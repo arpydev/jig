@@ -15,7 +15,6 @@ export const COLOURS = {
 /** @typedef {Group | Node | Edge} Item */
 /** @typedef {{ title: string, groups: Group[], nodes: Node[], edges: Edge[] }} Graph */
 /**
- * A graph as read from JSON, before checkGraph fills in labels and marks.
  * @typedef {{ id: string, label?: string, group?: string, mark?: string }} RawShape
  * @typedef {{ from: string, to: string, label?: string, mark?: string }} RawEdge
  * @typedef {{ title?: string, groups?: RawShape[], nodes?: RawShape[], edges?: RawEdge[] }} RawGraph
