@@ -15,7 +15,7 @@ A test only ever seen passing may just describe the code rather than guard it.
 - a test that never fails under any break: delete it or make it assert something;
 - a behaviour no break catches: add a test.
 
-**Test the path users run.** At least one test runs the code the way the docs tell users to: the documented command, default flags, through the installed (symlinked) location. Test each failure the code handles too: a tool error, an empty or duplicate input, a step that fails half-way. If every test passes explicit flags, the default path is never proven, and that's where reviewers find the defects.
+**Test the path users run.** At least one test runs the code the way the docs tell users to: the documented command, default flags, through the installed (symlinked) location. Test each failure the code handles too: a tool error, an empty or duplicate input, a step that fails half-way. If every test passes explicit flags, the default path is never proven, and that's where reviewers find the defects. When the change stores derived data (an index, cache or snapshot), test each way its source can change after the first build (a file added, edited, deleted or renamed) as well as the first build: staying fresh is the promise users rely on, and a first-build test can't break it.
 
 A test that passes only because an older check already holds is a "must not change" test; prove it by breaking that older check.
 

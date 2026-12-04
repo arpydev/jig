@@ -13,7 +13,13 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
   drive.py started <spec> <ticket> --agent <id>
   drive.py started <spec> --work <label> --agent <id>
                                              record an agent (the grader finds its transcript)
-  drive.py report <spec> <ticket> <file>     read the report's last line: PASS, ISSUES or BLOCKED
+  drive.py red <spec> <ticket> -- <command>  run the ticket's new tests in its worktree; they must
+                                             fail. `report` warns when no red run came before the
+                                             ticket changed non-test code
+  drive.py report <spec> <ticket> <file>     read the report's last line: PASS, ISSUES or BLOCKED;
+                                             a report outside the runs folder is copied in
+  drive.py keep <spec> <file>...             copy records (review, grades) into the runs folder as
+                                             <spec>-<name>, for when the Write tool can't reach it
   drive.py checks <spec> [<ticket>]          run the project's checks in the ticket's worktree
                                              (or the integration worktree); full output saved
   drive.py merge <spec> <ticket> [--approved]
@@ -23,7 +29,8 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
                                              go or wait, from the ledger's level; a go at level 1
                                              or above is written to the decision log
   drive.py decide <spec> <what> --why <why>  add a line to the decision log
-  drive.py done <spec> <step>                mark a step done
+  drive.py done <spec> <step>                mark a step done; `tickets` and `review` warn while
+                                             the friction log has no rows
   drive.py skip <spec> <step> --reason <why> mark a step skipped; the reason is required
   drive.py note <spec> <kind> <text>         keep what the next session needs (kind: pr, agreed,
                                              open or ships); `status` prints it
@@ -51,6 +58,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -73,6 +81,8 @@ STEPS = {
 RESULTS = ("PASS", "ISSUES", "BLOCKED")
 MAX_FIXES = 2
 TAIL = 40
+TEST_PATH = re.compile(r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]*$|_test\.[^/]+$|\.(test|spec)\.[^/]+$")
+FRICTION_STEPS = ("tickets", "review")
 
 
 def fail(msg, code=1):
@@ -280,7 +290,7 @@ def setup_worktree(run, wt):
 
 
 def start_friction_log(run, sessions):
-    path = os.path.join(run.runs, f"{run.spec}.md")
+    path = friction_path(run)
     if os.path.exists(path):
         return
     with open(path, "w") as f:
@@ -312,6 +322,11 @@ def cmd_start(run, tickets_file, base, branch):
     if not os.path.isdir(wt):
         git("worktree", "add", wt, branch, cwd=run.main)
         setup_worktree(run, wt)
+    ok, log, tail = run_checks(run, wt, "base")
+    if not ok:
+        fail("\n".join(tail) + f"\n\nthe base fails its checks before any ticket starts; full output in {log}.\n"
+             f"No ticket could merge on it. With the developer's agreement, fix it as its own commit in {wt} "
+             f"(on {branch}), then run `start` again.")
     for t in tickets.values():
         t.update(status="pending", agents=[], fixes=0, branch=None, worktree=None, baseCommit=None, merged=None,
                  report=None)
@@ -387,11 +402,54 @@ def last_line(path):
     return word if word in RESULTS else None
 
 
+def keep_file(run, path, name=None):
+    """Copy a record into the runs folder, prefixed with the run name; return the copy's path."""
+    if not os.path.isfile(path):
+        fail(f"no such file: {path}")
+    name = name or os.path.basename(path)
+    dest = os.path.join(run.runs, name if name.startswith(f"{run.spec}-") else f"{run.spec}-{name}")
+    if os.path.realpath(path) != os.path.realpath(dest):
+        os.makedirs(run.runs, exist_ok=True)
+        shutil.copyfile(path, dest)
+    return dest
+
+
+def code_changed(wt, base):
+    """True when the worktree differs from base in a file that isn't a test."""
+    changed = git("diff", "--name-only", base, cwd=wt).stdout.split()
+    changed += git("ls-files", "--others", "--exclude-standard", cwd=wt).stdout.split()
+    return any(not TEST_PATH.search(f) for f in changed)
+
+
+def cmd_red(run, tid, command):
+    run.load()
+    t = run.ticket(tid)
+    if not t["worktree"]:
+        fail(f"ticket {tid} has no worktree yet")
+    if not command:
+        fail("give the test command after --")
+    r = subprocess.run(command, cwd=t["worktree"], capture_output=True, text=True)
+    tail = (r.stdout + r.stderr).rstrip().splitlines()[-TAIL:]
+    if r.returncode == 0:
+        fail("\n".join(tail) + "\n\nthe tests pass: a red run must fail before the code that makes it pass exists")
+    before = not code_changed(t["worktree"], t["baseCommit"])
+    t.setdefault("red", []).append({"at": datetime.datetime.now().isoformat(timespec="seconds"),
+                                    "command": " ".join(command), "beforeCode": before})
+    run.save()
+    print("\n".join(tail))
+    print(f"\n{tid}: red run recorded" + ("" if before else
+          " (non-test code had already changed, so it doesn't count as test-first)"))
+
+
 def cmd_report(run, tid, path):
     s = run.load()
     t = run.ticket(tid)
     result = last_line(path)
-    t["report"] = os.path.abspath(path)
+    n = t["fixes"]
+    t["report"] = keep_file(run, path, f"{tid}-report.md" if not n else f"{tid}-fix{n}-report.md")
+    if not any(x.get("beforeCode") for x in t.get("red", [])):
+        print(f"warning: no red run before the code changed for {tid}: the tests weren't seen failing first "
+              f"(`drive.py red`). The grader reads this.")
     if result == "PASS":
         t["status"] = "pass"
         print(f"{tid}: PASS. Next: `drive.py merge {run.spec} {tid}`")
@@ -587,6 +645,22 @@ def cmd_step(run, step, state, reason):
     s["steps"][step] = {"state": state, **({"reason": reason} if reason else {})}
     run.save()
     print(f"{step}: {state}" + (f" ({reason})" if reason else ""))
+    if state == "done" and step in FRICTION_STEPS and not friction_rows(run):
+        print(f"warning: the friction log {friction_path(run)} has no rows. Add the run's friction now, "
+              f"while it's fresh, or a row saying there was none.")
+
+
+def friction_path(run):
+    return os.path.join(run.runs, f"{run.spec}.md")
+
+
+def friction_rows(run):
+    path = friction_path(run)
+    if not os.path.exists(path):
+        return 0
+    with open(path, encoding="utf-8") as f:
+        section = f.read().split("## Friction log", 1)[-1].split("\n## ", 1)[0]
+    return sum(1 for ln in section.splitlines()[3:] if ln.startswith("|"))
 
 
 def cmd_status(run):
@@ -663,6 +737,13 @@ def main(argv):
     c.add_argument("ticket", nargs="?")
     c.add_argument("--work")
     c.add_argument("--agent", required=True)
+    c = sub.add_parser("red")
+    c.add_argument("spec")
+    c.add_argument("ticket")
+    c.add_argument("command", nargs=argparse.REMAINDER)
+    c = sub.add_parser("keep")
+    c.add_argument("spec")
+    c.add_argument("files", nargs="+")
     c = sub.add_parser("report")
     c.add_argument("spec")
     c.add_argument("ticket")
@@ -719,6 +800,12 @@ def main(argv):
         if bool(args.ticket) == bool(args.work):
             fail("give a ticket or --work <label>, not both")
         cmd_started(run, args.ticket, args.work, args.agent)
+    elif args.cmd == "red":
+        cmd_red(run, args.ticket, args.command[1:] if args.command[:1] == ["--"] else args.command)
+    elif args.cmd == "keep":
+        run.load()
+        for f in args.files:
+            print(f"kept {keep_file(run, f)}")
     elif args.cmd == "report":
         cmd_report(run, args.ticket, args.file)
     elif args.cmd == "checks":
