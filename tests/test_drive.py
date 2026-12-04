@@ -267,6 +267,67 @@ class DriveTest(RunRepo):
         self.assertNotIn("Open items", out)
 
 
+class RetroLeversTest(RunRepo):
+    """The levers added after run 26-27: base check, red runs, kept records, the empty friction log."""
+
+    def test_start_stops_when_the_base_already_fails_its_checks(self):
+        self.write("broken", "x\n", commit=True)
+        r = self.drive("start", "s1", "--tickets", self.tickets, "--base", "main")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("the base fails its checks", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.runs, "s1-state.json")))
+        integ = os.path.join(self.root, ".claude", "worktrees", "s1-integration")
+        git("rm", "-q", "broken", cwd=integ)
+        git("commit", "-q", "-m", "fix the base", cwd=integ)
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
+        self.assertEqual(self.state()["branch"], "claude/s1")
+
+    def test_a_red_run_must_fail_and_report_warns_without_one_before_the_code(self):
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
+        self.ok("worktree", "s1", "1")
+        wt = self.state()["tickets"]["1"]["worktree"]
+        r = self.drive("red", "s1", "1", "--", "true")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("the tests pass", r.stderr)
+        self.write("tests/test_model.py", "assert False\n", base=wt, commit=True)
+        self.ok("red", "s1", "1", "--", "false")
+        self.write("src/model.py", "x = 1\n", base=wt, commit=True)
+        out = self.ok("report", "s1", "1", self.write("r1.md", "**PASS**\n"))
+        self.assertNotIn("no red run", out)
+        self.ok("worktree", "s1", "2")
+        wt2 = self.state()["tickets"]["2"]["worktree"]
+        self.write("src/form.py", "x = 1\n", base=wt2, commit=True)
+        self.ok("red", "s1", "2", "--", "false")
+        out = self.ok("report", "s1", "2", self.write("r2.md", "**PASS**\n"))
+        self.assertIn("warning: no red run before the code changed", out)
+
+    def test_report_and_keep_copy_records_into_the_runs_folder(self):
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
+        self.ok("worktree", "s1", "1")
+        elsewhere = tempfile.mkdtemp(dir=self.root)
+        self.ok("report", "s1", "1", self.write("report.md", "**PASS**\n", base=elsewhere))
+        kept = os.path.join(self.runs, "s1-1-report.md")
+        self.assertTrue(os.path.exists(kept))
+        self.assertEqual(self.state()["tickets"]["1"]["report"], kept)
+        out = self.ok("keep", "s1", self.write("review.md", "raw\n", base=elsewhere),
+                      self.write("s1-27-grade.md", "B\n", base=elsewhere))
+        self.assertTrue(os.path.exists(os.path.join(self.runs, "s1-review.md")))
+        self.assertTrue(os.path.exists(os.path.join(self.runs, "s1-27-grade.md")))
+        self.assertIn("s1-review.md", out)
+        self.assertNotEqual(self.drive("keep", "s1", os.path.join(elsewhere, "missing.md")).returncode, 0)
+
+    def test_done_warns_when_the_friction_log_is_empty(self):
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
+        self.assertIn("friction log", self.ok("done", "s1", "tickets"))
+        log = os.path.join(self.runs, "s1.md")
+        with open(log) as f:
+            text = f.read()
+        with open(log, "w") as f:
+            f.write(text.replace("|---|---|---|---|\n", "|---|---|---|---|\n| tickets | Stall | x | y |\n", 1))
+        self.assertNotIn("friction log", self.ok("done", "s1", "review"))
+        self.assertNotIn("friction log", self.ok("done", "s1", "e2e"))
+
+
 class DiagramTest(RunRepo):
     """Plan and proof diagrams: graph files in the run's data folder, and a mismatch stops the merge."""
 
