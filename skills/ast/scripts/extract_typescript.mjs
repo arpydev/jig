@@ -96,6 +96,10 @@ function extractFile(ts, program, root, sf) {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
       importsOf(node);
     }
+    if (ts.isCallExpression(node) && node.arguments.length === 1 && ts.isStringLiteralLike(node.arguments[0]) &&
+        (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
+      add("import", "*", node.arguments[0], null, moduleOf(node.arguments[0]));
+    }
     if (ts.isTypeReferenceNode(node) || (ts.isExpressionWithTypeArguments(node) && ts.isHeritageClause(node.parent))) {
       const named = ts.isTypeReferenceNode(node) ? node.typeName : node.expression;
       const at = ts.isQualifiedName(named) ? named.right : ts.isPropertyAccessExpression(named) ? named.name : named;

@@ -43,7 +43,9 @@ LICENCE = re.compile(r"copyright|licen[cs]e|spdx-license", re.I)
 DIRECTIVE = re.compile(r"(eslint|prettier|biome|stylelint|jshint|istanbul|c8|nolint|pylint|pyright|mypy|isort|fmt|"
                        r"shellcheck|rubocop|swiftlint)\b|@ts-|noqa|type:\s*ignore|pragma|go:|nosec|nosonar|"
                        r"<reference|#?(end)?region\b|-\*-|frozen_string_literal|webpack|@vite-ignore", re.I)
-JSDOC_TYPE = re.compile(r"@(type|typedef|param|returns?|template|property|import)\b")
+JSDOC_TYPE_EXPR = r"(?:\s*\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})?"
+JSDOC_TYPE = re.compile(rf"@import\b|@(?:(?:type|returns?){JSDOC_TYPE_EXPR}|(?:typedef|param|template|property){JSDOC_TYPE_EXPR}"
+                        r"\s*[\w$.\[\]=]*(?:\s*,\s*[\w$]+)*)\s*$")
 
 
 def fail(msg):
@@ -208,7 +210,7 @@ def slash_comments(text):
                     state = c
             i += 1
         if note is not None:
-            out.append((n, note.replace("*/", "")))
+            out.append((n, note.split("*/")[0]))
     return out, code
 
 

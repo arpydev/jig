@@ -8,7 +8,6 @@ Usage:
   python3 -I lookups.py --checked <runData>
 
 Prints the run's totals, how many times each workflow script ran, then one line per exploration
-Prints the run's totals, how many times each workflow script ran, then one line per exploration
 call: its number, tool, result size and a one-line summary of its input. A "---" line marks
 each developer message, so the calls can be grouped by the question they were answering.
 Result contents are never printed, only their sizes.
@@ -24,7 +23,8 @@ installed skills and every pack in <claude home>/workflow-packs.
 Subagents' own tool calls live in separate transcripts and aren't counted here; the Agent call
 that started them is, with the size of its report.
 
-The run cost line gives the run's tokens (input, cache and output, once per message), its
+The run cost line gives the run's tokens (input, cache and output, once per message, with the
+subagents' transcripts in <session-id>/subagents/ next to each session), its
 wall-clock minutes (between the entries of each session, leaving out idle gaps over 30 minutes) and its code index queries
 (calls to code_index.py).
 
@@ -32,7 +32,8 @@ wall-clock minutes (between the entries of each session, leaving out idle gaps o
 the run already has one (--baseline marks a run from before the code index), then prints
 "code index check due" once 10 runs have used the index since the last check or a month has
 passed, and "code index trial ended: decide keep, expand or remove" once the trial is over.
---checked sets the table's last check to today, after the developer has seen the table.
+--checked sets the table's last check to today and the number of rows it had, after the developer
+has seen the table; the 10 runs are counted from the rows added after it.
 """
 
 import json
@@ -40,8 +41,10 @@ import os
 import re
 import shlex
 import sys
+from calendar import monthrange
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timezone
+from glob import glob
 
 INPUT_CHARS = 160
 DEVELOPER_CHARS = 80
@@ -238,11 +241,9 @@ def scan(paths, spend=None):
                 except json.JSONDecodeError:
                     continue
                 if entry.get("timestamp"):
-                    times.append(datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")))
-                usage = (entry.get("message") or {}).get("usage")
-                if isinstance(usage, dict):
-                    key = (entry["message"].get("id") or len(spend["usage"]))
-                    spend["usage"][key] = sum(usage.get(k) or 0 for k in USAGE_KEYS)
+                    at = datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00"))
+                    times.append(at if at.tzinfo else at.replace(tzinfo=timezone.utc))
+                add_usage(entry, spend["usage"])
                 content = (entry.get("message") or {}).get("content")
                 if entry.get("type") == "user":
                     blocks = content if isinstance(content, list) else []
@@ -260,11 +261,21 @@ def scan(paths, spend=None):
         if times:
             spend["last"] = max(spend["last"] or times[-1], times[-1])
         spend["spans"] += [(a, b) for a, b in zip(times, times[1:]) if (b - a).total_seconds() <= IDLE_SECONDS]
+        for subagent in sorted(glob(os.path.join(os.path.splitext(path)[0], "subagents", "*.jsonl"))):
+            with open(subagent, encoding="utf-8") as handle:
+                for line in handle:
+                    try:
+                        add_usage(json.loads(line), spend["usage"])
+                    except json.JSONDecodeError:
+                        continue
     return events, calls, results
 
 
-def run_cost(paths, scripts=None):
-    return explore(paths, scripts)["cost"]
+def add_usage(entry, usage_by_message):
+    usage = (entry.get("message") or {}).get("usage")
+    if isinstance(usage, dict):
+        key = entry["message"].get("id") or len(usage_by_message)
+        usage_by_message[key] = sum(usage.get(k) or 0 for k in USAGE_KEYS)
 
 
 def explore(paths, scripts=None):
@@ -341,30 +352,34 @@ def table_rows(text):
     rows = []
     for line in text.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) == 7 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", cells[1]):
+        if len(cells) == len(COLUMNS) + 2 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", cells[1]):
             rows.append({"run": cells[0], "date": date.fromisoformat(cells[1]), "queries": int(cells[2] or 0)})
     return rows
 
 
 def last_check(text):
-    match = re.search(r"^Last check: (\d{4}-\d{2}-\d{2})", text, re.MULTILINE)
-    return date.fromisoformat(match.group(1)) if match else None
+    """The last check's date and the number of rows the table had then (None from an older table)."""
+    match = re.search(r"^Last check: (\d{4}-\d{2}-\d{2})(?: after (\d+) rows)?", text, re.MULTILINE)
+    if not match:
+        return None, None
+    return date.fromisoformat(match.group(1)), int(match.group(2)) if match.group(2) else None
 
 
 def month_after(day):
     year, month = (day.year + 1, 1) if day.month == 12 else (day.year, day.month + 1)
-    for last in (31, 30, 29, 28):
-        try:
-            return date(year, month, min(day.day, last))
-        except ValueError:
-            continue
+    return date(year, month, min(day.day, monthrange(year, month)[1]))
 
 
 def trial_status(text, today):
     if today >= TRIAL_ENDS:
         return "code index trial ended: decide keep, expand or remove"
-    checked = last_check(text)
-    since = [r for r in table_rows(text) if r["queries"] > 0 and (checked is None or r["date"] > checked)]
+    checked, rows_then = last_check(text)
+    rows = table_rows(text)
+    if rows_then is not None:
+        rows = rows[rows_then:]
+    elif checked is not None:
+        rows = [r for r in rows if r["date"] > checked]
+    since = [r for r in rows if r["queries"] > 0]
     due_by = FIRST_CHECK_DUE if checked is None else month_after(checked)
     return "code index check due" if len(since) >= CHECK_EVERY_RUNS or today >= due_by else ""
 
@@ -378,12 +393,15 @@ def read_table(run_data):
 
 
 def record(run_data, run, paths, baseline=False, scripts=None, today=None):
+    run = run.strip()
+    if "|" in run:
+        sys.exit(f"A run name can't contain '|': {run}")
     name = f"{run} (baseline)" if baseline else run
     path, text = read_table(run_data)
     if any(r["run"] == name for r in table_rows(text)):
         message = f"{name}: already recorded in {path}"
     else:
-        cost = run_cost(paths, scripts)
+        cost = explore(paths, scripts)["cost"]
         row = f"| {name} | {cost['date']} | " + " | ".join(str(cost[c]) for c in COLUMNS) + " |\n"
         text = text if text.endswith("\n") else text + "\n"
         text += row
@@ -397,7 +415,7 @@ def record(run_data, run, paths, baseline=False, scripts=None, today=None):
 
 def checked(run_data, today=None):
     path, text = read_table(run_data)
-    day = (today or date.today()).isoformat()
+    day = f"{(today or date.today()).isoformat()} after {len(table_rows(text))} rows"
     if re.search(r"^Last check: ", text, re.MULTILINE):
         text = re.sub(r"^Last check: .*$", f"Last check: {day}", text, count=1, flags=re.MULTILINE)
     else:

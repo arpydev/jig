@@ -15,7 +15,7 @@ Read the feature's row before exploring. If a run had to explore or found a row 
 | Grade ledger and transcripts | `skills/grade-run/scripts/` | `tests/test_grade_run.py` | `python3 -m unittest tests.test_grade_run` |
 | Retro lookups | `skills/retro/scripts/lookups.py` | `tests/test_lookups.py` | `python3 -m unittest tests.test_lookups` |
 | Workflow settings, detect, ratchet | `skills/setup-workflow/scripts/` | `tests/test_setup_workflow.py`, `tests/test_ratchet.py` | `python3 -m unittest tests.test_setup_workflow tests.test_ratchet` |
-| AST lookup and code index | `skills/ast/scripts/` (`code_index.py` `refresh`, `extract_typescript.mjs` `extractFile`) | `tests/test_ast.py`, `tests/test_code_index.py` | `python3 -m unittest tests.test_ast tests.test_code_index` (needs Node and pnpm for TypeScript 5) |
+| AST lookup and code index | `skills/ast/scripts/` (`code_index.py` `refresh`, `extract_typescript.mjs` `extractFile`) | `tests/test_ast.py`, `tests/test_code_index.py` | `(cd tests && python3 -m unittest test_ast test_code_index)` (needs Node and pnpm for TypeScript 5; `tests/` is not a package) |
 | Ticket publishing | `skills/to-tickets/scripts/publish.py` | `tests/test_publish_tickets.py` | `python3 -m unittest tests.test_publish_tickets` |
 | Knowledge map | `skills/knowledge-map/scripts/knowledge.py` | `tests/test_knowledge.py` | `python3 -m unittest tests.test_knowledge` |
 | Hooks | `hooks/`, `scripts/hooks.py` | `tests/test_hooks.py` | `python3 -m unittest tests.test_hooks` |
