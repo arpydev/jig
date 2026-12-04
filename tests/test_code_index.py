@@ -79,6 +79,14 @@ class QueryTest(IndexedRepo):
         self.assertEqual(sorted((e["name"], e["line"], e["from"], e["package"]) for e in answer["results"]), [
             ("Item", 2, "index.ts", None), ("formatLine", 1, None, "tiny-format"), ("priceOf", 2, "index.ts", None)])
 
+    def test_imports_includes_require_and_dynamic_import_in_a_javascript_file(self):
+        self.write("legacy.js", 'const pricing = require("./pricing");\nconst fmt = require("tiny-format");\n'
+                                'const name = "./orders";\nexport const later = () => import("./main");\n'
+                                'export const skipped = () => import(name);\n')
+        answer = self.query("imports", "legacy.js")
+        self.assertEqual(sorted((e["name"], e["line"], e["from"], e["package"]) for e in answer["results"]), [
+            ("*", 1, "pricing.ts", None), ("*", 2, None, "tiny-format"), ("*", 4, "main.ts", None)])
+
     def test_exports_lists_each_export_with_where_it_is_declared(self):
         answer = self.query("exports", "index.ts")
         self.assertEqual(sorted((e["name"], e["line"], e["symbol"], e["from"]) for e in answer["results"]), [
@@ -106,6 +114,11 @@ class AnswerTest(IndexedRepo):
         self.write("main.ts", 'import { placeOrder } from "./orders";\n\nexport function main(): string {\n'
                               '  return placeOrder([{ name: "pen" }, { name: "ink" }]);\n}\n')
         self.assertEqual(self.query("definition", "main")["refresh"], {"refreshed": True, "reparsed": ["main.ts"], "removed": []})
+
+    def test_a_file_outside_the_index_is_reported_as_not_in_the_index(self):
+        self.assertEqual(self.query("imports", "pricing.ts")["notFound"], "no imports in pricing.ts")
+        answer = self.query("imports", "README.md")
+        self.assertEqual((answer["status"], answer["notFound"]), ("not found", "README.md is not in the index"))
 
 
 class StoreTest(IndexedRepo):
@@ -136,6 +149,35 @@ class StoreTest(IndexedRepo):
         os.remove(os.path.join(self.root, "main.ts"))
         answer = self.query("definition", "main")
         self.assertEqual((answer["status"], answer["refresh"]["removed"]), ("not found", ["main.ts"]))
+
+    def test_a_new_file_resolves_an_import_written_before_it_existed(self):
+        self.write("cart.ts", 'import { discount } from "./promo";\n\nexport const total = discount(10);\n')
+        self.assertEqual(self.query("callers", "discount")["results"][0]["from"], None)
+        self.write("promo.ts", "export function discount(n: number): number {\n  return n / 2;\n}\n")
+        answer = self.query("callers", "discount")
+        self.assertEqual([(e["file"], e["line"], e["symbol"], e["from"]) for e in answer["results"]],
+                         [("cart.ts", 3, "discount", "promo.ts")])
+        self.assertEqual(answer["refresh"]["reparsed"], ["cart.ts", "promo.ts"])
+
+    def test_a_corrupt_store_is_rebuilt_from_scratch_with_a_note(self):
+        self.query("definition", "main")
+        folder = os.path.join(self.home, ".claude", "code-index")
+        with open(os.path.join(folder, os.listdir(folder)[0]), "w") as f:
+            f.write('{"files": {"main.ts": ')
+        r = self.index("definition", "main")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(json.loads(r.stdout)["refresh"]["reparsed"]), 4)
+        self.assertIn("code index: the store was unreadable, rebuilding it", r.stderr)
+
+    def test_a_missing_node_exits_non_zero_with_one_line(self):
+        bin_dir = os.path.join(self.home, "bin")
+        os.makedirs(bin_dir)
+        os.symlink(shutil.which("git"), os.path.join(bin_dir, "git"))
+        r = subprocess.run([sys.executable, CODE_INDEX, "definition", "main"], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, cwd=self.root, env=dict(os.environ, HOME=self.home, PATH=bin_dir))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(r.stderr.strip().splitlines()[-1:], ["code_index.py: node is not installed or not on PATH"])
+        self.assertNotIn("Traceback", r.stderr)
 
     def test_a_changed_tsconfig_reparses_every_file(self):
         self.query("definition", "main")

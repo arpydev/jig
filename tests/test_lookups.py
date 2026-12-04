@@ -142,7 +142,7 @@ class CodeIndexTrialTest(unittest.TestCase):
         )
 
     def test_totals_add_tokens_time_and_code_index_queries(self):
-        cost = lookups.run_cost([self.indexed_run()], scripts=SCRIPTS)
+        cost = lookups.explore([self.indexed_run()], scripts=SCRIPTS)["cost"]
         self.assertEqual(cost["code index queries"], 2)
         self.assertEqual(cost["tokens"], 1200)
         self.assertEqual(cost["minutes"], 30)
@@ -157,7 +157,43 @@ class CodeIndexTrialTest(unittest.TestCase):
             used("m3", "2026-12-11T14:00:00Z", 1, 1, {"type": "text", "text": "c"}),
             used("m4", "2026-12-11T14:10:00Z", 1, 1, {"type": "text", "text": "d"}),
         )
-        self.assertEqual(lookups.run_cost([path], scripts=SCRIPTS)["minutes"], 30)
+        self.assertEqual(lookups.explore([path], scripts=SCRIPTS)["cost"]["minutes"], 30)
+
+    def test_tokens_include_the_runs_subagents_once_per_message(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, folder)
+        main = os.path.join(folder, "s1.jsonl")
+        with open(main, "w") as f:
+            f.write(json.dumps(used("m1", "2026-12-10T09:00:00Z", 100, 20, {"type": "text", "text": "a"})) + "\n")
+        os.makedirs(os.path.join(folder, "s1", "subagents"))
+        for name, entries in (("agent-a.jsonl", [used("s1", "2026-12-10T09:01:00Z", 1000, 5, {"type": "text", "text": "b"}),
+                                                  used("s1", "2026-12-10T09:01:01Z", 1000, 5, {"type": "text", "text": "c"})]),
+                              ("agent-b.jsonl", [used("s2", "2026-12-10T09:02:00Z", 30000, 0, {"type": "text", "text": "d"})])):
+            with open(os.path.join(folder, "s1", "subagents", name), "w") as f:
+                f.writelines(json.dumps(e) + "\n" for e in entries)
+        with open(os.path.join(folder, "s2.jsonl"), "w") as f:
+            f.write(json.dumps(used("m9", "2026-12-10T09:00:00Z", 7, 0, {"type": "text", "text": "e"})) + "\n")
+        self.assertEqual(lookups.explore([main], scripts=SCRIPTS)["cost"]["tokens"], 120 + 1005 + 30000)
+
+    def test_a_timestamp_with_no_offset_is_read_as_utc(self):
+        path = self.transcript(
+            used("m1", "2026-12-10T09:00:00Z", 1, 1, {"type": "text", "text": "a"}),
+            used("m2", "2026-12-10T09:10:00", 1, 1, {"type": "text", "text": "b"}),
+            used("m3", "2026-12-10T09:25:00+00:00", 1, 1, {"type": "text", "text": "c"}),
+        )
+        self.assertEqual(lookups.explore([path], scripts=SCRIPTS)["cost"]["minutes"], 25)
+
+    def test_run_names_are_stripped_and_a_pipe_is_refused(self):
+        run_data = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, run_data)
+        path = self.indexed_run()
+        lookups.record(run_data, " ABC-1 ", [path], scripts=SCRIPTS)
+        self.assertIn("already recorded", lookups.record(run_data, "ABC-1", [path], scripts=SCRIPTS))
+        with self.assertRaises(SystemExit) as refused:
+            lookups.record(run_data, "ABC|2", [path], scripts=SCRIPTS)
+        self.assertIn("|", str(refused.exception.code))
+        with open(os.path.join(run_data, "code-index.md"), encoding="utf-8") as f:
+            self.assertEqual([line.split("|")[1] for line in f if line.startswith("| ABC")], [" ABC-1 "])
 
     def test_record_twice_keeps_one_row(self):
         run_data = tempfile.mkdtemp()
@@ -212,6 +248,31 @@ class CodeIndexTrialTest(unittest.TestCase):
             text = f.read()
         self.assertIn("Last check: 2027-01-04", text)
         self.assertEqual(lookups.trial_status(text, date(2027, 1, 5)), "")
+
+    def test_a_check_counts_the_rows_recorded_after_it_whatever_their_dates(self):
+        today = date(2026, 12, 20)
+        before = [(f"B{i}", "2026-12-15", 1) for i in range(5)]
+        after = [(f"A{i}", "2026-12-04", 1) for i in range(10)]
+        self.assertEqual(lookups.trial_status(table(*before, *after[:9], last_check="2026-12-15 after 5 rows"), today), "")
+        self.assertEqual(lookups.trial_status(table(*before, *after, last_check="2026-12-15 after 5 rows"), today),
+                         "code index check due")
+
+    def test_checked_records_the_row_count_and_later_rows_count(self):
+        run_data = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, run_data)
+        lookups.record(run_data, "R", [self.indexed_run()], scripts=SCRIPTS)
+        self.assertEqual(lookups.checked(run_data, date(2026, 12, 10)).split(" in ")[0], "last check set to 2026-12-10 after 1 rows")
+        for i in range(10):
+            message = lookups.record(run_data, f"S{i}", [self.indexed_run()], scripts=SCRIPTS, today=date(2026, 12, 11))
+        with open(os.path.join(run_data, "code-index.md"), encoding="utf-8") as f:
+            self.assertIn("Last check: 2026-12-10 after 1 rows\n", f.read())
+        self.assertIn("code index check due", message)
+
+    def test_month_rule_clamps_to_the_end_of_a_shorter_month(self):
+        self.assertEqual(lookups.trial_status(table(last_check="2027-01-31"), date(2027, 2, 27)), "")
+        self.assertEqual(lookups.trial_status(table(last_check="2027-01-31"), date(2027, 2, 28)), "code index check due")
+        self.assertEqual(lookups.month_after(date(2028, 1, 31)), date(2028, 2, 29))
+        self.assertEqual(lookups.month_after(date(2026, 12, 31)), date(2027, 1, 31))
 
     def test_retro_step_points_at_the_table_and_logs_index_misses(self):
         with open(os.path.join(ROOT, "skills", "retro", "SKILL.md"), encoding="utf-8") as f:

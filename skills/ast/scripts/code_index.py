@@ -14,7 +14,8 @@ refreshed first, and which files were reparsed or dropped). Progress goes to std
 
 The index lives at ~/.claude/code-index/<repository>.json, one per repository, shared by its
 worktrees. Before every answer, each source file's content hash is compared with the stored one:
-changed files are reparsed, and so are the files importing a file whose exports changed. The first
+changed files are reparsed, and so are the files importing a file whose exports changed and, when
+files were added, the files with an unresolved import. The first
 query builds the whole index. The parser comes from `ast_tool.py find`; when it finds no single tool,
 this exits with its code and message.
 """
@@ -56,8 +57,12 @@ def store_path(repo):
 def load(path):
     if not os.path.exists(path):
         return {"files": {}, "configs": {}}
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except ValueError:
+        print("code index: the store was unreadable, rebuilding it", file=sys.stderr)
+        return {"files": {}, "configs": {}}
 
 
 def save(path, index):
@@ -81,8 +86,11 @@ def digest(root, relative):
 
 def extract(root, language, files):
     script, _ = EXTRACTORS[language]
-    r = subprocess.run(["node", script], input=json.dumps({"root": root, "files": [os.path.join(root, f) for f in files]}),
-                       stdout=subprocess.PIPE, text=True)
+    try:
+        r = subprocess.run(["node", script], input=json.dumps({"root": root, "files": [os.path.join(root, f) for f in files]}),
+                           stdout=subprocess.PIPE, text=True)
+    except FileNotFoundError:
+        settings.fail("code_index.py: node is not installed or not on PATH")
     if r.returncode:
         sys.exit(r.returncode)
     return json.loads(r.stdout)
@@ -98,8 +106,14 @@ def importers(index, files):
             if any(e["kind"] == "import" and e["from"] in files for e in record["entries"])}
 
 
+def unresolved(index):
+    return {f for f, record in index["files"].items()
+            if any(e["kind"] == "import" and e["from"] is None and e["package"] is None for e in record["entries"])}
+
+
 def refresh(root, index):
-    """Reparse the changed files, then the importers of any file whose exports changed, until none change."""
+    """Reparse the changed files and, when files were added, those with unresolved imports; then the importers
+    of any file whose exports changed, until none change."""
     files = source_files(root)
     configs = {f: digest(root, f) for f in files if os.path.basename(f) in CONFIGS}
     rebuild = configs != index["configs"]
@@ -112,6 +126,8 @@ def refresh(root, index):
         hashes = {f: digest(root, f) for f in files if f.endswith(suffixes)}
         todo = {f for f, h in hashes.items() if rebuild or index["files"].get(f, {}).get("hash") != h}
         todo |= importers(index, gone) & set(hashes)
+        if set(hashes) - set(index["files"]):
+            todo |= unresolved(index) & set(hashes)
         while todo:
             print(f"code index: reparsing {len(todo)} of {len(hashes)} {language} files", file=sys.stderr)
             changed = set()
@@ -153,8 +169,9 @@ def main(argv):
     refreshed = refresh(root, index)
     save(path, index)
     results = answer(index, query, subject)
+    missing = f"{subject} is not in the index" if query in BY_FILE and subject not in index["files"] else MISSING[query].format(subject)
     print(json.dumps({"query": query, "subject": subject, "status": "found" if results else "not found",
-                      "notFound": None if results else MISSING[query].format(subject),
+                      "notFound": None if results else missing,
                       "results": results, "refresh": refreshed}, indent=2))
 
 
