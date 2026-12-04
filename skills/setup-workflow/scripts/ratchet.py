@@ -19,7 +19,7 @@ Usage (from anywhere inside the repository):
                        TypeScript, JavaScript and C-family files: the starter rule's command.
                        Skips `why:` comments, shebangs, a licence header, tool directives
                        (eslint-disable, noqa, @ts-expect-error...), docstrings, and generated
-                       or minified files
+                       or minified files, and JSDoc type lines (@type, @param, @returns...)
 
 Standard library only. The core's copy (setup-workflow/scripts/ratchet.py) is the master;
 `settings.py check` fails when a project's copy (the `ratchet` setting) differs from it.
@@ -43,6 +43,7 @@ LICENCE = re.compile(r"copyright|licen[cs]e|spdx-license", re.I)
 DIRECTIVE = re.compile(r"(eslint|prettier|biome|stylelint|jshint|istanbul|c8|nolint|pylint|pyright|mypy|isort|fmt|"
                        r"shellcheck|rubocop|swiftlint)\b|@ts-|noqa|type:\s*ignore|pragma|go:|nosec|nosonar|"
                        r"<reference|#?(end)?region\b|-\*-|frozen_string_literal|webpack|@vite-ignore", re.I)
+JSDOC_TYPE = re.compile(r"@(type|typedef|param|returns?|template|property|import)\b")
 
 
 def fail(msg):
@@ -232,7 +233,7 @@ def file_comments(path):
             continue
         if n < first_code and any(LICENCE.search(h) for h in header):
             continue
-        if not body or body.lower().startswith("why:") or DIRECTIVE.match(body):
+        if not body or body.lower().startswith("why:") or DIRECTIVE.match(body) or JSDOC_TYPE.match(body):
             continue
         keep.append(n)
     return keep

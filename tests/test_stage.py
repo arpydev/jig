@@ -78,9 +78,7 @@ class StageBase(unittest.TestCase):
             f.write(text)
 
 
-class StageTest(StageBase):
-    # start
-
+class StartTest(StageBase):
     def test_start_creates_state_and_friction_log_and_names_the_phase(self):
         out = self.ok("start", "7")
         self.assertEqual(self.state()["phase"], "grill")
@@ -125,8 +123,8 @@ class StageTest(StageBase):
     def test_refuses_a_bad_run_name(self):
         self.refused("start", "../x")
 
-    # advance
 
+class AdvanceTest(StageBase):
     def test_advance_within_a_stage_keeps_the_session(self):
         self.ok("start", "7")
         out = self.ok("advance", "7", "plan")
@@ -169,8 +167,8 @@ class StageTest(StageBase):
         self.ok("advance", "7", "deploy")
         self.assertEqual(self.state()["phase"], "deploy")
 
-    # check
 
+class CheckTest(StageBase):
     def test_check_passes_a_good_handoff_and_prints_the_brief(self):
         self.ok("start", "7")
         self.ok("advance", "7", "build")
@@ -208,8 +206,8 @@ class StageTest(StageBase):
         for heading in ("## Read first", "## Agreed understanding", "## Plan", "## Done so far", "## Next"):
             self.assertIn(heading, template)
 
-    # stay
 
+class StayTest(StageBase):
     def test_stay_keeps_the_session_for_the_rest_of_the_run(self):
         self.ok("start", "7")
         self.ok("advance", "7", "build")
