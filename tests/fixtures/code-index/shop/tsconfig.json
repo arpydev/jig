@@ -1,0 +1,3 @@
+{
+  "compilerOptions": { "target": "es2022", "module": "commonjs", "strict": true, "noEmit": true }
+}
