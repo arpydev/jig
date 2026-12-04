@@ -66,6 +66,10 @@ _Avoid_: diagram type, template
 The parser a project uses to read one language's code as a syntax tree. Chosen by the developer for each language, never bundled by the core.
 _Avoid_: parser plugin
 
+**Code index**
+A repository's stored definitions, callers, imports, exports and type uses, read from the syntax tree by its AST tool and refreshed from file hashes before every query. Answers where code is, not what a feature means.
+_Avoid_: semantic index, embeddings, vector search, feature map (the feature map maps features to code by hand)
+
 **Plan diagram**
 A diagram drawn at the start of a task showing the change Claude intends to make: the code as it is plus the planned edits. Kept only until the task ends.
 _Avoid_: design diagram, expected diagram

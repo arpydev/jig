@@ -155,6 +155,13 @@ class SkillTest(unittest.TestCase):
         for must in ("what it is", "trade-off", "across files", "two to four", "ast_tool.py save"):
             self.assertIn(must, text)
 
+    def test_skill_sends_code_lookups_to_the_code_index_before_grep_or_explore(self):
+        text = self.read("skills", "ast", "SKILL.md")
+        index, grep = text.find("code_index.py"), text.find("grep or the Explore agent")
+        self.assertGreater(index, 0)
+        self.assertGreater(grep, index)
+        self.assertIn("references/code-index.md", text)
+
     def test_settings_reference_names_no_npm_command(self):
         text = self.read("skills", "setup-workflow", "references", "settings.md")
         self.assertNotRegex(text, r"(?<![\w-])npm(?![\w-])")
