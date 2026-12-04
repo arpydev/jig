@@ -222,6 +222,7 @@ class SkeletonTest(Repo):
             text = f.read()
         self.assertIn("| recipes | `src/features/recipes/` | 1 test files |", text)
         self.assertIn("`src/app/(app)/plan/page.tsx`", text)
+        self.assertIn("a starting function the code index takes over from", text)
         self.assertNotIn("ignored", text)
         self.assertEqual(run(sys.executable, script, "verify-demo", "--repo", self.root).returncode, 1)
 

@@ -6,7 +6,7 @@ If code or a live system can prove an answer, a script should work it out the sa
 
 1. List the run's exploration. Pass the session files from the friction log's `Sessions:` line, oldest first:
    `python3 -I ~/.claude/skills/retro/scripts/lookups.py <file1> <file2> … > <scratchpad>/<run>-lookups.txt`
-   The file gives the totals, the workflow scripts that ran, and one line per exploration call with its result size. A `---` line marks each developer message. Result contents are never printed.
+   The file gives the totals (with the run cost line: tokens, minutes and code index queries), the workflow scripts that ran, and one line per exploration call with its result size. A `---` line marks each developer message. Result contents are never printed.
 2. Group the calls by the **question** they answered, not by tool. For example, "which PRs and repos belong to this ticket?", "what's on main since the last prod tag?", or "which handlers and stacks use this service?". Leave out calls that were part of the work itself, such as reading the file you were about to edit or checking your own change. Those can't be scripted.
 3. For each question, check the Scripts index of the core's and each pack's README first. If a script already answers it, the run should have used that script. That's a friction entry: the skill step doesn't point at the script, or the script's output was missing something.
 4. Update `<runData>/lookups.md` (shared by every workflow skill in the project). Add a run to a question's row when it comes up again, and add a row for a new question. Write questions in general terms, never with a ticket's data in them.

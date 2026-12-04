@@ -4,6 +4,8 @@
 Usage:
   python3 -I lookups.py <session.jsonl> [<session.jsonl> ...]                # one run, oldest first
   python3 -I lookups.py --scripts-only <session.jsonl> [<session.jsonl> ...]  # script runs only
+  python3 -I lookups.py --record <runData> <run> [--baseline] <session.jsonl> [...]
+  python3 -I lookups.py --checked <runData>
 
 Prints the run's totals, how many times each workflow script ran, then one line per exploration
 call: its number, tool, result size and a one-line summary of its input. A "---" line marks
@@ -20,6 +22,14 @@ Workflow scripts are the files in <skills>/*/scripts/ of the core (next to this 
 installed skills and every pack in <claude home>/workflow-packs.
 Subagents' own tool calls live in separate transcripts and aren't counted here; the Agent call
 that started them is, with the size of its report.
+
+The run cost line gives the run's tokens (input, cache and output, once per message, with the
+subagents' transcripts in <session-id>/subagents/ next to each session), its
+wall-clock minutes (between the entries of each session, leaving out idle gaps over 30 minutes) and its code index queries
+(calls to code_index.py).
+
+--record adds the run's row to the code index trial's table and --checked marks the table checked;
+see trial.py.
 """
 
 import json
@@ -28,6 +38,8 @@ import re
 import shlex
 import sys
 from collections import Counter
+from datetime import datetime, timezone
+from glob import glob
 
 INPUT_CHARS = 160
 DEVELOPER_CHARS = 80
@@ -46,6 +58,12 @@ WRITE_WHEN_REDIRECTED = {"cat", "tee"}
 SKILL_PATHS = ("/.claude/skills/",)  # a skill reading its own files isn't a lookup; skill_roots() adds the rest
 GH_WRITE = {"create", "merge", "close", "edit", "comment", "review", "reopen", "delete", "rerun"}
 SEGMENT_SPLIT = re.compile(r"&&|\|\||;|\|")
+IDLE_SECONDS = 30 * 60
+USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import trial  # noqa: E402
 
 
 def skill_roots():
@@ -207,13 +225,19 @@ def size(chars):
 
 def scan(paths):
     events, calls, results = [], {}, {}
+    spend = {"usage": {}, "spans": [], "last": None}
     for path in paths:
+        times = []
         with open(path, encoding="utf-8") as handle:
             for line in handle:
                 try:
                     entry = json.loads(line)
                 except json.JSONDecodeError:
                     continue
+                if entry.get("timestamp"):
+                    at = datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00"))
+                    times.append(at if at.tzinfo else at.replace(tzinfo=timezone.utc))
+                add_usage(entry, spend["usage"])
                 content = (entry.get("message") or {}).get("content")
                 if entry.get("type") == "user":
                     blocks = content if isinstance(content, list) else []
@@ -227,15 +251,33 @@ def scan(paths):
                         if isinstance(block, dict) and block.get("type") == "tool_use":
                             calls[block.get("id")] = (block.get("name", ""), block.get("input"))
                             events.append(("call", block.get("id")))
-    return events, calls, results
+        times.sort()
+        if times:
+            spend["last"] = max(spend["last"] or times[-1], times[-1])
+        spend["spans"] += [(a, b) for a, b in zip(times, times[1:]) if (b - a).total_seconds() <= IDLE_SECONDS]
+        for subagent in sorted(glob(os.path.join(os.path.splitext(path)[0], "subagents", "*.jsonl"))):
+            with open(subagent, encoding="utf-8") as handle:
+                for line in handle:
+                    try:
+                        add_usage(json.loads(line), spend["usage"])
+                    except json.JSONDecodeError:
+                        continue
+    return events, calls, results, spend
 
 
-def report(paths, scripts_only=False, scripts=None):
+def add_usage(entry, usage_by_message):
+    usage = (entry.get("message") or {}).get("usage")
+    if isinstance(usage, dict):
+        key = entry["message"].get("id") or len(usage_by_message)
+        usage_by_message[key] = sum(usage.get(k) or 0 for k in USAGE_KEYS)
+
+
+def explore(paths, scripts=None):
     scripts = workflow_scripts(skill_roots()) if scripts is None else scripts
     own_files = SKILL_PATHS + tuple(os.path.realpath(r) + "/" for r in skill_roots())
-    events, calls, results = scan(paths)
+    events, calls, results, spend = scan(paths)
     script_runs = Counter()
-    lines, explored, explored_chars, number, skill_reads = [], 0, 0, 0, 0
+    lines, explored, explored_chars, number, skill_reads, index_queries = [], 0, 0, 0, 0, 0
     pending_developer = None
     for kind, value in events:
         if kind == "developer":
@@ -243,7 +285,9 @@ def report(paths, scripts_only=False, scripts=None):
             continue
         name, tool_input = calls[value]
         if name == "Bash":
-            ran = scripts_in((tool_input or {}).get("command", ""), scripts)
+            command = (tool_input or {}).get("command", "")
+            index_queries += scripts_in(command, {"code_index.py"}).count("code_index.py")
+            ran = scripts_in(command, scripts)
             if ran:
                 script_runs.update(ran)
                 continue
@@ -261,21 +305,50 @@ def report(paths, scripts_only=False, scripts=None):
             lines.append(f"--- developer: {pending_developer}")
             pending_developer = None
         lines.append(f"{number:>4}  {short_name(name):<24} {size(chars):>6}  {one_line(summary, INPUT_CHARS)}")
+    spans = spend["spans"]
+    cost = {
+        "code index queries": index_queries,
+        "exploration calls": explored,
+        "characters returned": explored_chars,
+        "tokens": sum(spend["usage"].values()),
+        "minutes": round(sum((end - start).total_seconds() for start, end in spans) / 60),
+        "date": (spend["last"] or datetime.now()).date().isoformat(),
+    }
+    return {"lines": lines, "skill reads": skill_reads, "script runs": script_runs, "cost": cost}
 
+
+def report(paths, scripts_only=False, scripts=None):
+    found = explore(paths, scripts)
+    cost = found["cost"]
     out = []
     if not scripts_only:
-        out.append(f"Exploration calls: {explored} (results {size(explored_chars)} chars) across {len(paths)} session(s);"
-                   f" {skill_reads} skill-file reads left out")
-    runs = ", ".join(f"{name} x{count}" for name, count in sorted(script_runs.items())) or "none"
+        out.append(f"Exploration calls: {cost['exploration calls']} (results {size(cost['characters returned'])} chars)"
+                   f" across {len(paths)} session(s); {found['skill reads']} skill-file reads left out")
+        out.append(f"Run cost: {cost['tokens']} tokens, {cost['minutes']} minutes,"
+                   f" {cost['code index queries']} code index queries")
+    runs = ", ".join(f"{name} x{count}" for name, count in sorted(found["script runs"].items())) or "none"
     out.append(f"Script runs: {runs}")
-    if not scripts_only and lines:
+    if not scripts_only and found["lines"]:
         out.append("")
         out.append(f"{'#':>4}  {'tool':<24} {'result':>6}  input")
-        out.extend(lines)
+        out.extend(found["lines"])
     return "\n".join(out)
 
 
 def main(argv):
+    if argv[:1] == ["--checked"] and len(argv) == 2:
+        print(trial.checked(argv[1]))
+        return
+    if argv[:1] == ["--record"]:
+        baseline = "--baseline" in argv
+        rest = [a for a in argv[1:] if a != "--baseline"]
+        if len(rest) < 3:
+            sys.exit("Usage: lookups.py --record <runData> <run> [--baseline] <session.jsonl> [...]")
+        missing = [p for p in rest[2:] if not os.path.isfile(p)]
+        if missing:
+            sys.exit(f"No such transcript: {', '.join(missing)}")
+        print(trial.record(rest[0], rest[1], lambda: explore(rest[2:])["cost"], baseline))
+        return
     scripts_only = "--scripts-only" in argv
     paths = [a for a in argv if a != "--scripts-only"]
     if not paths:

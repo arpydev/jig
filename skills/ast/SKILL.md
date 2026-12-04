@@ -1,11 +1,15 @@
 ---
 name: ast
-description: Find the AST tool for a language so code structure is read as a syntax tree. Use before answering a structural question (who calls a function, what a module imports, which statuses exist) or drawing a diagram from the code.
+description: Query the code index for a code lookup, and find the AST tool for a language so code structure is read as a syntax tree. Use before answering a structural question (who calls a function, what a module imports, which statuses exist) or drawing a diagram from the code.
 ---
 
 # AST
 
 A structural question answered from a syntax tree is exact; grep only guesses. The developer chooses each language's AST tool, and the core bundles no parsers.
+
+## Query the code index first
+
+For any code lookup (where a name is defined, who calls it, what a file imports or exports, where a type is used), run `python3 ~/.claude/skills/ast/scripts/code_index.py <definition|callers|imports|exports|types> <name or file>` from inside the repository before reaching for grep or the Explore agent. It answers with file and line as JSON, refreshing the stored index first, so the answer follows every edited file; the first query in a repository builds it. A change that only alters types does not reach other files (see the reference). Reach for grep or the Explore agent only when it answers `not found` or the language has no extractor. It exits with the `find` codes below when the repository has no single parser. The answer and entry shapes are in [references/code-index.md](references/code-index.md).
 
 ## Find the tool
 
