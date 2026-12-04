@@ -4,7 +4,10 @@
 Usage:
   python3 -I lookups.py <session.jsonl> [<session.jsonl> ...]                # one run, oldest first
   python3 -I lookups.py --scripts-only <session.jsonl> [<session.jsonl> ...]  # script runs only
+  python3 -I lookups.py --record <runData> <run> [--baseline] <session.jsonl> [...]
+  python3 -I lookups.py --checked <runData>
 
+Prints the run's totals, how many times each workflow script ran, then one line per exploration
 Prints the run's totals, how many times each workflow script ran, then one line per exploration
 call: its number, tool, result size and a one-line summary of its input. A "---" line marks
 each developer message, so the calls can be grouped by the question they were answering.
@@ -20,6 +23,16 @@ Workflow scripts are the files in <skills>/*/scripts/ of the core (next to this 
 installed skills and every pack in <claude home>/workflow-packs.
 Subagents' own tool calls live in separate transcripts and aren't counted here; the Agent call
 that started them is, with the size of its report.
+
+The run cost line gives the run's tokens (input, cache and output, once per message), its
+wall-clock minutes (between the entries of each session, leaving out idle gaps over 30 minutes) and its code index queries
+(calls to code_index.py).
+
+--record appends the run's row to <runData>/code-index.md, the code index trial's table, unless
+the run already has one (--baseline marks a run from before the code index), then prints
+"code index check due" once 10 runs have used the index since the last check or a month has
+passed, and "code index trial ended: decide keep, expand or remove" once the trial is over.
+--checked sets the table's last check to today, after the developer has seen the table.
 """
 
 import json
@@ -28,6 +41,7 @@ import re
 import shlex
 import sys
 from collections import Counter
+from datetime import date, datetime
 
 INPUT_CHARS = 160
 DEVELOPER_CHARS = 80
@@ -46,6 +60,13 @@ WRITE_WHEN_REDIRECTED = {"cat", "tee"}
 SKILL_PATHS = ("/.claude/skills/",)  # a skill reading its own files isn't a lookup; skill_roots() adds the rest
 GH_WRITE = {"create", "merge", "close", "edit", "comment", "review", "reopen", "delete", "rerun"}
 SEGMENT_SPLIT = re.compile(r"&&|\|\||;|\|")
+# why: the code index trial's dates; remove after the trial decision
+FIRST_CHECK_DUE = date(2027, 1, 4)
+TRIAL_ENDS = date(2027, 6, 4)
+CHECK_EVERY_RUNS = 10
+IDLE_SECONDS = 30 * 60
+TABLE = "code-index.md"
+USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 
 
 def skill_roots():
@@ -205,15 +226,23 @@ def size(chars):
     return f"{chars / 1000:.1f}k" if chars >= 1000 else str(chars)
 
 
-def scan(paths):
+def scan(paths, spend=None):
     events, calls, results = [], {}, {}
+    spend = {"usage": {}, "spans": [], "last": None} if spend is None else spend
     for path in paths:
+        times = []
         with open(path, encoding="utf-8") as handle:
             for line in handle:
                 try:
                     entry = json.loads(line)
                 except json.JSONDecodeError:
                     continue
+                if entry.get("timestamp"):
+                    times.append(datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")))
+                usage = (entry.get("message") or {}).get("usage")
+                if isinstance(usage, dict):
+                    key = (entry["message"].get("id") or len(spend["usage"]))
+                    spend["usage"][key] = sum(usage.get(k) or 0 for k in USAGE_KEYS)
                 content = (entry.get("message") or {}).get("content")
                 if entry.get("type") == "user":
                     blocks = content if isinstance(content, list) else []
@@ -227,15 +256,24 @@ def scan(paths):
                         if isinstance(block, dict) and block.get("type") == "tool_use":
                             calls[block.get("id")] = (block.get("name", ""), block.get("input"))
                             events.append(("call", block.get("id")))
+        times.sort()
+        if times:
+            spend["last"] = max(spend["last"] or times[-1], times[-1])
+        spend["spans"] += [(a, b) for a, b in zip(times, times[1:]) if (b - a).total_seconds() <= IDLE_SECONDS]
     return events, calls, results
 
 
-def report(paths, scripts_only=False, scripts=None):
+def run_cost(paths, scripts=None):
+    return explore(paths, scripts)["cost"]
+
+
+def explore(paths, scripts=None):
     scripts = workflow_scripts(skill_roots()) if scripts is None else scripts
     own_files = SKILL_PATHS + tuple(os.path.realpath(r) + "/" for r in skill_roots())
-    events, calls, results = scan(paths)
+    spend = {"usage": {}, "spans": [], "last": None}
+    events, calls, results = scan(paths, spend)
     script_runs = Counter()
-    lines, explored, explored_chars, number, skill_reads = [], 0, 0, 0, 0
+    lines, explored, explored_chars, number, skill_reads, index_queries = [], 0, 0, 0, 0, 0
     pending_developer = None
     for kind, value in events:
         if kind == "developer":
@@ -243,7 +281,9 @@ def report(paths, scripts_only=False, scripts=None):
             continue
         name, tool_input = calls[value]
         if name == "Bash":
-            ran = scripts_in((tool_input or {}).get("command", ""), scripts)
+            command = (tool_input or {}).get("command", "")
+            index_queries += scripts_in(command, {"code_index.py"}).count("code_index.py")
+            ran = scripts_in(command, scripts)
             if ran:
                 script_runs.update(ran)
                 continue
@@ -261,21 +301,127 @@ def report(paths, scripts_only=False, scripts=None):
             lines.append(f"--- developer: {pending_developer}")
             pending_developer = None
         lines.append(f"{number:>4}  {short_name(name):<24} {size(chars):>6}  {one_line(summary, INPUT_CHARS)}")
+    spans = spend["spans"]
+    cost = {
+        "code index queries": index_queries,
+        "exploration calls": explored,
+        "characters returned": explored_chars,
+        "tokens": sum(spend["usage"].values()),
+        "minutes": round(sum((end - start).total_seconds() for start, end in spans) / 60),
+        "date": (spend["last"] or datetime.now()).date().isoformat(),
+    }
+    return {"lines": lines, "skill reads": skill_reads, "script runs": script_runs, "cost": cost}
 
+
+def report(paths, scripts_only=False, scripts=None):
+    found = explore(paths, scripts)
+    cost = found["cost"]
     out = []
     if not scripts_only:
-        out.append(f"Exploration calls: {explored} (results {size(explored_chars)} chars) across {len(paths)} session(s);"
-                   f" {skill_reads} skill-file reads left out")
-    runs = ", ".join(f"{name} x{count}" for name, count in sorted(script_runs.items())) or "none"
+        out.append(f"Exploration calls: {cost['exploration calls']} (results {size(cost['characters returned'])} chars)"
+                   f" across {len(paths)} session(s); {found['skill reads']} skill-file reads left out")
+        out.append(f"Run cost: {cost['tokens']} tokens, {cost['minutes']} minutes,"
+                   f" {cost['code index queries']} code index queries")
+    runs = ", ".join(f"{name} x{count}" for name, count in sorted(found["script runs"].items())) or "none"
     out.append(f"Script runs: {runs}")
-    if not scripts_only and lines:
+    if not scripts_only and found["lines"]:
         out.append("")
         out.append(f"{'#':>4}  {'tool':<24} {'result':>6}  input")
-        out.extend(lines)
+        out.extend(found["lines"])
     return "\n".join(out)
 
 
+COLUMNS = ("code index queries", "exploration calls", "characters returned", "tokens", "minutes")
+TABLE_HEAD = ("# Code index trial\n\nLast check: none\n\n"
+              "| Run | Date | Code index queries | Exploration calls | Characters returned | Tokens | Minutes |\n"
+              "|---|---|---|---|---|---|---|\n")
+
+
+def table_rows(text):
+    rows = []
+    for line in text.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) == 7 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", cells[1]):
+            rows.append({"run": cells[0], "date": date.fromisoformat(cells[1]), "queries": int(cells[2] or 0)})
+    return rows
+
+
+def last_check(text):
+    match = re.search(r"^Last check: (\d{4}-\d{2}-\d{2})", text, re.MULTILINE)
+    return date.fromisoformat(match.group(1)) if match else None
+
+
+def month_after(day):
+    year, month = (day.year + 1, 1) if day.month == 12 else (day.year, day.month + 1)
+    for last in (31, 30, 29, 28):
+        try:
+            return date(year, month, min(day.day, last))
+        except ValueError:
+            continue
+
+
+def trial_status(text, today):
+    if today >= TRIAL_ENDS:
+        return "code index trial ended: decide keep, expand or remove"
+    checked = last_check(text)
+    since = [r for r in table_rows(text) if r["queries"] > 0 and (checked is None or r["date"] > checked)]
+    due_by = FIRST_CHECK_DUE if checked is None else month_after(checked)
+    return "code index check due" if len(since) >= CHECK_EVERY_RUNS or today >= due_by else ""
+
+
+def read_table(run_data):
+    path = os.path.join(run_data, TABLE)
+    if not os.path.isfile(path):
+        return path, TABLE_HEAD
+    with open(path, encoding="utf-8") as handle:
+        return path, handle.read()
+
+
+def record(run_data, run, paths, baseline=False, scripts=None, today=None):
+    name = f"{run} (baseline)" if baseline else run
+    path, text = read_table(run_data)
+    if any(r["run"] == name for r in table_rows(text)):
+        message = f"{name}: already recorded in {path}"
+    else:
+        cost = run_cost(paths, scripts)
+        row = f"| {name} | {cost['date']} | " + " | ".join(str(cost[c]) for c in COLUMNS) + " |\n"
+        text = text if text.endswith("\n") else text + "\n"
+        text += row
+        os.makedirs(run_data, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        message = f"recorded in {path}: {row.strip()}"
+    status = trial_status(text, today or date.today())
+    return message + (f"\n{status}: see {path}" if status else "")
+
+
+def checked(run_data, today=None):
+    path, text = read_table(run_data)
+    day = (today or date.today()).isoformat()
+    if re.search(r"^Last check: ", text, re.MULTILINE):
+        text = re.sub(r"^Last check: .*$", f"Last check: {day}", text, count=1, flags=re.MULTILINE)
+    else:
+        text = f"Last check: {day}\n\n" + text
+    os.makedirs(run_data, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    return f"last check set to {day} in {path}"
+
+
 def main(argv):
+    if argv[:1] == ["--checked"] and len(argv) == 2:
+        print(checked(argv[1]))
+        return
+    if argv[:1] == ["--record"]:
+        baseline = "--baseline" in argv
+        rest = [a for a in argv[1:] if a != "--baseline"]
+        if len(rest) < 3:
+            sys.exit("Usage: lookups.py --record <runData> <run> [--baseline] <session.jsonl> [...]")
+        missing = [p for p in rest[2:] if not os.path.isfile(p)]
+        if missing:
+            sys.exit(f"No such transcript: {', '.join(missing)}")
+        print(record(rest[0], rest[1], rest[2:], baseline))
+        return
     scripts_only = "--scripts-only" in argv
     paths = [a for a in argv if a != "--scripts-only"]
     if not paths:
