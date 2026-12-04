@@ -51,6 +51,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/knowledge-map/scripts/knowledge.py` | How well does the developer know the area this work touches, and is their evidence still fresh? |
 | `skills/writing-for-agents/scripts/skill_overlap.py` | Which skills does the developer have, how often is each used, and which pairs look like a skill overlap? |
 | `skills/retro/scripts/lookups.py` | Which lookups did a run repeat that a script could answer, and what did the run cost? |
+| `skills/retro/scripts/trial.py` | Is a code index check due, or has the code index trial ended? |
 | `skills/ast/scripts/ast_tool.py` | Which AST tool does this repository use for a language? |
 | `skills/ast/scripts/code_index.py` | Where is this code defined, called, imported, exported or used as a type? |
 | `skills/diagram/scripts/compare.mjs` | Does the proof diagram match the plan diagram? |
