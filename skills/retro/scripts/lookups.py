@@ -28,12 +28,8 @@ subagents' transcripts in <session-id>/subagents/ next to each session), its
 wall-clock minutes (between the entries of each session, leaving out idle gaps over 30 minutes) and its code index queries
 (calls to code_index.py).
 
---record appends the run's row to <runData>/code-index.md, the code index trial's table, unless
-the run already has one (--baseline marks a run from before the code index), then prints
-"code index check due" once 10 runs have used the index since the last check or a month has
-passed, and "code index trial ended: decide keep, expand or remove" once the trial is over.
---checked sets the table's last check to today and the number of rows it had, after the developer
-has seen the table; the 10 runs are counted from the rows added after it.
+--record adds the run's row to the code index trial's table and --checked marks the table checked;
+see trial.py.
 """
 
 import json
@@ -41,9 +37,8 @@ import os
 import re
 import shlex
 import sys
-from calendar import monthrange
 from collections import Counter
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from glob import glob
 
 INPUT_CHARS = 160
@@ -63,13 +58,12 @@ WRITE_WHEN_REDIRECTED = {"cat", "tee"}
 SKILL_PATHS = ("/.claude/skills/",)  # a skill reading its own files isn't a lookup; skill_roots() adds the rest
 GH_WRITE = {"create", "merge", "close", "edit", "comment", "review", "reopen", "delete", "rerun"}
 SEGMENT_SPLIT = re.compile(r"&&|\|\||;|\|")
-# why: the code index trial's dates; remove after the trial decision
-FIRST_CHECK_DUE = date(2027, 1, 4)
-TRIAL_ENDS = date(2027, 6, 4)
-CHECK_EVERY_RUNS = 10
 IDLE_SECONDS = 30 * 60
-TABLE = "code-index.md"
 USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import trial  # noqa: E402
 
 
 def skill_roots():
@@ -229,9 +223,9 @@ def size(chars):
     return f"{chars / 1000:.1f}k" if chars >= 1000 else str(chars)
 
 
-def scan(paths, spend=None):
+def scan(paths):
     events, calls, results = [], {}, {}
-    spend = {"usage": {}, "spans": [], "last": None} if spend is None else spend
+    spend = {"usage": {}, "spans": [], "last": None}
     for path in paths:
         times = []
         with open(path, encoding="utf-8") as handle:
@@ -268,7 +262,7 @@ def scan(paths, spend=None):
                         add_usage(json.loads(line), spend["usage"])
                     except json.JSONDecodeError:
                         continue
-    return events, calls, results
+    return events, calls, results, spend
 
 
 def add_usage(entry, usage_by_message):
@@ -281,8 +275,7 @@ def add_usage(entry, usage_by_message):
 def explore(paths, scripts=None):
     scripts = workflow_scripts(skill_roots()) if scripts is None else scripts
     own_files = SKILL_PATHS + tuple(os.path.realpath(r) + "/" for r in skill_roots())
-    spend = {"usage": {}, "spans": [], "last": None}
-    events, calls, results = scan(paths, spend)
+    events, calls, results, spend = scan(paths)
     script_runs = Counter()
     lines, explored, explored_chars, number, skill_reads, index_queries = [], 0, 0, 0, 0, 0
     pending_developer = None
@@ -342,93 +335,9 @@ def report(paths, scripts_only=False, scripts=None):
     return "\n".join(out)
 
 
-COLUMNS = ("code index queries", "exploration calls", "characters returned", "tokens", "minutes")
-TABLE_HEAD = ("# Code index trial\n\nLast check: none\n\n"
-              "| Run | Date | Code index queries | Exploration calls | Characters returned | Tokens | Minutes |\n"
-              "|---|---|---|---|---|---|---|\n")
-
-
-def table_rows(text):
-    rows = []
-    for line in text.splitlines():
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) == len(COLUMNS) + 2 and re.fullmatch(r"\d{4}-\d{2}-\d{2}", cells[1]):
-            rows.append({"run": cells[0], "date": date.fromisoformat(cells[1]), "queries": int(cells[2] or 0)})
-    return rows
-
-
-def last_check(text):
-    """The last check's date and the number of rows the table had then (None from an older table)."""
-    match = re.search(r"^Last check: (\d{4}-\d{2}-\d{2})(?: after (\d+) rows)?", text, re.MULTILINE)
-    if not match:
-        return None, None
-    return date.fromisoformat(match.group(1)), int(match.group(2)) if match.group(2) else None
-
-
-def month_after(day):
-    year, month = (day.year + 1, 1) if day.month == 12 else (day.year, day.month + 1)
-    return date(year, month, min(day.day, monthrange(year, month)[1]))
-
-
-def trial_status(text, today):
-    if today >= TRIAL_ENDS:
-        return "code index trial ended: decide keep, expand or remove"
-    checked, rows_then = last_check(text)
-    rows = table_rows(text)
-    if rows_then is not None:
-        rows = rows[rows_then:]
-    elif checked is not None:
-        rows = [r for r in rows if r["date"] > checked]
-    since = [r for r in rows if r["queries"] > 0]
-    due_by = FIRST_CHECK_DUE if checked is None else month_after(checked)
-    return "code index check due" if len(since) >= CHECK_EVERY_RUNS or today >= due_by else ""
-
-
-def read_table(run_data):
-    path = os.path.join(run_data, TABLE)
-    if not os.path.isfile(path):
-        return path, TABLE_HEAD
-    with open(path, encoding="utf-8") as handle:
-        return path, handle.read()
-
-
-def record(run_data, run, paths, baseline=False, scripts=None, today=None):
-    run = run.strip()
-    if "|" in run:
-        sys.exit(f"A run name can't contain '|': {run}")
-    name = f"{run} (baseline)" if baseline else run
-    path, text = read_table(run_data)
-    if any(r["run"] == name for r in table_rows(text)):
-        message = f"{name}: already recorded in {path}"
-    else:
-        cost = explore(paths, scripts)["cost"]
-        row = f"| {name} | {cost['date']} | " + " | ".join(str(cost[c]) for c in COLUMNS) + " |\n"
-        text = text if text.endswith("\n") else text + "\n"
-        text += row
-        os.makedirs(run_data, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(text)
-        message = f"recorded in {path}: {row.strip()}"
-    status = trial_status(text, today or date.today())
-    return message + (f"\n{status}: see {path}" if status else "")
-
-
-def checked(run_data, today=None):
-    path, text = read_table(run_data)
-    day = f"{(today or date.today()).isoformat()} after {len(table_rows(text))} rows"
-    if re.search(r"^Last check: ", text, re.MULTILINE):
-        text = re.sub(r"^Last check: .*$", f"Last check: {day}", text, count=1, flags=re.MULTILINE)
-    else:
-        text = f"Last check: {day}\n\n" + text
-    os.makedirs(run_data, exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(text)
-    return f"last check set to {day} in {path}"
-
-
 def main(argv):
     if argv[:1] == ["--checked"] and len(argv) == 2:
-        print(checked(argv[1]))
+        print(trial.checked(argv[1]))
         return
     if argv[:1] == ["--record"]:
         baseline = "--baseline" in argv
@@ -438,7 +347,7 @@ def main(argv):
         missing = [p for p in rest[2:] if not os.path.isfile(p)]
         if missing:
             sys.exit(f"No such transcript: {', '.join(missing)}")
-        print(record(rest[0], rest[1], rest[2:], baseline))
+        print(trial.record(rest[0], rest[1], lambda: explore(rest[2:])["cost"], baseline))
         return
     scripts_only = "--scripts-only" in argv
     paths = [a for a in argv if a != "--scripts-only"]
