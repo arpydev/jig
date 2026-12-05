@@ -47,7 +47,9 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
 
 A tickets file is a JSON list of {"id", "title", "blockedBy": [ids], "touches": [paths]}.
 "touches" is the ticket's "Likely to touch" list; tickets whose paths overlap run one after the
-other, and a ticket with no paths runs alone. `tickets --check` warns about both.
+other, and a ticket with no paths runs alone. README.md and GLOSSARY.md don't count as an overlap:
+a conflict there goes to a merger. `tickets --check` warns about empty touches, a bare `tests` or
+`docs` folder, and the index files.
 
 Files, all in <runData>/runs/: <spec>-state.json (the state), <spec>-agents.md (written from the
 state), <spec>-decisions.md (the decision log), <spec>-checks-<where>.log (full check output),
@@ -226,10 +228,15 @@ def read_tickets(path):
     return tickets
 
 
+SHARED_FOLDERS = ("tests", "docs")
+INDEX_FILES = ("README.md", "GLOSSARY.md")  # many tickets add a line; a conflict goes to a merger
+
+
 def overlaps(a, b):
     if not a["touches"] or not b["touches"]:
         return True
-    return any(p == q or p.startswith(q + os.sep) or q.startswith(p + os.sep) for p in a["touches"] for q in b["touches"])
+    return any(p == q or p.startswith(q + os.sep) or q.startswith(p + os.sep)
+               for p in a["touches"] if p not in INDEX_FILES for q in b["touches"] if q not in INDEX_FILES)
 
 
 ACTIVE = ("running", "issues", "pass", "conflict")
@@ -309,6 +316,10 @@ def ticket_warnings(tickets, root):
             out.append(f"ticket {tid} has no touches, so it runs alone: map its areas to folders")
         out += [f"ticket {tid} touches {p}, which isn't a path in the repository: map the area to a folder"
                 for p in t["touches"] if not os.path.exists(os.path.join(root, p))]
+        out += [f"ticket {tid} touches the whole {p} folder, so it runs after every other ticket that does: "
+                f"list the specific files instead" for p in t["touches"] if p in SHARED_FOLDERS]
+        out += [f"ticket {tid} touches {p}, a shared index file: it doesn't hold tickets apart, and a conflict "
+                f"there goes to a merger" for p in t["touches"] if p in INDEX_FILES]
     return out
 
 
