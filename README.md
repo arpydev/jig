@@ -42,6 +42,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/setup-workflow/scripts/detect.py` | What can be proven about this repository (remote, scripts, glossary, routes)? |
 | `skills/setup-workflow/scripts/settings.py` | What do this repository's workflow settings say, and are they valid? |
 | `skills/setup-workflow/scripts/ratchet.py` | Has any lint rule's breach count gone up? |
+| `skills/setup-workflow/scripts/parallel_tests.py` | Does every test module pass, run in parallel processes? |
 | `skills/setup-workflow/scripts/verify_skeleton.py` | What should a new verify skill start from? |
 | `skills/implement-spec/scripts/drive.py` | What is the next mechanical step of a spec-to-PR run? |
 | `skills/implement/scripts/stage.py` | Which stage is a ticket run in, has this session's stage ended, and is the handoff ready? |
@@ -64,7 +65,7 @@ Users are prompted to update only when a new `vX.Y.Z` tag reaches GitHub, so a c
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests
+python3 skills/setup-workflow/scripts/parallel_tests.py tests
 ```
 
 ## Website

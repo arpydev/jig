@@ -14,7 +14,7 @@ Read the feature's row before exploring. If a run had to explore or found a row 
 | implement-spec driver | `skills/implement-spec/scripts/drive.py` | `tests/test_drive.py` | `python3 -m unittest tests.test_drive` |
 | Grade ledger and transcripts | `skills/grade-run/scripts/` | `tests/test_grade_run.py` | `python3 -m unittest tests.test_grade_run` |
 | Retro lookups | `skills/retro/scripts/lookups.py`, `skills/retro/scripts/trial.py` | `tests/test_lookups.py`, `tests/test_trial.py` | `(cd tests && python3 -m unittest test_lookups test_trial)` (`test_trial` imports `test_lookups`) |
-| Workflow settings, detect, ratchet | `skills/setup-workflow/scripts/` | `tests/test_setup_workflow.py`, `tests/test_ratchet.py` | `python3 -m unittest tests.test_setup_workflow tests.test_ratchet` |
+| Workflow settings, detect, ratchet, parallel tests | `skills/setup-workflow/scripts/` | `tests/test_setup_workflow.py`, `tests/test_ratchet.py`, `tests/test_parallel_tests.py` | `python3 -m unittest tests.test_setup_workflow tests.test_ratchet tests.test_parallel_tests` |
 | AST lookup and code index | `skills/ast/scripts/` (`code_index.py` `refresh`, `extract_typescript.mjs` `extractFile`) | `tests/test_ast.py`, `tests/test_code_index.py` | `(cd tests && python3 -m unittest test_ast test_code_index)` (needs Node and pnpm for TypeScript 5; `tests/` is not a package) |
 | Ticket publishing | `skills/to-tickets/scripts/publish.py` | `tests/test_publish_tickets.py` | `python3 -m unittest tests.test_publish_tickets` |
 | Knowledge map | `skills/knowledge-map/scripts/knowledge.py` | `tests/test_knowledge.py` | `python3 -m unittest tests.test_knowledge` |
@@ -28,7 +28,7 @@ Read the feature's row before exploring. If a run had to explore or found a row 
 
 Run once on the integration branch, in implement-spec's step 7. The project's `checks` setting stays the fast per-ticket check and doesn't build the website.
 
-1. `python3 -m unittest discover -s tests && python3 skills/setup-workflow/scripts/ratchet.py check`
+1. `python3 skills/setup-workflow/scripts/parallel_tests.py tests && python3 skills/setup-workflow/scripts/ratchet.py check` (the `checks` setting)
 2. The website build, on the Node version in `website/.nvmrc`: `cd website && nvm use && npm ci && npm run build`. The website keeps its npm lockfile.
 
 ## Routes still to map
