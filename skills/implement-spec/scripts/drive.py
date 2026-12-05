@@ -21,7 +21,9 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
   drive.py keep <spec> <file>...             copy records (review, grades) into the runs folder as
                                              <spec>-<name>, for when the Write tool can't reach it
   drive.py checks <spec> [<ticket>]          run the project's checks in the ticket's worktree
-                                             (or the integration worktree); full output saved
+                                             (or the integration worktree); full output saved.
+                                             `checks` and `merge` skip a clean tree (HEAD^{tree})
+                                             that already passed in this run, and say so
   drive.py merge <spec> <ticket> [--approved]
                                              squash-merge a PASS ticket into the integration
                                              branch and run the checks there
@@ -333,7 +335,7 @@ def cmd_start(run, tickets_file, base, branch):
     run.state = {"spec": run.spec, "base": base, "baseCommit": base_commit, "branch": branch, "worktree": wt,
                  "tickets": tickets, "work": [], "steps": {k: {"state": "pending"} for k in STEPS},
                  "sessions": [s for s in [os.environ.get("CLAUDE_CODE_SESSION_ID")] if s], "firstMerge": None,
-                 "notes": []}
+                 "notes": [], "passedTrees": [t for t in [clean_tree(wt)] if t]}
     run.save()
     start_friction_log(run, run.state["sessions"])
     print(f"run {run.spec}: integration branch {branch} from {base} at {base_commit[:7]}, worktree {wt}")
@@ -469,7 +471,19 @@ def cmd_report(run, tid, path):
     run.save()
 
 
+def clean_tree(cwd):
+    """The commit's tree hash when the worktree has no uncommitted change, else None."""
+    if git("status", "--porcelain", cwd=cwd).stdout.strip():
+        return None
+    return git("rev-parse", "HEAD^{tree}", cwd=cwd).stdout.strip()
+
+
 def run_checks(run, cwd, where):
+    """Run the checks; a clean tree that already passed in this run is skipped (log is then None)."""
+    tree = clean_tree(cwd)
+    passed = run.state.setdefault("passedTrees", []) if run.state else []
+    if tree and tree in passed:
+        return True, None, [f"checks skipped: tree {tree[:7]} already passed them in this run"]
     cmd = run.setting("checks")
     r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True)
     os.makedirs(run.runs, exist_ok=True)
@@ -477,6 +491,8 @@ def run_checks(run, cwd, where):
     with open(log, "w") as f:
         f.write(f"$ {cmd}\n(in {cwd})\n\n{r.stdout}{r.stderr}")
     tail = (r.stdout + r.stderr).rstrip().splitlines()[-TAIL:]
+    if r.returncode == 0 and tree and run.state:
+        passed.append(tree)
     return r.returncode == 0, log, tail
 
 
@@ -484,8 +500,9 @@ def cmd_checks(run, tid):
     s = run.load()
     cwd, where = (run.ticket(tid)["worktree"], tid) if tid else (s["worktree"], "integration")
     ok, log, tail = run_checks(run, cwd, where)
+    run.save()
     print("\n".join(tail))
-    print(f"\nchecks {'passed' if ok else 'FAILED'} in {cwd}; full output in {log}")
+    print(f"\nchecks {'passed' if ok else 'FAILED'} in {cwd}" + (f"; full output in {log}" if log else ""))
     problem = diagram_problem(run, tid) if tid else None
     if problem:
         print(problem, file=sys.stderr)
@@ -630,7 +647,8 @@ def cmd_merge(run, tid, approved):
     first = s["firstMerge"] is None
     s["firstMerge"] = s["firstMerge"] or t["merged"]
     run.save()
-    print(f"{tid}: merged into {s['branch']} as {t['merged'][:7]}; checks pass.")
+    print(f"{tid}: merged into {s['branch']} as {t['merged'][:7]}; "
+          + ("checks pass." if log else tail[0].replace("checks skipped", "checks skipped,") + "."))
     if first:
         print("First merge: if the tracker closes work through PRs, open the draft PR now (skill step 3).")
     print(f"Next: `drive.py next {run.spec}`")

@@ -328,6 +328,27 @@ class RetroLeversTest(RunRepo):
         self.assertNotIn("friction log", self.ok("done", "s1", "e2e"))
 
 
+class SpeedupsTest(RunRepo):
+    """The levers from the run-time study of 26-27: tree cache, touches, shared index files, branch cleanup."""
+
+    def test_checks_skip_a_tree_that_already_passed_and_rerun_on_any_change(self):
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
+        self.started_ticket("1")
+        self.assertNotIn("already passed", self.ok("checks", "s1", "1"))
+        self.assertIn("already passed", self.ok("checks", "s1", "1"))
+        # The squash merge of a ticket cut from the integration tip has the ticket's tree.
+        self.assertIn("already passed", self.ok("merge", "s1", "1", "--approved"))
+        self.assertIn("already passed", self.ok("checks", "s1"))
+        integ = self.state()["worktree"]
+        self.write("broken", "x\n", base=integ)
+        r = self.drive("checks", "s1")
+        self.assertEqual(r.returncode, 1, "an uncommitted change is checked, not skipped")
+        git("add", "broken", cwd=integ)
+        git("commit", "-q", "-m", "break", cwd=integ)
+        self.assertEqual(self.drive("checks", "s1").returncode, 1, "a failing tree is never recorded as passed")
+        self.assertEqual(self.drive("checks", "s1").returncode, 1)
+
+
 class DiagramTest(RunRepo):
     """Plan and proof diagrams: graph files in the run's data folder, and a mismatch stops the merge."""
 
