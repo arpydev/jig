@@ -124,6 +124,13 @@ class CodeIndexTrialTest(unittest.TestCase):
         self.assertIn("<runData>/code-index.md", text)
         self.assertIn("the code index could have answered", text)
 
+    def test_retro_run_cost_step_runs_timing_on_the_same_sessions(self):
+        with open(os.path.join(ROOT, "skills", "retro", "SKILL.md"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("scripts/timing.py <runData> <run> <sessions…>", text)
+        self.assertIn("<runData>/runs/<run>-timing.html", text)
+        self.assertIn("Slower than usual", text)
+
     def test_trial_dates_are_in_one_place(self):
         files = subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True, check=True).stdout.split()
         pattern = __import__("re").compile(r"2027-0[16]-04|4 (January|June) 2027|2027, [16], 4")

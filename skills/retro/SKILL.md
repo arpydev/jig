@@ -39,6 +39,8 @@ For every run that explored, whether or not it changed code, **count the lookups
 
 While the code index trial runs, also record the run's cost: `python3 -I ~/.claude/skills/retro/scripts/lookups.py --record <runData> <run> <sessions…>` adds its row to `<runData>/code-index.md` (safe to rerun). When it prints `code index check due` or that the trial ended, show the developer `<runData>/code-index.md`, then run `lookups.py --checked <runData>`. Log as friction (**Missed by the checklist**) any exploration the code index could have answered: where code is defined, called, imported or exported, or where a type is used.
 
+On every run, also see where its time went: `python3 -I ~/.claude/skills/retro/scripts/timing.py <runData> <run> <sessions…>`, with the same sessions as `lookups.py`. It writes `<runData>/runs/<run>-timing.html` (a swimlane per agent, then time by phase, by script and subcommand, and the trend across runs), adds the run's line to `<runData>/timing.jsonl` and prints the five slowest spots. Point the developer to the page. Each script it lists under "Slower than usual" (50% or more above its median over the last five runs that used it) is a retro candidate.
+
 ## Every fifth retro: step back
 
 Alongside the pruning pass, look across runs rather than at this one: `<runData>/grades.md` (which criteria keep scoring low, especially C7), the "Worth exploring" architecture notes (an area that keeps coming up), `<runData>/learnings/`, `<runData>/lookups.md` (questions close to the threshold, and scripts no run used, per `references/lookups.md`), and the tech-debt issues raised. Propose at most one longer-term item: a tech-debt issue or epic, an ADR, or a change to how the workflow works. The developer decides whether it goes ahead.

@@ -7,7 +7,7 @@ Usage (from the repository root):
 Each `test*.py` module runs as `python3 -m unittest discover -s <folder> -p <module>`, so it
 imports its siblings exactly as a plain `unittest discover -s <folder>` does. N defaults to the
 CPU count. The largest modules start first. A failing module's full output is printed; a passing
-one only counts towards the summary line. Standard library only.
+one only counts towards the summary line, which also names the five slowest modules with their seconds. Standard library only.
 """
 import argparse
 import os
@@ -15,15 +15,19 @@ import re
 import subprocess
 import sys
 import time
+from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
+
+Result = namedtuple("Result", "name passed tests output seconds")
 
 
 def run_module(folder, name):
+    start = time.time()
     r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", folder, "-p", name],
                        capture_output=True, text=True, stdin=subprocess.DEVNULL)
     out = r.stdout + r.stderr
     ran = re.search(r"^Ran (\d+) tests?", out, re.M)
-    return name[:-3], r.returncode == 0, int(ran.group(1)) if ran else 0, out
+    return Result(name[:-3], r.returncode == 0, int(ran.group(1)) if ran else 0, out, time.time() - start)
 
 
 def main(argv):
@@ -39,13 +43,15 @@ def main(argv):
     start = time.time()
     with ThreadPoolExecutor(max_workers=max(1, args.j)) as pool:
         results = list(pool.map(lambda n: run_module(args.folder, n), names))
-    failed = sorted(r for r in results if not r[1])
-    for name, _, _, out in failed:
-        print(f"===== {name} =====\n{out.rstrip()}\n")
-    tests = sum(r[2] for r in results)
-    summary = f"{len(results)} modules, {tests} tests in {time.time() - start:.1f} s ({max(1, args.j)} processes)"
+    failed = sorted(r for r in results if not r.passed)
+    for r in failed:
+        print(f"===== {r.name} =====\n{r.output.rstrip()}\n")
+    tests = sum(r.tests for r in results)
+    slowest = ", ".join(f"{r.name} {r.seconds:.1f} s" for r in sorted(results, key=lambda r: -r.seconds)[:5])
+    summary = (f"{len(results)} modules, {tests} tests in {time.time() - start:.1f} s ({max(1, args.j)} processes);"
+               f" slowest: {slowest}")
     if failed:
-        print(f"FAILED: {', '.join(r[0] for r in failed)} ({summary})")
+        print(f"FAILED: {', '.join(r.name for r in failed)} ({summary})")
         return 1
     print(f"OK: {summary}")
     return 0
