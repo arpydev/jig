@@ -47,7 +47,7 @@ class ParallelTestsTest(unittest.TestCase):
         self.assertIn("sum is wrong", r.stdout)
         self.assertIn("no_such_module", r.stdout)
         self.assertIn("FAILED: test_bad, test_broken", r.stdout)
-        self.assertNotIn("test_good", r.stdout.split("FAILED:")[1])
+        self.assertNotIn("test_good", r.stdout.split("FAILED:")[1].split(" (")[0])
 
     def test_modules_run_at_the_same_time(self):
         """Each module waits for the other's flag file, so this passes only when they run at once."""
@@ -74,6 +74,20 @@ class ParallelTestsTest(unittest.TestCase):
         r = self.run_tests()
         self.assertEqual(r.returncode, 1)
         self.assertIn("no test modules", r.stderr)
+
+    def test_the_summary_names_the_five_slowest_modules_with_their_seconds(self):
+        for i in range(6):
+            self.module(f"test_m{i}.py", "class T(unittest.TestCase):\n    def test_a(self): pass\n")
+        self.module("test_slow.py", "import time\nclass T(unittest.TestCase):\n"
+                                    "    def test_a(self): time.sleep(1.0)\n")
+        r = self.run_tests()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        slowest = r.stdout.split("slowest:")[1].strip().rstrip(")").split(", ")
+        self.assertEqual(len(slowest), 5)
+        name, seconds = slowest[0].rsplit(" ", 2)[0], float(slowest[0].rsplit(" ", 2)[1])
+        self.assertEqual(name, "test_slow")
+        self.assertGreaterEqual(seconds, 1.0)
+        self.assertTrue(all(s.endswith(" s") for s in slowest))
 
 
 if __name__ == "__main__":

@@ -140,12 +140,21 @@ def program_of(words):
     return os.path.basename(words[0]) if words else None
 
 
+SUBCOMMAND = re.compile(r"^[a-z][a-z-]{0,23}$")
+
+
 def scripts_in(command, scripts):
+    """[(script, subcommand)] for each workflow script the command runs. The subcommand is the first word
+    after the script that isn't a flag, kept only when it looks like one (lowercase letters and hyphens),
+    so an argument such as a token or a path never becomes a label; otherwise it is None."""
     found = []
     for segment in SEGMENT_SPLIT.split(command):
-        name = program_of(tokens(segment.strip()))
+        words = tokens(segment.strip())
+        name = program_of(words)
         if name in scripts:
-            found.append(name)
+            rest = words[[os.path.basename(w) for w in words].index(name) + 1:]
+            word = next((w for w in rest if not w.startswith("-")), "")
+            found.append((name, word if SUBCOMMAND.match(word) else None))
     return found
 
 
@@ -223,9 +232,24 @@ def size(chars):
     return f"{chars / 1000:.1f}k" if chars >= 1000 else str(chars)
 
 
+NOTIFIED_TAGS = re.compile(r"<(?:tool-use-id|task-id)>([^<]+)</")
+TASK_ID = re.compile(r"\b(?:ID|agentId):\s*([\w-]+)")
+
+
+def at_of(entry):
+    if not entry.get("timestamp"):
+        return None
+    at = datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00"))
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
 def scan(paths):
+    """Read transcripts in order. events is [(kind, value, time)]: ("developer", text) for a user message,
+    ("call", id) for a tool call, ("result", id) for its result and ("reply", None) for a message with no
+    call. spend also keeps each result's time ("ends"), each task notification's time by tool-use and
+    task id ("notified") and the task id a background launch printed ("task ids")."""
     events, calls, results = [], {}, {}
-    spend = {"usage": {}, "spans": [], "last": None}
+    spend = {"usage": {}, "spans": [], "last": None, "ends": {}, "notified": {}, "task ids": {}}
     for path in paths:
         times = []
         with open(path, encoding="utf-8") as handle:
@@ -234,23 +258,38 @@ def scan(paths):
                     entry = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                if entry.get("timestamp"):
-                    at = datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00"))
-                    times.append(at if at.tzinfo else at.replace(tzinfo=timezone.utc))
+                at = at_of(entry)
+                if at:
+                    times.append(at)
                 add_usage(entry, spend["usage"])
                 content = (entry.get("message") or {}).get("content")
                 if entry.get("type") == "user":
                     blocks = content if isinstance(content, list) else []
                     tool_results = [b for b in blocks if isinstance(b, dict) and b.get("type") == "tool_result"]
                     for block in tool_results:
-                        results[block.get("tool_use_id")] = len(text_of(block.get("content")))
-                    if not tool_results and not entry.get("isMeta"):
-                        events.append(("developer", one_line(text_of(content), DEVELOPER_CHARS)))
+                        text = text_of(block.get("content"))
+                        results[block.get("tool_use_id")] = len(text)
+                        spend["ends"][block.get("tool_use_id")] = at
+                        task = TASK_ID.search(text)
+                        if task:
+                            spend["task ids"][block.get("tool_use_id")] = task.group(1)
+                        events.append(("result", block.get("tool_use_id"), at))
+                    if not tool_results:
+                        text = text_of(content)
+                        if "<task-notification>" in text:
+                            for key in NOTIFIED_TAGS.findall(text):
+                                spend["notified"][key.strip()] = at
+                        if not entry.get("isMeta"):
+                            events.append(("developer", one_line(text, DEVELOPER_CHARS), at))
                 elif entry.get("type") == "assistant" and isinstance(content, list):
+                    used_tool = False
                     for block in content:
                         if isinstance(block, dict) and block.get("type") == "tool_use":
                             calls[block.get("id")] = (block.get("name", ""), block.get("input"))
-                            events.append(("call", block.get("id")))
+                            events.append(("call", block.get("id"), at))
+                            used_tool = True
+                    if not used_tool:
+                        events.append(("reply", None, at))
         times.sort()
         if times:
             spend["last"] = max(spend["last"] or times[-1], times[-1])
@@ -279,15 +318,17 @@ def explore(paths, scripts=None):
     script_runs = Counter()
     lines, explored, explored_chars, number, skill_reads, index_queries = [], 0, 0, 0, 0, 0
     pending_developer = None
-    for kind, value in events:
+    for kind, value, _ in events:
         if kind == "developer":
             pending_developer = value
+            continue
+        if kind != "call":
             continue
         name, tool_input = calls[value]
         if name == "Bash":
             command = (tool_input or {}).get("command", "")
-            index_queries += scripts_in(command, {"code_index.py"}).count("code_index.py")
-            ran = scripts_in(command, scripts)
+            index_queries += len(scripts_in(command, {"code_index.py"}))
+            ran = [name for name, _ in scripts_in(command, scripts)]
             if ran:
                 script_runs.update(ran)
                 continue
