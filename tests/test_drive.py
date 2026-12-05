@@ -491,5 +491,13 @@ class PrBodyTemplateTest(unittest.TestCase):
         self.assertRegex(template, r"\{result\}\n\n<details>\n<summary>[^<]+</summary>\n\n\{mermaid\}\n\n</details>")
 
 
+class SkillStepsTest(unittest.TestCase):
+    def test_step_8_keeps_the_timing_page_out_of_the_repository(self):
+        with open(os.path.join(CORE, "skills", "implement-spec", "SKILL.md"), encoding="utf-8") as f:
+            step = f.read().split("\n8. ")[1].split("\n9. ")[0]
+        kept_out = step.split("which never go in the repository")[0]
+        self.assertIn("`-timing.html`", kept_out)
+
+
 if __name__ == "__main__":
     unittest.main()
