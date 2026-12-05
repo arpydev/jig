@@ -348,6 +348,34 @@ class SpeedupsTest(RunRepo):
         self.assertEqual(self.drive("checks", "s1").returncode, 1, "a failing tree is never recorded as passed")
         self.assertEqual(self.drive("checks", "s1").returncode, 1)
 
+    def test_tickets_check_warns_about_bare_shared_folders_and_index_files(self):
+        for rel in ("tests/test_a.py", "docs/a.md", "README.md", "GLOSSARY.md", "src/a.py"):
+            self.write(rel, "x\n", commit=True)
+        tickets = [{"id": "1", "title": "a", "touches": ["src", "tests/test_a.py"]},
+                   {"id": "2", "title": "b", "touches": ["src", "tests", "docs", "README.md", "GLOSSARY.md"]}]
+        out = self.ok("tickets", "--check", self.write("w.json", json.dumps(tickets)))
+        self.assertNotIn("ticket 1", out)
+        for p in ("tests", "docs"):
+            self.assertIn(f"warning: ticket 2 touches the whole {p} folder", out)
+        for p in ("README.md", "GLOSSARY.md"):
+            self.assertIn(f"warning: ticket 2 touches {p}, a shared index file", out)
+
+    def test_tickets_sharing_only_readme_or_glossary_run_in_parallel(self):
+        tickets = [{"id": "1", "title": "a", "touches": ["a", "README.md"]},
+                   {"id": "2", "title": "b", "touches": ["b", "README.md", "GLOSSARY.md"]},
+                   {"id": "3", "title": "c", "touches": ["GLOSSARY.md"]},
+                   {"id": "4", "title": "d", "touches": ["a/x.py"]}]
+        self.ok("start", "s1", "--tickets", self.write("t.json", json.dumps(tickets)), "--base", "main")
+        self.write(".claude/workflow.json", json.dumps(dict(SETTINGS, implementers=4)), commit=True)
+        self.assertEqual(re.findall(r"^start (\d+)", self.ok("next", "s1"), re.M), ["1", "2", "3"])
+        # A conflict on the shared file goes to the merger path.
+        self.started_ticket("1", "one\n", rel="README.md")
+        self.started_ticket("2", "two\n", rel="README.md")
+        self.ok("merge", "s1", "1", "--approved")
+        r = self.drive("merge", "s1", "2", "--approved")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("merger needed for 2 in README.md", r.stderr)
+
 
 class DiagramTest(RunRepo):
     """Plan and proof diagrams: graph files in the run's data folder, and a mismatch stops the merge."""
