@@ -37,7 +37,9 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
   drive.py note <spec> <kind> <text>         keep what the next session needs (kind: pr, agreed,
                                              open or ships); `status` prints it
   drive.py status <spec>                     where the run stands: the handoff for a new session
-  drive.py cleanup <spec>                    remove the run's worktrees once grading is done
+  drive.py cleanup <spec> [--branches]       remove the run's worktrees once grading is done; with
+                                             --branches, also delete merged ticket branches, and the
+                                             integration branch once it is merged into the base
   drive.py diagram <spec> plan <current.json> <expected.json> [--ticket <t>]
                                              write the plan diagram's graph (current and expected
                                              merged); a new plan drops the old proof
@@ -229,7 +231,7 @@ def read_tickets(path):
 
 
 SHARED_FOLDERS = ("tests", "docs")
-INDEX_FILES = ("README.md", "GLOSSARY.md")  # many tickets add a line; a conflict goes to a merger
+INDEX_FILES = ("README.md", "GLOSSARY.md")  # why: many tickets add a line, and a merger resolves a conflict there
 
 
 def overlaps(a, b):
@@ -728,7 +730,12 @@ def cmd_note(run, kind, text):
     print(f"noted under {NOTE_KINDS[kind]}; `drive.py status {run.spec}` prints it")
 
 
-def cmd_cleanup(run):
+def delete_branch(run, branch):
+    r = git("branch", "-D", branch, cwd=run.main, check=False)
+    print(f"deleted branch {branch}" if not r.returncode else f"KEPT branch {branch} ({r.stderr.strip()})")
+
+
+def cmd_cleanup(run, branches):
     s = run.load()
     if s["steps"]["grade"]["state"] == "pending":
         fail("grade every ticket first (or skip the grade step with a reason); branches and worktrees stay until then")
@@ -738,7 +745,27 @@ def cmd_cleanup(run):
             print(f"{'removed' if not r.returncode else 'KEPT (' + r.stderr.strip() + ')'} {path}")
     s["steps"]["cleanup"] = {"state": "done"}
     run.save()
-    print("Branches are kept; the state lists each one.")
+    if not branches:
+        print("Branches are kept; the state lists each one. `--branches` deletes the merged ones.")
+        return
+    exists = lambda b: not git("rev-parse", "--verify", "--quiet", f"refs/heads/{b}", cwd=run.main, check=False).returncode
+    for tid, t in s["tickets"].items():
+        if t["branch"] and exists(t["branch"]):
+            if t["status"] == "merged":
+                delete_branch(run, t["branch"])
+            else:
+                print(f"KEPT branch {t['branch']}: ticket {tid} is {t['status']}, not merged")
+    base, branch = s["base"], s["branch"]
+    remote = base.split("/", 1)[0]
+    if "/" in base and remote in git("remote", cwd=run.main).stdout.split():
+        git("fetch", "-q", remote, cwd=run.main, check=False)
+    if not exists(branch):
+        return
+    if git("merge-base", "--is-ancestor", branch, base, cwd=run.main, check=False).returncode:
+        print(f"KEPT branch {branch}: {branch} isn't merged into {base}. Run cleanup --branches again once the PR "
+              f"is merged; after a squash merge, delete it by hand")
+    else:
+        delete_branch(run, branch)
 
 
 def main(argv):
@@ -756,8 +783,11 @@ def main(argv):
     c.add_argument("--tickets", required=True)
     c.add_argument("--base", required=True)
     c.add_argument("--branch")
-    for name in ("next", "status", "cleanup"):
+    for name in ("next", "status"):
         sub.add_parser(name).add_argument("spec")
+    c = sub.add_parser("cleanup")
+    c.add_argument("spec")
+    c.add_argument("--branches", action="store_true")
     c = sub.add_parser("worktree")
     c.add_argument("spec")
     c.add_argument("ticket")
@@ -859,7 +889,7 @@ def main(argv):
     elif args.cmd == "status":
         cmd_status(run)
     elif args.cmd == "cleanup":
-        cmd_cleanup(run)
+        cmd_cleanup(run, args.branches)
     elif args.cmd == "diagram":
         cmd_diagram(run, args.which, args.first, args.second, args.ticket, args.kind)
 
