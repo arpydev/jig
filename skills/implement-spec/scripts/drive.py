@@ -21,7 +21,9 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
   drive.py keep <spec> <file>...             copy records (review, grades) into the runs folder as
                                              <spec>-<name>, for when the Write tool can't reach it
   drive.py checks <spec> [<ticket>]          run the project's checks in the ticket's worktree
-                                             (or the integration worktree); full output saved
+                                             (or the integration worktree); full output saved.
+                                             `checks` and `merge` skip a clean tree (HEAD^{tree})
+                                             that already passed in this run, and say so
   drive.py merge <spec> <ticket> [--approved]
                                              squash-merge a PASS ticket into the integration
                                              branch and run the checks there
@@ -35,7 +37,9 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
   drive.py note <spec> <kind> <text>         keep what the next session needs (kind: pr, agreed,
                                              open or ships); `status` prints it
   drive.py status <spec>                     where the run stands: the handoff for a new session
-  drive.py cleanup <spec>                    remove the run's worktrees once grading is done
+  drive.py cleanup <spec> [--branches]       remove the run's worktrees once grading is done; with
+                                             --branches, also delete merged ticket branches, and the
+                                             integration branch once it is merged into the base
   drive.py diagram <spec> plan <current.json> <expected.json> [--ticket <t>]
                                              write the plan diagram's graph (current and expected
                                              merged); a new plan drops the old proof
@@ -45,7 +49,9 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
 
 A tickets file is a JSON list of {"id", "title", "blockedBy": [ids], "touches": [paths]}.
 "touches" is the ticket's "Likely to touch" list; tickets whose paths overlap run one after the
-other, and a ticket with no paths runs alone. `tickets --check` warns about both.
+other, and a ticket with no paths runs alone. README.md and GLOSSARY.md don't count as an overlap:
+a conflict there goes to a merger. `tickets --check` warns about empty touches, a bare `tests` or
+`docs` folder, and the index files.
 
 Files, all in <runData>/runs/: <spec>-state.json (the state), <spec>-agents.md (written from the
 state), <spec>-decisions.md (the decision log), <spec>-checks-<where>.log (full check output),
@@ -224,10 +230,15 @@ def read_tickets(path):
     return tickets
 
 
+SHARED_FOLDERS = ("tests", "docs")
+INDEX_FILES = ("README.md", "GLOSSARY.md")  # why: many tickets add a line, and a merger resolves a conflict there
+
+
 def overlaps(a, b):
     if not a["touches"] or not b["touches"]:
         return True
-    return any(p == q or p.startswith(q + os.sep) or q.startswith(p + os.sep) for p in a["touches"] for q in b["touches"])
+    return any(p == q or p.startswith(q + os.sep) or q.startswith(p + os.sep)
+               for p in a["touches"] if p not in INDEX_FILES for q in b["touches"] if q not in INDEX_FILES)
 
 
 ACTIVE = ("running", "issues", "pass", "conflict")
@@ -307,6 +318,10 @@ def ticket_warnings(tickets, root):
             out.append(f"ticket {tid} has no touches, so it runs alone: map its areas to folders")
         out += [f"ticket {tid} touches {p}, which isn't a path in the repository: map the area to a folder"
                 for p in t["touches"] if not os.path.exists(os.path.join(root, p))]
+        out += [f"ticket {tid} touches the whole {p} folder, so it runs after every other ticket that does: "
+                f"list the specific files instead" for p in t["touches"] if p in SHARED_FOLDERS]
+        out += [f"ticket {tid} touches {p}, a shared index file: it doesn't hold tickets apart, and a conflict "
+                f"there goes to a merger" for p in t["touches"] if p in INDEX_FILES]
     return out
 
 
@@ -333,7 +348,7 @@ def cmd_start(run, tickets_file, base, branch):
     run.state = {"spec": run.spec, "base": base, "baseCommit": base_commit, "branch": branch, "worktree": wt,
                  "tickets": tickets, "work": [], "steps": {k: {"state": "pending"} for k in STEPS},
                  "sessions": [s for s in [os.environ.get("CLAUDE_CODE_SESSION_ID")] if s], "firstMerge": None,
-                 "notes": []}
+                 "notes": [], "passedTrees": [t for t in [clean_tree(wt)] if t]}
     run.save()
     start_friction_log(run, run.state["sessions"])
     print(f"run {run.spec}: integration branch {branch} from {base} at {base_commit[:7]}, worktree {wt}")
@@ -469,7 +484,19 @@ def cmd_report(run, tid, path):
     run.save()
 
 
+def clean_tree(cwd):
+    """The commit's tree hash when the worktree has no uncommitted change, else None."""
+    if git("status", "--porcelain", cwd=cwd).stdout.strip():
+        return None
+    return git("rev-parse", "HEAD^{tree}", cwd=cwd).stdout.strip()
+
+
 def run_checks(run, cwd, where):
+    """Run the checks; a clean tree that already passed in this run is skipped (log is then None)."""
+    tree = clean_tree(cwd)
+    passed = run.state.setdefault("passedTrees", []) if run.state else []
+    if tree and tree in passed:
+        return True, None, [f"checks skipped: tree {tree[:7]} already passed them in this run"]
     cmd = run.setting("checks")
     r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True)
     os.makedirs(run.runs, exist_ok=True)
@@ -477,6 +504,8 @@ def run_checks(run, cwd, where):
     with open(log, "w") as f:
         f.write(f"$ {cmd}\n(in {cwd})\n\n{r.stdout}{r.stderr}")
     tail = (r.stdout + r.stderr).rstrip().splitlines()[-TAIL:]
+    if r.returncode == 0 and tree and run.state:
+        passed.append(tree)
     return r.returncode == 0, log, tail
 
 
@@ -484,8 +513,9 @@ def cmd_checks(run, tid):
     s = run.load()
     cwd, where = (run.ticket(tid)["worktree"], tid) if tid else (s["worktree"], "integration")
     ok, log, tail = run_checks(run, cwd, where)
+    run.save()
     print("\n".join(tail))
-    print(f"\nchecks {'passed' if ok else 'FAILED'} in {cwd}; full output in {log}")
+    print(f"\nchecks {'passed' if ok else 'FAILED'} in {cwd}" + (f"; full output in {log}" if log else ""))
     problem = diagram_problem(run, tid) if tid else None
     if problem:
         print(problem, file=sys.stderr)
@@ -630,7 +660,8 @@ def cmd_merge(run, tid, approved):
     first = s["firstMerge"] is None
     s["firstMerge"] = s["firstMerge"] or t["merged"]
     run.save()
-    print(f"{tid}: merged into {s['branch']} as {t['merged'][:7]}; checks pass.")
+    print(f"{tid}: merged into {s['branch']} as {t['merged'][:7]}; "
+          + ("checks pass." if log else tail[0].replace("checks skipped", "checks skipped,") + "."))
     if first:
         print("First merge: if the tracker closes work through PRs, open the draft PR now (skill step 3).")
     print(f"Next: `drive.py next {run.spec}`")
@@ -699,7 +730,12 @@ def cmd_note(run, kind, text):
     print(f"noted under {NOTE_KINDS[kind]}; `drive.py status {run.spec}` prints it")
 
 
-def cmd_cleanup(run):
+def delete_branch(run, branch):
+    r = git("branch", "-D", branch, cwd=run.main, check=False)
+    print(f"deleted branch {branch}" if not r.returncode else f"KEPT branch {branch} ({r.stderr.strip()})")
+
+
+def cmd_cleanup(run, branches):
     s = run.load()
     if s["steps"]["grade"]["state"] == "pending":
         fail("grade every ticket first (or skip the grade step with a reason); branches and worktrees stay until then")
@@ -709,7 +745,27 @@ def cmd_cleanup(run):
             print(f"{'removed' if not r.returncode else 'KEPT (' + r.stderr.strip() + ')'} {path}")
     s["steps"]["cleanup"] = {"state": "done"}
     run.save()
-    print("Branches are kept; the state lists each one.")
+    if not branches:
+        print("Branches are kept; the state lists each one. `--branches` deletes the merged ones.")
+        return
+    exists = lambda b: not git("rev-parse", "--verify", "--quiet", f"refs/heads/{b}", cwd=run.main, check=False).returncode
+    for tid, t in s["tickets"].items():
+        if t["branch"] and exists(t["branch"]):
+            if t["status"] == "merged":
+                delete_branch(run, t["branch"])
+            else:
+                print(f"KEPT branch {t['branch']}: ticket {tid} is {t['status']}, not merged")
+    base, branch = s["base"], s["branch"]
+    remote = base.split("/", 1)[0]
+    if "/" in base and remote in git("remote", cwd=run.main).stdout.split():
+        git("fetch", "-q", remote, cwd=run.main, check=False)
+    if not exists(branch):
+        return
+    if git("merge-base", "--is-ancestor", branch, base, cwd=run.main, check=False).returncode:
+        print(f"KEPT branch {branch}: {branch} isn't merged into {base}. Run cleanup --branches again once the PR "
+              f"is merged; after a squash merge, delete it by hand")
+    else:
+        delete_branch(run, branch)
 
 
 def main(argv):
@@ -727,8 +783,11 @@ def main(argv):
     c.add_argument("--tickets", required=True)
     c.add_argument("--base", required=True)
     c.add_argument("--branch")
-    for name in ("next", "status", "cleanup"):
+    for name in ("next", "status"):
         sub.add_parser(name).add_argument("spec")
+    c = sub.add_parser("cleanup")
+    c.add_argument("spec")
+    c.add_argument("--branches", action="store_true")
     c = sub.add_parser("worktree")
     c.add_argument("spec")
     c.add_argument("ticket")
@@ -830,7 +889,7 @@ def main(argv):
     elif args.cmd == "status":
         cmd_status(run)
     elif args.cmd == "cleanup":
-        cmd_cleanup(run)
+        cmd_cleanup(run, args.branches)
     elif args.cmd == "diagram":
         cmd_diagram(run, args.which, args.first, args.second, args.ticket, args.kind)
 
