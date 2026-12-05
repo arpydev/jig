@@ -336,7 +336,6 @@ class SpeedupsTest(RunRepo):
         self.started_ticket("1")
         self.assertNotIn("already passed", self.ok("checks", "s1", "1"))
         self.assertIn("already passed", self.ok("checks", "s1", "1"))
-        # The squash merge of a ticket cut from the integration tip has the ticket's tree.
         self.assertIn("already passed", self.ok("merge", "s1", "1", "--approved"))
         self.assertIn("already passed", self.ok("checks", "s1"))
         integ = self.state()["worktree"]
@@ -368,13 +367,27 @@ class SpeedupsTest(RunRepo):
         self.ok("start", "s1", "--tickets", self.write("t.json", json.dumps(tickets)), "--base", "main")
         self.write(".claude/workflow.json", json.dumps(dict(SETTINGS, implementers=4)), commit=True)
         self.assertEqual(re.findall(r"^start (\d+)", self.ok("next", "s1"), re.M), ["1", "2", "3"])
-        # A conflict on the shared file goes to the merger path.
         self.started_ticket("1", "one\n", rel="README.md")
         self.started_ticket("2", "two\n", rel="README.md")
         self.ok("merge", "s1", "1", "--approved")
         r = self.drive("merge", "s1", "2", "--approved")
         self.assertEqual(r.returncode, 2)
         self.assertIn("merger needed for 2 in README.md", r.stderr)
+
+    def test_cleanup_branches_deletes_merged_ticket_branches_and_the_merged_integration_branch(self):
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
+        self.started_ticket("1")
+        self.started_ticket("2", rel="src/form/a.py")
+        self.ok("merge", "s1", "1", "--approved")
+        self.ok("done", "s1", "grade")
+        out = self.ok("cleanup", "s1", "--branches")
+        branches = git("branch", "--list", "claude/*", "--format=%(refname:short)", cwd=self.root).split()
+        self.assertEqual(sorted(branches), ["claude/s1", "claude/s1-2"], "unmerged ticket and PR branches stay")
+        self.assertIn("claude/s1 isn't merged into main", out)
+        git("merge", "-q", "--no-ff", "-m", "Merge pull request", "claude/s1", cwd=self.root)
+        self.ok("cleanup", "s1", "--branches")
+        branches = git("branch", "--list", "claude/*", "--format=%(refname:short)", cwd=self.root).split()
+        self.assertEqual(branches, ["claude/s1-2"])
 
 
 class DiagramTest(RunRepo):
