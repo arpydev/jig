@@ -15,7 +15,10 @@ import re
 import subprocess
 import sys
 import time
+from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
+
+Result = namedtuple("Result", "name passed tests output seconds")
 
 
 def run_module(folder, name):
@@ -24,7 +27,7 @@ def run_module(folder, name):
                        capture_output=True, text=True, stdin=subprocess.DEVNULL)
     out = r.stdout + r.stderr
     ran = re.search(r"^Ran (\d+) tests?", out, re.M)
-    return name[:-3], r.returncode == 0, int(ran.group(1)) if ran else 0, out, time.time() - start
+    return Result(name[:-3], r.returncode == 0, int(ran.group(1)) if ran else 0, out, time.time() - start)
 
 
 def main(argv):
@@ -40,15 +43,15 @@ def main(argv):
     start = time.time()
     with ThreadPoolExecutor(max_workers=max(1, args.j)) as pool:
         results = list(pool.map(lambda n: run_module(args.folder, n), names))
-    failed = sorted(r for r in results if not r[1])
-    for name, _, _, out, _ in failed:
-        print(f"===== {name} =====\n{out.rstrip()}\n")
-    tests = sum(r[2] for r in results)
-    slowest = ", ".join(f"{r[0]} {r[4]:.1f} s" for r in sorted(results, key=lambda r: -r[4])[:5])
+    failed = sorted(r for r in results if not r.passed)
+    for r in failed:
+        print(f"===== {r.name} =====\n{r.output.rstrip()}\n")
+    tests = sum(r.tests for r in results)
+    slowest = ", ".join(f"{r.name} {r.seconds:.1f} s" for r in sorted(results, key=lambda r: -r.seconds)[:5])
     summary = (f"{len(results)} modules, {tests} tests in {time.time() - start:.1f} s ({max(1, args.j)} processes);"
                f" slowest: {slowest}")
     if failed:
-        print(f"FAILED: {', '.join(r[0] for r in failed)} ({summary})")
+        print(f"FAILED: {', '.join(r.name for r in failed)} ({summary})")
         return 1
     print(f"OK: {summary}")
     return 0
