@@ -4,19 +4,20 @@
 Usage:
   python3 -I timing.py <runData> <run> <session.jsonl> [<session.jsonl> ...]   # one run, oldest first
 
-Each call is timed from its tool_use to its tool_result. A background Bash or Agent call runs to its
-task notification, is marked background and isn't added to the time of the agent that waited on it.
-Every interval falls in one lane: model (from a result or message to the next call or reply), script
-(a Bash call that runs a workflow script), tool (any other call) or developer (from Claude's last message
-to the developer's reply, main sessions only). Intervals over 30 minutes are idle gaps, left out.
-Subagents are the transcripts in <session-id>/subagents/, linked to the Agent call that started them by
-the toolUseId in their .meta.json.
+Each call is timed from its tool_use to its tool_result. A background Bash or Agent call runs to its last
+task notification in any of the run's sessions, is marked background and isn't added to the time of the agent
+that waited on it. Every interval falls in one lane: model (from a result or message to the next call or
+reply), script (a Bash call that runs a workflow script, labelled by its first), tool (any other call) or
+developer (from Claude's last message to the developer's reply, main sessions only). Intervals over 30
+minutes are idle gaps, left out. Subagents are the transcripts in <session-id>/subagents/, linked to the
+Agent call that started them by the toolUseId in their .meta.json; that Agent call is left out of the lane
+totals and the slowest labels, since its time is the subagent's own calls.
 
 It writes <runData>/runs/<run>-timing.html (one self-contained page: a swimlane per agent, bars by phase
 and by script and subcommand, and the trend across runs), puts the run's line in <runData>/timing.jsonl
-(a rerun replaces it), and prints the five slowest labels and any script and subcommand whose seconds per
-call is 50% or more above its median over the last five runs that used it. Phases end at each
-`drive.py done <step>` call; a run without them is split at each developer message.
+(a rerun replaces it), and prints the five slowest script and tool labels and any script and subcommand
+flagged by flags(). Phases end at each `drive.py done <step>` call; a run without them is split at each
+developer message.
 
 Labels are only a tool name or a script and subcommand: never command text, paths or results.
 """
@@ -24,6 +25,7 @@ Labels are only a tool name or a script and subcommand: never command text, path
 import html
 import json
 import os
+import re
 import sys
 from glob import glob
 
@@ -54,19 +56,48 @@ def interval(lane, label, start, end, background=False, call_id=None):
             "background": background, "id": call_id}
 
 
+STEP = re.compile(r"^[a-z][a-z0-9-]{0,23}$")
+
+
 def step_of(command):
-    """The step a `drive.py done <spec> <step>` command marks done: its last plain word."""
-    words = [w for w in lookups.tokens(command.split("done", 1)[-1]) if not w.startswith("-")]
-    return words[-1] if words and STEP.match(words[-1]) else "step"
+    """The step a `drive.py done <spec> <step>` segment of the command marks done, "step" when it isn't a plain
+    name, or None when no segment marks a step done."""
+    for segment in lookups.SEGMENT_SPLIT.split(lookups.without_heredocs(command)):
+        words = lookups.tokens(segment.strip())
+        if lookups.program_of(words) != "drive.py":
+            continue
+        plain = [w for w in words[[os.path.basename(w) for w in words].index("drive.py") + 1:] if not w.startswith("-")]
+        if plain[:1] == ["done"]:
+            return plain[2] if len(plain) > 2 and STEP.match(plain[2]) else "step"
+    return None
 
 
-def agent_calls(path, scripts, main):
-    """One transcript's timed intervals in order, the step each `drive.py done` call marks, and the times
-    of its developer messages."""
-    events, calls, _, spend = lookups.scan([path])
-    out, prev, last_assistant, steps, messages = [], None, None, {}, []
+NOT_FROM_DEVELOPER = ("<local-command-stdout>", "<local-command-stderr>", "<command-message>", "<command-name>",
+                      "[Request interrupted by user", "This session is being continued from a previous conversation")
+
+
+def whole_messages(events, tool_messages):
+    """The events with each assistant message as a whole: a message that calls a tool is only its calls, and a
+    reply is one event at its last line."""
+    out = []
     for kind, value, at in events:
-        notice = kind == "developer" and value.startswith("<task-notification>")
+        if kind == "reply" and value in tool_messages:
+            continue
+        if kind == "reply" and value and out and out[-1][:2] == ("reply", value):
+            out.pop()
+        out.append((kind, value, at))
+    return out
+
+
+def agent_calls(scanned, scripts, main, notified):
+    """One scanned transcript's timed intervals in order, the step each `drive.py done` call marks, and the
+    times of its developer messages. notified holds the last task notification of the whole run by id."""
+    events, calls, _, spend = scanned
+    out, prev, last_assistant, steps, messages = [], None, None, {}, []
+    for kind, value, at in whole_messages(events, spend["tool messages"]):
+        notice = kind == "notice" or (kind == "developer" and lookups.is_task_notification(value))
+        if kind == "developer" and value.startswith(NOT_FROM_DEVELOPER):
+            continue
         if kind in ("call", "reply") and prev and prev[0] in ("developer", "result", "notice"):
             out.append(interval("model", "model", prev[1], at))
         if kind == "developer" and not notice and main:
@@ -79,11 +110,12 @@ def agent_calls(path, scripts, main):
             end = spend["ends"].get(value)
             background = bool((tool_input or {}).get("run_in_background"))
             if background:
-                task = spend["task ids"].get(value)
-                end = spend["notified"].get(value) or spend["notified"].get(task) or end
+                ends = [notified.get(key) for key in (value, spend["task ids"].get(value))]
+                end = max((at for at in ends if at), default=end)
             out.append(interval(lane, label, at, end, background, value))
-            if label == "drive.py done":
-                steps[value] = step_of(tool_input.get("command", ""))
+            step = step_of((tool_input or {}).get("command", "")) if name == "Bash" else None
+            if step:
+                steps[value] = step
         if kind in ("call", "reply"):
             last_assistant = at
         elif kind == "developer" and not notice:
@@ -116,17 +148,14 @@ def clipped_seconds(intervals, start, end):
     return busy_seconds(parts)
 
 
-STEP = lookups.SUBCOMMAND
-
-
 def phases(agents, every):
     """[(name, seconds)]: phases end at each `drive.py done <step>` call, or, in a run without them, at each
     developer message. Every interval of every agent counts once, background ones included."""
     marks = []
     for a in agents:
         for c in a["calls"]:
-            if c["label"] == "drive.py done":
-                marks.append((c["end"], a["steps"].get(c["id"], "step")))
+            if c["id"] in a["steps"]:
+                marks.append((c["end"], a["steps"][c["id"]]))
     if marks:
         marks.sort()
         windows = [(name, marks[i - 1][0] if i else None, end) for i, (end, name) in enumerate(marks)]
@@ -153,30 +182,41 @@ def read_meta(path):
 
 def analyse(paths, scripts=None):
     scripts = lookups.workflow_scripts(lookups.skill_roots()) if scripts is None else scripts
+    transcripts = [(t, main) for path in paths for t, main in [(path, True)] + [(sub, False) for sub in sorted(
+        glob(os.path.join(os.path.splitext(path)[0], "subagents", "*.jsonl")))]]
+    scanned = {t: lookups.scan([t]) for t, _ in transcripts}
+    notified = {}
+    for _, _, _, spend in scanned.values():
+        for key, at in spend["notified"].items():
+            notified[key] = max(at, notified.get(key, at))
     agents = []
-    for path in paths:
-        transcripts = [(path, True)] + [(sub, False) for sub in sorted(
-            glob(os.path.join(os.path.splitext(path)[0], "subagents", "*.jsonl")))]
-        for transcript, main in transcripts:
-            calls, steps, messages = agent_calls(transcript, scripts, main)
-            name = os.path.basename(transcript)[:-len(".jsonl")]
-            agents.append({"name": name[:8] if main else name[:14], "parent": None if main else read_meta(transcript),
-                           "calls": calls, "steps": steps, "messages": messages})
+    for transcript, main in transcripts:
+        calls, steps, messages = agent_calls(scanned[transcript], scripts, main, notified)
+        name = os.path.basename(transcript)[:-len(".jsonl")]
+        agents.append({"name": name[:8] if main else name[:14], "parent": None if main else read_meta(transcript),
+                       "calls": calls, "steps": steps, "messages": messages})
     owner = {c["id"]: a["name"] for a in agents for c in a["calls"] if c["id"]}
     for a in agents:
         if a["parent"]:
             a["parent"] = (owner[a["parent"]], a["parent"]) if a["parent"] in owner else None
         a["seconds"] = busy_seconds([c for c in a["calls"] if not c["background"]])
     every = [c for a in agents for c in a["calls"]]
-    lanes = {lane: sum(c["seconds"] for c in every if c["lane"] == lane and not c["background"]) for lane in LANES}
-    found_scripts = {}
-    for c in every:
-        if c["lane"] == "script":
-            row = found_scripts.setdefault(c["label"], {"calls": 0, "seconds": 0.0})
-            row["calls"] += 1
-            row["seconds"] += c["seconds"]
-    return {"agents": agents, "lanes": lanes, "scripts": found_scripts, "phases": phases(agents, every),
-            "total": busy_seconds(every)}
+    started_subagent = {a["parent"][1] for a in agents if a["parent"]}
+    own = [c for c in every if c["id"] not in started_subagent]
+    lanes = {lane: busy_seconds([c for c in own if c["lane"] == lane and not c["background"]]) for lane in LANES}
+    return {"agents": agents, "lanes": lanes, "phases": phases(agents, every), "total": busy_seconds(every),
+            "scripts": per_label(c for c in every if c["lane"] == "script"),
+            "labels": per_label(c for c in own if c["lane"] in ("script", "tool"))}
+
+
+def per_label(intervals):
+    """{label: {"calls", "seconds"}} over the intervals."""
+    out = {}
+    for c in intervals:
+        row = out.setdefault(c["label"], {"calls": 0, "seconds": 0.0})
+        row["calls"] += 1
+        row["seconds"] += c["seconds"]
+    return out
 
 
 # why: each lane keeps a fixed series slot, whose colours were checked for contrast in light and dark
@@ -214,29 +254,36 @@ def line_for(run, found, skill):
                         for k, v in sorted(found["scripts"].items())}}
 
 
-def read_lines(path):
-    out = []
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            for text in f:
-                try:
-                    out.append(json.loads(text))
-                except ValueError:
-                    continue
-    return out
+def parsed(text):
+    try:
+        return json.loads(text)
+    except ValueError:
+        return None
 
 
 def record(path, line):
-    """Write the run's line into timing.jsonl, replacing its old line in place. Returns every line."""
-    lines = read_lines(path)
-    at = next((i for i, old in enumerate(lines) if old.get("run") == line["run"]), None)
+    """Write the run's line into timing.jsonl, replacing its old line in place and keeping any line it can't
+    read as it was. Returns every run's line."""
+    texts = []
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            texts = [text.rstrip("\n") for text in f if text.strip()]
+    new = json.dumps(line, ensure_ascii=False)
+    runs = [parsed(text) for text in texts]
+    at = next((i for i, old in enumerate(runs) if isinstance(old, dict) and old.get("run") == line["run"]), None)
     if at is None:
-        lines.append(line)
+        texts.append(new)
     else:
-        lines[at] = line
-    with open(path, "w", encoding="utf-8") as f:
-        f.writelines(json.dumps(old, ensure_ascii=False) + "\n" for old in lines)
-    return lines
+        texts[at] = new
+    temporary = path + ".tmp"
+    try:
+        with open(temporary, "w", encoding="utf-8") as f:
+            f.writelines(text + "\n" for text in texts)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
+    return [old for old in map(parsed, texts) if isinstance(old, dict)]
 
 
 def median(values):
@@ -245,37 +292,45 @@ def median(values):
     return values[middle] if len(values) % 2 else (values[middle - 1] + values[middle]) / 2
 
 
+def seconds_per_call(old, name):
+    """A recorded run's seconds per call of a script and subcommand, or None when its line doesn't hold them."""
+    scripts = old.get("scripts") if isinstance(old, dict) else None
+    row = scripts.get(name) if isinstance(scripts, dict) else None
+    if not isinstance(row, dict):
+        return None
+    seconds, calls = row.get("seconds"), row.get("calls")
+    if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (seconds, calls)) or calls <= 0:
+        return None
+    return seconds / calls
+
+
 def flags(line, lines):
-    """[(script, seconds per call, median)] for each script and subcommand whose seconds per call is 50% or
-    more above its median over the last five other runs that used it."""
+    """[(script, seconds per call, median)] for each script and subcommand whose seconds per call is at least
+    FLAG_RATIO times its median over the last HISTORY other runs that used it."""
     out = []
-    for name, now in line["scripts"].items():
-        past = [old["scripts"][name] for old in lines
-                if old.get("run") != line["run"] and (old.get("scripts") or {}).get(name, {}).get("calls")]
-        past = [p["seconds"] / p["calls"] for p in past[-HISTORY:]]
-        per_call = now["seconds"] / now["calls"]
-        if past and per_call >= FLAG_RATIO * median(past):
+    for name in line["scripts"]:
+        past = [seconds_per_call(old, name) for old in lines if not isinstance(old, dict) or old.get("run") != line["run"]]
+        past = [p for p in past if p is not None][-HISTORY:]
+        per_call = seconds_per_call(line, name)
+        if past and per_call is not None and per_call >= FLAG_RATIO * median(past):
             out.append((name, per_call, median(past)))
     return out
 
 
 def slowest(found, count=5):
-    totals = {}
-    for a in found["agents"]:
-        for c in a["calls"]:
-            row = totals.setdefault(c["label"], [0, 0.0])
-            row[0] += 1
-            row[1] += c["seconds"]
-    return sorted(totals.items(), key=lambda kv: (-kv[1][1], kv[0]))[:count]
+    """The script and tool labels with the most seconds. An Agent call that started a subagent is left out, as
+    its time is the subagent's own calls."""
+    return sorted(found["labels"].items(), key=lambda kv: (-kv[1]["seconds"], kv[0]))[:count]
 
 
 def summary(run, found, line, lines, page):
     lanes = ", ".join(f"{lane} {line['lanes'][lane]}" for lane in LANES)
     out = [f"Run {run}: {line['minutes']} minutes ({lanes}). Page: {page}", "", "Slowest:"]
-    for i, (label, (count, seconds)) in enumerate(slowest(found), 1):
-        out.append(f"  {i}. {label}: {seconds:.0f} s, {count} time{'s' if count != 1 else ''}")
+    for i, (label, row) in enumerate(slowest(found), 1):
+        out.append(f"  {i}. {label}: {row['seconds']:.0f} s, {row['calls']} time{'s' if row['calls'] != 1 else ''}")
     flagged = flags(line, lines)
-    out += ["", f"Slower than usual (50% or more above the median of the last {HISTORY} runs that used it):"]
+    out += ["", f"Slower than usual ({FLAG_RATIO - 1:.0%} or more above the median of the last {HISTORY} runs that "
+                "used it):"]
     out += [f"  {name}: {per_call:.1f} s per call against {usual:.1f} s" for name, per_call, usual in flagged] or ["  none"]
     return "\n".join(out)
 
@@ -309,6 +364,7 @@ th { color: var(--text-secondary); font-weight: 600; }
 details summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
 """
 WIDTH = 900
+BREAK_PX = 12
 
 
 def esc(text):
@@ -319,12 +375,11 @@ def colour(lane):
     return f"var(--series-{COLOURS[lane]})"
 
 
-def legend(with_background=True):
+def legend():
     keys = "".join(f'<span><span class="swatch" style="background: {colour(lane)}"></span>{lane}</span>'
                    for lane in LANES)
-    if with_background:
-        keys += ('<span><span class="swatch" style="border: 1px dashed var(--text-secondary)"></span>'
-                 'background (outline only)</span>')
+    keys += ('<span><span class="swatch" style="border: 1px dashed var(--text-secondary)"></span>'
+             'background (outline only)</span>')
     return f'<div class="legend">{keys}</div>'
 
 
@@ -336,21 +391,35 @@ def table(head, rows):
 
 def swimlanes(found):
     """One row per agent, a bar per interval from its start to its end, coloured by lane. A background call
-    is an outline, since its time isn't the agent's own."""
+    is an outline, since its time isn't the agent's own. The axis closes up each idle gap to a dashed line."""
     every = [c for a in found["agents"] for c in a["calls"]]
     if not every:
         return "<p>No timed calls.</p>"
-    first, last = min(c["start"] for c in every), max(c["end"] for c in every)
-    span = max(1.0, (last - first).total_seconds())
+    stretches = busy_stretches(every)
+    offsets = [0.0]
+    for start, end in stretches:
+        offsets.append(offsets[-1] + (end - start).total_seconds())
+    span = max(1.0, offsets[-1])
     left, row, top = 150, 28, 22
     height = top + row * len(found["agents"]) + 8
-    x = lambda at: left + (WIDTH - left - 8) * (at - first).total_seconds() / span
+    usable = WIDTH - left - 8 - BREAK_PX * (len(stretches) - 1)
+    px = lambda i, seconds: left + BREAK_PX * i + usable * seconds / span
+
+    def x(at):
+        i = max(i for i, (start, _) in enumerate(stretches) if start <= at)
+        return px(i, offsets[i] + (at - stretches[i][0]).total_seconds())
+
     step = next(s for s in (60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 10 ** 9) if span / s <= 10)
     out = [f'<svg viewBox="0 0 {WIDTH} {height}" width="100%" role="img" aria-label="Calls per agent over time">']
     for tick in range(0, int(span) + 1, step):
-        px = left + (WIDTH - left - 8) * tick / span
-        out.append(f'<line class="grid" x1="{px:.1f}" x2="{px:.1f}" y1="{top - 6}" y2="{height}"/>'
-                   f'<text x="{px:.1f}" y="{top - 10}" text-anchor="middle">{tick // 60} min</text>')
+        at = px(max(i for i, o in enumerate(offsets[:-1]) if o <= tick), tick)
+        out.append(f'<line class="grid" x1="{at:.1f}" x2="{at:.1f}" y1="{top - 6}" y2="{height}"/>'
+                   f'<text x="{at:.1f}" y="{top - 10}" text-anchor="middle">{tick // 60} min</text>')
+    for i in range(1, len(stretches)):
+        at = px(i - 1, offsets[i]) + BREAK_PX / 2
+        idle = (stretches[i][0] - stretches[i - 1][1]).total_seconds()
+        out.append(f'<line class="grid" x1="{at:.1f}" x2="{at:.1f}" y1="{top - 6}" y2="{height}" stroke-dasharray="2 3">'
+                   f'<title>idle {idle / 60:.0f} min</title></line>')
     for i, agent in enumerate(found["agents"]):
         y = top + row * i
         out.append(f'<g class="lane"><text x="{left - 8}" y="{y + row / 2 + 4:.1f}" text-anchor="end">{esc(agent["name"])}</text>')
@@ -366,6 +435,17 @@ def swimlanes(found):
              minutes(a["seconds"]), len([c for c in a["calls"] if c["lane"] in ("script", "tool")])) for a in found["agents"]]
     return (legend() + "\n".join(out) + "</svg>"
             + table(("Agent", "Started by", "Own minutes", "Calls"), rows))
+
+
+def busy_stretches(intervals):
+    """[(start, end)] of the run's busy stretches: intervals closer together than an idle gap join up."""
+    out = []
+    for c in sorted(intervals, key=lambda c: c["start"]):
+        if out and (c["start"] - out[-1][1]).total_seconds() <= lookups.IDLE_SECONDS:
+            out[-1] = (out[-1][0], max(out[-1][1], c["end"]))
+        else:
+            out.append((c["start"], c["end"]))
+    return out
 
 
 def bars(items, unit, note):
