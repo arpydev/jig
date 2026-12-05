@@ -1,0 +1,8 @@
+# 32: decisions made without asking
+
+- 2026-12-05 10:56: Run named 32 (one loose issue, no spec); tests/test_timing.py kept in touches though new. Why: A single issue has no first-last range; the ticket names the file it creates
+- 2026-12-05 11:39: Review triage: 13 fixes (F1-F13) including the four real-run faults; 10 findings rejected with reasons. Why: Each fix confirmed against the code, C1 and C2 also on a real transcript; rejections listed in the triage for the developer to overrule
+- 2026-12-05 11:39: timing.py's top five lists script and tool labels only, and foreground Agent calls with a subagent transcript leave the lane totals. Why: The retro wants the slow scripts and tools; model, developer and a subagent's wrapper call would otherwise always fill the list and count the subagent twice
+- 2026-12-05 11:39: A subcommand is kept only when the script defines it with add_parser. Why: Any lowercase positional (a branch, a name) otherwise became a label; reading the script's source keeps the list derived, not hand-kept
+- 2026-12-05 11:40: Friction log kept in the session notes folder until step 8, then copied in with the records. Why: The worktree guard blocks Write to the shared runs folder, and drive.py keep always prefixes '32-', so it can't write 32.md
+- 2026-12-05 12:03: Graded ticket 32 on its two implementer transcripts (build and fix 1) against claude/32-32; the review-fix agent and the orchestrator's note on its red-run warnings were not given to the grader. Why: grade-run grades each ticket's implementers from primary sources only and forbids the orchestrator's view; the red-run warning is logged as friction for the retro instead
