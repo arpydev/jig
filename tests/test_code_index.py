@@ -20,28 +20,35 @@ class IndexedRepo(unittest.TestCase):
     """A throwaway git repository holding one fixture, with TypeScript 5 installed and a temporary home."""
 
     fixture = "shop"
+    shared = False  # why: True builds one repository and index per class, for tests that only read it
 
     @classmethod
     def setUpClass(cls):
         needs_node()
         cls.ts = typescript5()
+        if cls.shared:
+            cls.make_repo(cls)
+            cls.addClassCleanup(cls.tmp.cleanup)
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        base = os.path.realpath(self.tmp.name)
-        self.home = os.path.join(base, "home")
-        self.root = os.path.join(base, "repo")
-        os.makedirs(self.home)
-        shutil.copytree(os.path.join(FIXTURES, self.fixture), self.root)
-        with open(os.path.join(self.root, ".gitignore"), "w") as f:
-            f.write("node_modules/\n")
-        modules = os.path.join(self.root, "node_modules")
-        shutil.copytree(TINY_FORMAT, os.path.join(modules, "tiny-format"))
-        os.symlink(self.ts, os.path.join(modules, "typescript"))
-        run("git", "init", "-q", self.root)
+        if not self.shared:
+            self.make_repo(self)
+            self.addCleanup(self.tmp.cleanup)
 
-    def tearDown(self):
-        self.tmp.cleanup()
+    @staticmethod
+    def make_repo(target):
+        target.tmp = tempfile.TemporaryDirectory()
+        base = os.path.realpath(target.tmp.name)
+        target.home = os.path.join(base, "home")
+        target.root = os.path.join(base, "repo")
+        os.makedirs(target.home)
+        shutil.copytree(os.path.join(FIXTURES, target.fixture), target.root)
+        with open(os.path.join(target.root, ".gitignore"), "w") as f:
+            f.write("node_modules/\n")
+        modules = os.path.join(target.root, "node_modules")
+        shutil.copytree(TINY_FORMAT, os.path.join(modules, "tiny-format"))
+        os.symlink(target.ts, os.path.join(modules, "typescript"))
+        run("git", "init", "-q", target.root)
 
     def write(self, name, text):
         with open(os.path.join(self.root, name), "w", encoding="utf-8") as f:
@@ -64,6 +71,8 @@ class IndexedRepo(unittest.TestCase):
 class QueryTest(IndexedRepo):
     """Each of the five queries answers with file and line."""
 
+    shared = True
+
     def test_definition_gives_the_file_and_line_it_is_declared_at(self):
         answer = self.query("definition", "priceOf")
         self.assertEqual(answer["status"], "found")
@@ -79,14 +88,6 @@ class QueryTest(IndexedRepo):
         self.assertEqual(sorted((e["name"], e["line"], e["from"], e["package"]) for e in answer["results"]), [
             ("Item", 2, "index.ts", None), ("formatLine", 1, None, "tiny-format"), ("priceOf", 2, "index.ts", None)])
 
-    def test_imports_includes_require_and_dynamic_import_in_a_javascript_file(self):
-        self.write("legacy.js", 'const pricing = require("./pricing");\nconst fmt = require("tiny-format");\n'
-                                'const name = "./orders";\nexport const later = () => import("./main");\n'
-                                'export const skipped = () => import(name);\n')
-        answer = self.query("imports", "legacy.js")
-        self.assertEqual(sorted((e["name"], e["line"], e["from"], e["package"]) for e in answer["results"]), [
-            ("*", 1, "pricing.ts", None), ("*", 2, None, "tiny-format"), ("*", 4, "main.ts", None)])
-
     def test_exports_lists_each_export_with_where_it_is_declared(self):
         answer = self.query("exports", "index.ts")
         self.assertEqual(sorted((e["name"], e["line"], e["symbol"], e["from"]) for e in answer["results"]), [
@@ -98,7 +99,9 @@ class QueryTest(IndexedRepo):
 
 
 class AnswerTest(IndexedRepo):
-    """Every answer says what it didn't find and whether it refreshed the index first."""
+    """Every answer says what it didn't find."""
+
+    shared = True
 
     def test_a_missing_symbol_is_reported_as_not_found(self):
         answer = self.query("callers", "checkout")
@@ -108,17 +111,29 @@ class AnswerTest(IndexedRepo):
     def test_a_found_answer_has_nothing_not_found(self):
         self.assertIsNone(self.query("definition", "main")["notFound"])
 
+    def test_a_file_outside_the_index_is_reported_as_not_in_the_index(self):
+        self.assertEqual(self.query("imports", "pricing.ts")["notFound"], "no imports in pricing.ts")
+        answer = self.query("imports", "README.md")
+        self.assertEqual((answer["status"], answer["notFound"]), ("not found", "README.md is not in the index"))
+
+
+class EditTest(IndexedRepo):
+    """Answers after an edit: a new file's imports, and the refresh the first query reports."""
+
+    def test_imports_includes_require_and_dynamic_import_in_a_javascript_file(self):
+        self.write("legacy.js", 'const pricing = require("./pricing");\nconst fmt = require("tiny-format");\n'
+                                'const name = "./orders";\nexport const later = () => import("./main");\n'
+                                'export const skipped = () => import(name);\n')
+        answer = self.query("imports", "legacy.js")
+        self.assertEqual(sorted((e["name"], e["line"], e["from"], e["package"]) for e in answer["results"]), [
+            ("*", 1, "pricing.ts", None), ("*", 2, None, "tiny-format"), ("*", 4, "main.ts", None)])
+
     def test_the_first_query_after_an_edit_reports_the_refresh(self):
         self.query("definition", "main")
         self.assertEqual(self.query("definition", "main")["refresh"], {"refreshed": False, "reparsed": [], "removed": []})
         self.write("main.ts", 'import { placeOrder } from "./orders";\n\nexport function main(): string {\n'
                               '  return placeOrder([{ name: "pen" }, { name: "ink" }]);\n}\n')
         self.assertEqual(self.query("definition", "main")["refresh"], {"refreshed": True, "reparsed": ["main.ts"], "removed": []})
-
-    def test_a_file_outside_the_index_is_reported_as_not_in_the_index(self):
-        self.assertEqual(self.query("imports", "pricing.ts")["notFound"], "no imports in pricing.ts")
-        answer = self.query("imports", "README.md")
-        self.assertEqual((answer["status"], answer["notFound"]), ("not found", "README.md is not in the index"))
 
 
 class StoreTest(IndexedRepo):
