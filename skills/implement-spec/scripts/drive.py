@@ -37,6 +37,8 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
   drive.py note <spec> <kind> <text>         keep what the next session needs (kind: pr, agreed,
                                              open or ships); `status` prints it
   drive.py status <spec>                     where the run stands: the handoff for a new session
+  drive.py brief <spec>                      the brief that starts a fresh session at the next
+                                             pending step (a hand-over, never a fork)
   drive.py cleanup <spec> [--branches]       remove the run's worktrees once grading is done; with
                                              --branches, also delete merged ticket branches, and the
                                              integration branch once it is merged into the base
@@ -284,9 +286,15 @@ def stage_a_over(state):
     return all(t["status"] in ("merged", "blocked") or tid in stuck for tid, t in state["tickets"].items())
 
 
-def brief(spec):
-    return (f"Continue implement-spec for run {spec} at step 7 (review). Run "
+def brief(spec, step="review"):
+    return (f"Continue implement-spec for run {spec} at {step} (step {STEPS[step]}). Run "
             f"`python3 ~/.claude/skills/implement-spec/scripts/drive.py status {spec}` and follow it.")
+
+
+def next_step(state):
+    """The first pending step; the optional explore step never holds a hand-over back."""
+    return next((k for k in STEPS if k != "explore" and state["steps"].get(k, {}).get("state", "pending") == "pending"),
+                "retro")
 
 
 # ---------- commands ----------
@@ -783,7 +791,7 @@ def main(argv):
     c.add_argument("--tickets", required=True)
     c.add_argument("--base", required=True)
     c.add_argument("--branch")
-    for name in ("next", "status"):
+    for name in ("next", "status", "brief"):
         sub.add_parser(name).add_argument("spec")
     c = sub.add_parser("cleanup")
     c.add_argument("spec")
@@ -853,6 +861,8 @@ def main(argv):
         cmd_start(run, args.tickets, args.base, args.branch)
     elif args.cmd == "next":
         cmd_next(run)
+    elif args.cmd == "brief":
+        print(brief(run.spec, next_step(run.load())))
     elif args.cmd == "worktree":
         cmd_worktree(run, args.ticket)
     elif args.cmd == "started":

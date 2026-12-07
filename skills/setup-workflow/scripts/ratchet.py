@@ -15,8 +15,9 @@ Usage (from anywhere inside the repository):
   ratchet.py install <repo> [--to scripts/ratchet.py]
                        copy this script into a repository, so its checks and CI can run it
   ratchet.py comments [path...]
-                       print `path:line` for each comment line in tracked Python, shell, Ruby,
-                       TypeScript, JavaScript and C-family files: the starter rule's command.
+                       print `path:line` for each comment line in Python, shell, Ruby,
+                       TypeScript, JavaScript and C-family files that git tracks or would add
+                       (a new file counts before `git add`; ignored files don't): the starter rule's command.
                        Skips `why:` comments, shebangs, a licence header, tool directives
                        (eslint-disable, noqa, @ts-expect-error...), docstrings, and generated
                        or minified files, and JSDoc type lines (@type, @param, @returns...)
@@ -242,7 +243,7 @@ def file_comments(path):
 
 
 def comments(paths):
-    r = subprocess.run(["git", "ls-files", "-z", "--", *paths], capture_output=True, text=True)
+    r = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *paths], capture_output=True, text=True)
     if r.returncode:
         fail(r.stderr.strip() or "git ls-files failed")
     for path in filter(None, r.stdout.split("\0")):
