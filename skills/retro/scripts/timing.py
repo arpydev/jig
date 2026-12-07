@@ -187,9 +187,17 @@ def read_meta(path):
         return None
 
 
+def is_count(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def count_of(usage, key):
+    return usage[key] if is_count(usage.get(key)) else 0
+
+
 def read_usage(path):
     """{message id: usage} for the assistant messages in a transcript, in order. One message can span several
-    lines that repeat its usage, so the last line wins; a line with no id is its own message."""
+    lines that repeat its usage, so the last line wins; a line with no id is its own message, in this file only."""
     out = {}
     with open(path, encoding="utf-8") as f:
         for number, line in enumerate(f):
@@ -201,22 +209,30 @@ def read_usage(path):
             usage = message.get("usage") if isinstance(message, dict) else None
             if entry.get("type") != "assistant" or not isinstance(usage, dict):
                 continue
-            number_of = lambda key: usage.get(key) if isinstance(usage.get(key), int) else 0
-            read, write = number_of("cache_read_input_tokens"), number_of("cache_creation_input_tokens")
-            uncached = number_of("input_tokens")
-            out[message.get("id") or ("line", number)] = {
-                "cache_read": read, "cache_write": write + uncached, "output": number_of("output_tokens"),
+            read, write = count_of(usage, "cache_read_input_tokens"), count_of(usage, "cache_creation_input_tokens")
+            uncached = count_of(usage, "input_tokens")
+            out[message.get("id") or ("line", path, number)] = {
+                "cache_read": read, "cache_write": write + uncached, "output": count_of(usage, "output_tokens"),
                 "context": read + write + uncached}
     return out
 
 
+def first_timestamp(path):
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            entry = parsed(line)
+            if isinstance(entry, dict) and isinstance(entry.get("timestamp"), str):
+                return entry["timestamp"]
+    return ""
+
+
 def tokens_of(transcripts):
-    """Per transcript, [(name, main, row)]: tokens by kind (uncached input counts with cache writes, both being
-    fresh), the model calls it made itself, its context at the first and the peak, and, for a session that began
-    as a fork, the context it carried over. A message in several transcripts counts once, in the first listed;
-    a transcript's leading messages already counted are what a fork carries over."""
-    seen, out = set(), []
-    for transcript, main in transcripts:
+    """A row per transcript path, in the order given: tokens by kind (uncached input counts with cache writes, both
+    being fresh), the model calls it made itself, its context at the first and the peak, and, for a session that
+    began as a fork, the context it carried over. A message in several transcripts counts once, in the one that
+    started first (by path on a tie); a transcript's leading messages already counted are what a fork carries over."""
+    seen, rows = set(), {}
+    for transcript in sorted(set(transcripts), key=lambda path: (first_timestamp(path), path)):
         messages = read_usage(transcript)
         carried = None
         own = []
@@ -232,12 +248,13 @@ def tokens_of(transcripts):
         row = {kind: sum(u[kind] for u in own) for kind in KINDS}
         row.update({"calls": len(own), "first": own[0]["context"] if own else 0,
                     "peak": max((u["context"] for u in own), default=0), "carried": carried})
-        out.append(row)
-    return out
+        rows[transcript] = row
+    return [rows[transcript] for transcript in transcripts]
 
 
 def analyse(paths, scripts=None):
     scripts = lookups.workflow_scripts(lookups.skill_roots()) if scripts is None else scripts
+    paths = list(dict.fromkeys(paths))
     transcripts = [(t, main) for path in paths for t, main in [(path, True)] + [(sub, False) for sub in sorted(
         glob(os.path.join(os.path.splitext(path)[0], "subagents", "*.jsonl")))]]
     scanned = {t: lookups.scan([t]) for t, _ in transcripts}
@@ -251,7 +268,7 @@ def analyse(paths, scripts=None):
         name = os.path.basename(transcript)[:-len(".jsonl")]
         agents.append({"name": name[:8] if main else name[:14], "parent": None if main else read_meta(transcript),
                        "calls": calls, "steps": steps, "messages": messages, "main": main})
-    for a, row in zip(agents, tokens_of(transcripts)):
+    for a, row in zip(agents, tokens_of([t for t, _ in transcripts])):
         a["tokens"] = row
     owner = {c["id"]: a["name"] for a in agents for c in a["calls"] if c["id"]}
     for a in agents:
@@ -262,8 +279,7 @@ def analyse(paths, scripts=None):
     started_subagent = {a["parent"][1] for a in agents if a["parent"]}
     own = [c for c in every if c["id"] not in started_subagent]
     lanes = {lane: busy_seconds([c for c in own if c["lane"] == lane and not c["background"]]) for lane in LANES}
-    return {"agents": agents, "tokens": {"agents": [dict(a["tokens"], name=a["name"], main=a["main"]) for a in agents]},
-            "lanes": lanes, "phases": phases(agents, every), "total": busy_seconds(every),
+    return {"agents": agents, "lanes": lanes, "phases": phases(agents, every), "total": busy_seconds(every),
             "scripts": per_label(c for c in every if c["lane"] == "script"),
             "labels": per_label(c for c in own if c["lane"] in ("script", "tool"))}
 
@@ -309,10 +325,10 @@ def total_of(row):
 
 def token_totals(found):
     """The run's tokens per kind and, over all kinds, for its orchestrating sessions and for its subagents."""
-    agents = found["tokens"]["agents"]
-    out = {kind: sum(a[kind] for a in agents) for kind in KINDS}
-    out["orchestrators"] = sum(total_of(a) for a in agents if a["main"])
-    out["subagents"] = sum(total_of(a) for a in agents if not a["main"])
+    agents = found["agents"]
+    out = {kind: sum(a["tokens"][kind] for a in agents) for kind in KINDS}
+    out["orchestrators"] = sum(total_of(a["tokens"]) for a in agents if a["main"])
+    out["subagents"] = sum(total_of(a["tokens"]) for a in agents if not a["main"])
     return out
 
 
@@ -395,25 +411,25 @@ def flags(line, lines):
 
 def token_flags(line, lines):
     """[(name, tokens, median)] for each token total of the run (a kind, orchestrators or subagents) that is at
-    least FLAG_RATIO times its median over the last HISTORY other runs that recorded it."""
+    least FLAG_RATIO times its median, when above 0, over the last HISTORY other runs that recorded it."""
     def number(entry, name):
         tokens = entry.get("tokens") if isinstance(entry, dict) else None
         value = tokens.get(name) if isinstance(tokens, dict) else None
-        return value if isinstance(value, int) and not isinstance(value, bool) else None
+        return value if is_count(value) else None
 
     out = []
     for name in (*KINDS, "orchestrators", "subagents"):
         past = [number(old, name) for old in lines if not isinstance(old, dict) or old.get("run") != line["run"]]
         past = [p for p in past if p is not None][-HISTORY:]
         value = number(line, name)
-        if past and value is not None and value >= FLAG_RATIO * median(past):
+        if past and value is not None and median(past) > 0 and value >= FLAG_RATIO * median(past):
             out.append((name, value, median(past)))
     return out
 
 
 def biggest_spenders(found, count=5):
     """[(agent, tokens)] for the agents that used the most tokens, over all kinds."""
-    rows = [(a["name"], total_of(a)) for a in found["tokens"]["agents"]]
+    rows = [(a["name"], total_of(a["tokens"])) for a in found["agents"]]
     return sorted(rows, key=lambda row: (-row[1], row[0]))[:count]
 
 
@@ -432,16 +448,17 @@ def summary(run, found, line, lines, page):
     out += ["", f"Slower than usual ({FLAG_RATIO - 1:.0%} or more above the median of the last {HISTORY} runs that "
                 "used it):"]
     out += [f"  {name}: {per_call:.1f} s per call against {usual:.1f} s" for name, per_call, usual in flagged] or ["  none"]
-    all_tokens = sum(total_of(a) for a in found["tokens"]["agents"]) or 1
+    all_tokens = sum(total_of(a["tokens"]) for a in found["agents"]) or 1
     out += ["", "Biggest token spenders:"]
     out += [f"  {i}. {name}: {tokens:,} tokens ({tokens / all_tokens:.0%})"
             for i, (name, tokens) in enumerate(biggest_spenders(found), 1)] or ["  none"]
     sessions = []
-    for a in found["tokens"]["agents"]:
+    for a in found["agents"]:
         if a["main"]:
-            fork = f", began as a fork carrying {a['carried']:,} tokens of context" if a["carried"] is not None else ""
-            sessions.append(f"  {a['name']}: first call {a['first']:,}, peak {a['peak']:,}, "
-                            f"{a['calls']} call{'s' if a['calls'] != 1 else ''}{fork}")
+            row = a["tokens"]
+            fork = f", began as a fork carrying {row['carried']:,} tokens of context" if row["carried"] is not None else ""
+            sessions.append(f"  {a['name']}: first call {row['first']:,}, peak {row['peak']:,}, "
+                            f"{row['calls']} call{'s' if row['calls'] != 1 else ''}{fork}")
     out += ["", "Orchestrating sessions:"] + (sessions or ["  none"])
     out += ["", f"More tokens than usual ({FLAG_RATIO - 1:.0%} or more above the median of the last {HISTORY} runs):"]
     out += [f"  {name}: {value:,} against {usual:,.0f}" for name, value, usual in token_flags(line, lines)] or ["  none"]
@@ -580,11 +597,11 @@ def bars(items, unit, note):
 
 def token_chart(found):
     """One stacked bar per agent, a segment per kind, and the tokens written at the end of each bar."""
-    agents = found["tokens"]["agents"]
-    if not any(total_of(a) for a in agents):
+    agents = found["agents"]
+    if not any(total_of(a["tokens"]) for a in agents):
         return "<p>No token usage recorded.</p>"
     left, row = 150, 28
-    peak = max(total_of(a) for a in agents)
+    peak = max(total_of(a["tokens"]) for a in agents)
     usable = WIDTH - left - 110
     keys = "".join(f'<span><span class="swatch" style="background: var(--series-{i + 1})"></span>{KIND_NAMES[kind]}</span>'
                    for i, kind in enumerate(KINDS))
@@ -592,16 +609,18 @@ def token_chart(found):
     for i, a in enumerate(agents):
         y = row * i + 4
         out.append(f'<g class="token-bar"><text x="{left - 8}" y="{y + 15}" text-anchor="end">{esc(a["name"])}</text>')
-        x = left
+        x, tokens = left, a["tokens"]
         for j, kind in enumerate(KINDS):
-            width = usable * a[kind] / peak
-            if a[kind]:
-                out.append(f'<rect class="mark" x="{x:.1f}" y="{y}" width="{max(1.0, width):.1f}" height="{row - 8}" '
-                           f'fill="var(--series-{j + 1})"><title>{esc(a["name"])} · {KIND_NAMES[kind]}: '
-                           f'{a[kind]:,}</title></rect>')
+            if not tokens[kind]:
+                continue
+            width = max(1.0, usable * tokens[kind] / peak)
+            out.append(f'<rect class="mark" x="{x:.1f}" y="{y}" width="{width:.1f}" height="{row - 8}" '
+                       f'fill="var(--series-{j + 1})"><title>{esc(a["name"])} · {KIND_NAMES[kind]}: '
+                       f'{tokens[kind]:,}</title></rect>')
             x += width
-        out.append(f'<text x="{x + 6:.1f}" y="{y + 15}">{total_of(a):,}</text></g>')
-    rows = [(a["name"], "orchestrator" if a["main"] else "subagent", *(f"{a[kind]:,}" for kind in KINDS)) for a in agents]
+        out.append(f'<text x="{x + 6:.1f}" y="{y + 15}">{total_of(tokens):,}</text></g>')
+    rows = [(a["name"], "orchestrator" if a["main"] else "subagent", *(f"{a['tokens'][kind]:,}" for kind in KINDS))
+            for a in agents]
     return (f'<div class="legend">{keys}</div>' + "\n".join(out) + "</svg>"
             + table(("Agent", "Kind", *(KIND_NAMES[kind] for kind in KINDS)), rows))
 
