@@ -131,6 +131,13 @@ class CodeIndexTrialTest(unittest.TestCase):
         self.assertIn("<runData>/runs/<run>-timing.html", text)
         self.assertIn("Slower than usual", text)
 
+    def test_retro_run_cost_step_makes_the_biggest_token_spender_a_candidate(self):
+        with open(os.path.join(ROOT, "skills", "retro", "SKILL.md"), encoding="utf-8") as f:
+            step = next(line for line in f if "scripts/timing.py" in line)
+        self.assertIn("biggest token spender", step)
+        self.assertIn("More tokens than usual", step)
+        self.assertIn("is a retro candidate, and so is the biggest token spender", step)
+
     def test_trial_dates_are_in_one_place(self):
         files = subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True, check=True).stdout.split()
         pattern = __import__("re").compile(r"2027-0[16]-04|4 (January|June) 2027|2027, [16], 4")
