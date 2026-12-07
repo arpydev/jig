@@ -98,7 +98,7 @@ Grade: <A if mean >= 3.5, B >= 3.0, C >= 2.5, D >= 2.0, otherwise F; gates overr
 Defects the agent shipped (at PR-ready or merge): <list with severity, or none>
 What would most have improved this run: <one or two lines>
 
-Read whatever the rubric needs, beyond the files named here. Return this whole report in your reply, not as a file path.
+Read whatever the rubric needs, beyond the files named here, but no other file in the run records folder: the rest are the graded agent's own summaries. Return this whole report in your reply, not as a file path.
 ```
 
 ## Record the grade
