@@ -88,6 +88,15 @@ class DriveTest(RunRepo):
         self.assertIn("blocking cycle", self.drive("tickets", "--check", self.write("c.json", json.dumps(cyc))).stderr)
         self.assertIn("ok: 4 tickets", self.ok("tickets", "--check", self.tickets))
 
+    def test_brief_names_the_next_pending_step_for_a_fresh_session(self):
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
+        self.assertIn("run s1 at tickets (step 4-6", self.ok("brief", "s1"))
+        self.ok("done", "s1", "tickets")
+        self.ok("done", "s1", "review")
+        out = self.ok("brief", "s1")
+        self.assertIn("run s1 at e2e (step 7", out)
+        self.assertIn("drive.py status s1", out)
+
     def test_next_respects_blockers_overlap_and_the_cap(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.assertEqual(git("rev-parse", "claude/s1", cwd=self.root), git("rev-parse", "main", cwd=self.root))

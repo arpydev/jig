@@ -32,7 +32,7 @@ Every ticket is graded afterwards by the `grade-run` skill, and its ledger sets 
 
 **Diagrams.** A ticket whose change a `diagram` kind covers gets a plan diagram before it is built and a proof diagram once it works. `drive.py diagram` writes both graphs in `<runData>/runs/`, never in the repository; write the extracted graphs there too. While a ticket has a plan diagram, `drive.py checks` and `drive.py merge` fail until its proof diagram matches, at every autonomy level, like a failing test. The way out is fixed code, or a new plan diagram the developer agrees. When no kind covers the change, follow `diagram`'s stop-and-ask.
 
-**Two stages.** Stage A is steps 1 to 6, until every ticket is merged or blocked. Stage B, steps 7 to 10, runs in a fresh session so the review and grading don't share stage A's long context. `drive.py next` prints the brief for stage B when stage A is over.
+**Two stages.** Stage A is steps 1 to 6, until every ticket is merged or blocked. Stage B, steps 7 to 10, runs in a fresh session so the review and grading don't share stage A's long context. `drive.py next` prints the brief for stage B when stage A is over. When a session passes about 120k tokens mid-stage, hand over the same way: start a fresh session with `drive.py brief <spec>` and leave anything `status` doesn't hold in the notes folder. A fork (including a hand-off) re-sends the whole context on every later call, which is where most of a run's usage goes.
 
 ## Steps
 
