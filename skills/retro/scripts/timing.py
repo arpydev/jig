@@ -60,16 +60,16 @@ STEP = re.compile(r"^[a-z][a-z0-9-]{0,23}$")
 
 
 def step_of(command):
-    """The step a `drive.py done <spec> <step>` segment of the command marks done, "step" when it isn't a plain
-    name, or None when no segment marks a step done."""
-    for segment in lookups.SEGMENT_SPLIT.split(lookups.without_heredocs(command)):
-        words = lookups.tokens(segment.strip())
+    """The steps the command's `drive.py done <spec> <step>` segments mark done, joined with ", ", or None when no
+    segment marks a plain step name done."""
+    steps = []
+    for words in lookups.segments(command):
         if lookups.program_of(words) != "drive.py":
             continue
         plain = [w for w in words[[os.path.basename(w) for w in words].index("drive.py") + 1:] if not w.startswith("-")]
-        if plain[:1] == ["done"]:
-            return plain[2] if len(plain) > 2 and STEP.match(plain[2]) else "step"
-    return None
+        if plain[:1] == ["done"] and len(plain) > 2 and STEP.match(plain[2]):
+            steps.append(plain[2])
+    return ", ".join(steps) or None
 
 
 NOT_FROM_DEVELOPER = ("<local-command-stdout>", "<local-command-stderr>", "<command-message>", "<command-name>",
@@ -149,10 +149,12 @@ def clipped_seconds(intervals, start, end):
 
 
 def phases(agents, every):
-    """[(name, seconds)]: phases end at each `drive.py done <step>` call, or, in a run without them, at each
-    developer message. Every interval of every agent counts once, background ones included."""
+    """[(name, seconds)]: phases end at each `drive.py done <step>` call an orchestrating session makes, or, in a run
+    without them, at each developer message. Every interval of every agent counts once, background ones included."""
     marks = []
     for a in agents:
+        if not a["main"]:
+            continue
         for c in a["calls"]:
             if c["id"] in a["steps"]:
                 marks.append((c["end"], a["steps"][c["id"]]))
@@ -194,7 +196,7 @@ def analyse(paths, scripts=None):
         calls, steps, messages = agent_calls(scanned[transcript], scripts, main, notified)
         name = os.path.basename(transcript)[:-len(".jsonl")]
         agents.append({"name": name[:8] if main else name[:14], "parent": None if main else read_meta(transcript),
-                       "calls": calls, "steps": steps, "messages": messages})
+                       "calls": calls, "steps": steps, "messages": messages, "main": main})
     owner = {c["id"]: a["name"] for a in agents for c in a["calls"] if c["id"]}
     for a in agents:
         if a["parent"]:
