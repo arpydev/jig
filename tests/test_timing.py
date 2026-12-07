@@ -333,6 +333,42 @@ class PhasesTest(Fixture):
         self.assertEqual(found["scripts"], {"drive.py checks": {"calls": 1, "seconds": 60.0}},
                          "a call that runs several scripts is labelled by its first")
 
+    def test_only_the_orchestrators_done_calls_end_a_phase(self):
+        main = self.session(
+            developer("09:00:00", "Go"),
+            call("09:00:10", "c4", "Agent", {"subagent_type": "worker", "description": "review"}),
+            result("09:02:10", "c4"),
+            bash("09:02:20", "a", "python3 drive.py done 32 review"), result("09:02:30", "a"),
+            reply("09:02:40", "Reviewed."),
+        )
+        self.subagent("s1", "abc12345", "c4",
+                      developer("09:00:12", "Review"),
+                      bash("09:00:20", "d1", "python3 drive.py done 32 tickets"), result("09:00:30", "d1"),
+                      bash("09:00:40", "d2", "python3 -c 'print(1); drive.py done 32 $x'"), result("09:00:50", "d2"))
+        self.assertEqual([name for name, _ in timing.analyse([main], SCRIPTS)["phases"]], ["review", "after review"],
+                         "a subagent testing the driver, or quoted code naming it, marks no step")
+
+    def test_a_driver_path_held_in_a_shell_variable_is_still_seen(self):
+        path = self.session(
+            developer("09:00:00", "Go"),
+            bash("09:00:10", "a", "D=~/.claude/skills/implement-spec/scripts/drive.py; python3 $D done 32 pr; "
+                                  "python3 \"${D}\" cleanup 32"), result("09:00:20", "a"),
+            reply("09:00:30", "Done."),
+        )
+        found = timing.analyse([path], SCRIPTS)
+        self.assertEqual([name for name, _ in found["phases"]], ["pr", "after pr"])
+        self.assertIn("drive.py done", found["scripts"])
+
+    def test_a_call_marking_two_steps_after_a_heredoc_names_both(self):
+        path = self.session(
+            developer("09:00:00", "Go"),
+            bash("09:00:10", "a", "cat > e2e.md <<'EOF'\nall passed\nEOF\nD=/x/drive.py; python3 $D done 32 review; "
+                                  "python3 $D done 32 e2e"), result("09:00:20", "a"),
+            reply("09:00:30", "Done."),
+        )
+        self.assertEqual([name for name, _ in timing.analyse([path], SCRIPTS)["phases"]],
+                         ["review, e2e", "after review, e2e"])
+
     def test_a_run_without_the_driver_is_split_at_developer_messages(self):
         path = self.session(
             developer("09:00:00", "Go"),

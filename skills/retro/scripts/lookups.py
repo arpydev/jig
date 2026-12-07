@@ -57,7 +57,7 @@ READ_SUBCOMMANDS = {
 WRITE_WHEN_REDIRECTED = {"cat", "tee"}
 SKILL_PATHS = ("/.claude/skills/",)  # a skill reading its own files isn't a lookup; skill_roots() adds the rest
 GH_WRITE = {"create", "merge", "close", "edit", "comment", "review", "reopen", "delete", "rerun"}
-SEGMENT_SPLIT = re.compile(r"&&|\|\||;|\|")
+SEGMENT_SPLIT = re.compile(r"&&|\|\||;|\||\n")
 IDLE_SECONDS = 30 * 60
 USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 
@@ -170,14 +170,30 @@ def without_heredocs(command):
     return "\n".join(kept)
 
 
+ASSIGNMENT = re.compile(r"^([A-Za-z_]\w*)=(.*)$")
+VARIABLE = re.compile(r"\$\{?([A-Za-z_]\w*)\}?")
+
+
+def segments(command):
+    """Each command segment's words, heredoc bodies left out, with `$NAME` filled in from a plain `NAME=value`
+    segment earlier in the command, so `D=.../drive.py; python3 $D done` is seen as running drive.py."""
+    names = {}
+    for segment in SEGMENT_SPLIT.split(without_heredocs(command)):
+        words = tokens(segment.strip())
+        pairs = [ASSIGNMENT.match(w) for w in words]
+        if words and all(pairs):
+            names.update(m.groups() for m in pairs)
+            continue
+        yield [VARIABLE.sub(lambda m: names.get(m.group(1), m.group(0)), w) for w in words]
+
+
 def scripts_in(command, scripts):
     """[(script, subcommand)] for each workflow script the command runs. scripts is a set of names or
     workflow_scripts()'s map; the subcommand is the first word after the script that the script defines, so an
     argument such as a token, a path or a name never becomes a label, and None when there is none."""
     known = scripts if isinstance(scripts, dict) else dict.fromkeys(scripts, frozenset())
     found = []
-    for segment in SEGMENT_SPLIT.split(without_heredocs(command)):
-        words = tokens(segment.strip())
+    for words in segments(command):
         name = program_of(words)
         if name in known:
             rest = words[[os.path.basename(w) for w in words].index(name) + 1:]
