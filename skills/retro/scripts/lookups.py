@@ -57,7 +57,7 @@ READ_SUBCOMMANDS = {
 WRITE_WHEN_REDIRECTED = {"cat", "tee"}
 SKILL_PATHS = ("/.claude/skills/",)  # a skill reading its own files isn't a lookup; skill_roots() adds the rest
 GH_WRITE = {"create", "merge", "close", "edit", "comment", "review", "reopen", "delete", "rerun"}
-SEGMENT_SPLIT = re.compile(r"&&|\|\||;|\|")
+SEGMENT_SPLIT = re.compile(r"&&|\|\||;|\||\n")
 IDLE_SECONDS = 30 * 60
 USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 
@@ -81,16 +81,29 @@ def skills_root():
 
 
 def workflow_scripts(roots):
+    """{script name: the subcommands its source defines}."""
     if isinstance(roots, str):
         roots = [roots]
-    names = set()
+    found = {}
     for root in roots:
-        names |= _scripts_in(root)
-    return names
+        for name, subcommands in _scripts_in(root).items():
+            found[name] = found.get(name, frozenset()) | subcommands
+    return found
+
+
+ADD_PARSER = re.compile(r"""add_parser\(\s*["']([\w-]+)["']""")
+ADD_PARSER_LOOP = re.compile(r"""for\s+(\w+)\s+in\s+[(\[]([^)\]]*)[)\]]\s*:\s*\n\s*\w+\.add_parser\(\1\b""")
+QUOTED = re.compile(r"""["']([\w-]+)["']""")
+
+
+def subcommands_of(source):
+    """The subcommands a script's source adds with add_parser, by name or in a loop over names."""
+    looped = [name for _, names in ADD_PARSER_LOOP.findall(source) for name in QUOTED.findall(names)]
+    return frozenset(ADD_PARSER.findall(source) + looped)
 
 
 def _scripts_in(root):
-    names = set()
+    found = {}
     for skill in sorted(os.listdir(root)) if os.path.isdir(root) else []:
         folder = os.path.join(root, skill, "scripts")
         if not os.path.isdir(folder):
@@ -98,8 +111,9 @@ def _scripts_in(root):
         for name in os.listdir(folder):
             path = os.path.join(folder, name)
             if os.path.isfile(path) and not name.startswith(("test_", ".")):
-                names.add(name)
-    return names
+                with open(path, encoding="utf-8", errors="replace") as source:
+                    found[name] = subcommands_of(source.read())
+    return found
 
 
 def text_of(content):
@@ -140,12 +154,50 @@ def program_of(words):
     return os.path.basename(words[0]) if words else None
 
 
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([\w.-]+)\1")
+
+
+def without_heredocs(command):
+    """The command with each heredoc's body left out, since a body is text, not a command."""
+    kept, ends = [], []
+    for line in command.split("\n"):
+        if ends:
+            if line.strip() == ends[0]:
+                ends.pop(0)
+            continue
+        kept.append(line)
+        ends = [m.group(2) for m in HEREDOC.finditer(line)]
+    return "\n".join(kept)
+
+
+ASSIGNMENT = re.compile(r"^([A-Za-z_]\w*)=(.*)$")
+VARIABLE = re.compile(r"\$\{?([A-Za-z_]\w*)\}?")
+
+
+def segments(command):
+    """Each command segment's words, heredoc bodies left out, with `$NAME` filled in from a plain `NAME=value`
+    segment earlier in the command, so `D=.../drive.py; python3 $D done` is seen as running drive.py."""
+    names = {}
+    for segment in SEGMENT_SPLIT.split(without_heredocs(command)):
+        words = tokens(segment.strip())
+        pairs = [ASSIGNMENT.match(w) for w in words]
+        if words and all(pairs):
+            names.update(m.groups() for m in pairs)
+            continue
+        yield [VARIABLE.sub(lambda m: names.get(m.group(1), m.group(0)), w) for w in words]
+
+
 def scripts_in(command, scripts):
+    """[(script, subcommand)] for each workflow script the command runs. scripts is a set of names or
+    workflow_scripts()'s map; the subcommand is the first word after the script that the script defines, so an
+    argument such as a token, a path or a name never becomes a label, and None when there is none."""
+    known = scripts if isinstance(scripts, dict) else dict.fromkeys(scripts, frozenset())
     found = []
-    for segment in SEGMENT_SPLIT.split(command):
-        name = program_of(tokens(segment.strip()))
-        if name in scripts:
-            found.append(name)
+    for words in segments(command):
+        name = program_of(words)
+        if name in known:
+            rest = words[[os.path.basename(w) for w in words].index(name) + 1:]
+            found.append((name, next((w for w in rest if w in known[name]), None)))
     return found
 
 
@@ -223,9 +275,36 @@ def size(chars):
     return f"{chars / 1000:.1f}k" if chars >= 1000 else str(chars)
 
 
+NOTIFIED_TAGS = re.compile(r"<(?:tool-use-id|task-id)>([^<]+)</")
+TASK_ID = re.compile(r"\b(?:ID|agentId):\s*([\w-]+)")
+
+
+def is_task_notification(text):
+    return text.lstrip().startswith("<task-notification>")
+
+
+def note_notification(text, at, notified):
+    for key in NOTIFIED_TAGS.findall(text):
+        notified[key.strip()] = at
+
+
+def at_of(entry):
+    if not entry.get("timestamp"):
+        return None
+    at = datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00"))
+    return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
 def scan(paths):
+    """Read transcripts in order. events is [(kind, value, time)]: ("developer", text) for a user message,
+    ("call", id) for a tool call, ("result", id) for its result, ("reply", message id) for an assistant line
+    with no call and ("notice", None) for a task notification queued as an attachment. spend also keeps each
+    result's time ("ends"), each task notification's time by tool-use and task id ("notified"), the task id a
+    background launch printed ("task ids") and the ids of the messages that called a tool ("tool messages"),
+    since one message can be written over several lines.
+    """
     events, calls, results = [], {}, {}
-    spend = {"usage": {}, "spans": [], "last": None}
+    spend = {"usage": {}, "spans": [], "last": None, "ends": {}, "notified": {}, "task ids": {}, "tool messages": set()}
     for path in paths:
         times = []
         with open(path, encoding="utf-8") as handle:
@@ -234,23 +313,45 @@ def scan(paths):
                     entry = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                if entry.get("timestamp"):
-                    at = datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00"))
-                    times.append(at if at.tzinfo else at.replace(tzinfo=timezone.utc))
+                at = at_of(entry)
+                if at:
+                    times.append(at)
                 add_usage(entry, spend["usage"])
                 content = (entry.get("message") or {}).get("content")
                 if entry.get("type") == "user":
                     blocks = content if isinstance(content, list) else []
                     tool_results = [b for b in blocks if isinstance(b, dict) and b.get("type") == "tool_result"]
                     for block in tool_results:
-                        results[block.get("tool_use_id")] = len(text_of(block.get("content")))
-                    if not tool_results and not entry.get("isMeta"):
-                        events.append(("developer", one_line(text_of(content), DEVELOPER_CHARS)))
+                        text = text_of(block.get("content"))
+                        results[block.get("tool_use_id")] = len(text)
+                        spend["ends"][block.get("tool_use_id")] = at
+                        task = TASK_ID.search(text)
+                        if task:
+                            spend["task ids"][block.get("tool_use_id")] = task.group(1)
+                        events.append(("result", block.get("tool_use_id"), at))
+                    if not tool_results:
+                        text = text_of(content)
+                        if is_task_notification(text):
+                            note_notification(text, at, spend["notified"])
+                        if not entry.get("isMeta"):
+                            events.append(("developer", one_line(text, DEVELOPER_CHARS), at))
+                elif entry.get("type") == "attachment":
+                    prompt = (entry.get("attachment") or {}).get("prompt")
+                    if isinstance(prompt, str) and is_task_notification(prompt):
+                        note_notification(prompt, at, spend["notified"])
+                        events.append(("notice", None, at))
                 elif entry.get("type") == "assistant" and isinstance(content, list):
+                    used_tool = False
                     for block in content:
                         if isinstance(block, dict) and block.get("type") == "tool_use":
                             calls[block.get("id")] = (block.get("name", ""), block.get("input"))
-                            events.append(("call", block.get("id")))
+                            events.append(("call", block.get("id"), at))
+                            used_tool = True
+                    message_id = entry["message"].get("id")
+                    if used_tool and message_id:
+                        spend["tool messages"].add(message_id)
+                    if not used_tool:
+                        events.append(("reply", message_id, at))
         times.sort()
         if times:
             spend["last"] = max(spend["last"] or times[-1], times[-1])
@@ -279,15 +380,17 @@ def explore(paths, scripts=None):
     script_runs = Counter()
     lines, explored, explored_chars, number, skill_reads, index_queries = [], 0, 0, 0, 0, 0
     pending_developer = None
-    for kind, value in events:
+    for kind, value, _ in events:
         if kind == "developer":
             pending_developer = value
+            continue
+        if kind != "call":
             continue
         name, tool_input = calls[value]
         if name == "Bash":
             command = (tool_input or {}).get("command", "")
-            index_queries += scripts_in(command, {"code_index.py"}).count("code_index.py")
-            ran = scripts_in(command, scripts)
+            index_queries += len(scripts_in(command, {"code_index.py"}))
+            ran = [name for name, _ in scripts_in(command, scripts)]
             if ran:
                 script_runs.update(ran)
                 continue
