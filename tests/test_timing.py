@@ -491,6 +491,29 @@ class TokensTest(Fixture):
         agents = lambda paths: {a["name"]: a["tokens"] for a in timing.analyse(paths, SCRIPTS)["agents"]}
         self.assertEqual(agents([s2, s1]), agents([s1, s2]), "s2 is the fork wherever it is listed")
 
+    def test_a_fork_that_kept_its_parents_first_timestamp_is_still_the_fork(self):
+        def of(session_id, *entries):
+            return [dict(e, sessionId=session_id) for e in entries]
+        history = [developer("09:00:00", "Go"), spent("09:00:10", "p1", 1000, 100, 10, 1),
+                   spent("09:00:20", "p2", 1100, 200, 10, 1)]
+        parent = self.session(*of("zparent", *history), *of("zparent", spent("09:10:00", "p3", 1300, 50, 10, 1)),
+                              name="zparent")
+        fork = self.session(*of("zparent", *history), *of("afork", developer("09:30:00", "Fork"),
+                                                          spent("09:30:10", "f1", 1300, 400, 10, 1)), name="afork")
+        agents = {a["name"]: a["tokens"] for a in timing.analyse([fork, parent], SCRIPTS)["agents"]}
+        self.assertEqual({n: (a["calls"], a["carried"]) for n, a in agents.items()},
+                         {"zparent": (3, None), "afork": (1, 1301)},
+                         "the fork's copied lines carry the parent's id and time; its own start is 09:30")
+
+    def test_with_no_session_ids_the_session_that_began_first_owns_what_they_share(self):
+        shared = spent("09:00:10", "p1", 1000, 100, 10, 1)
+        parent = self.session(developer("09:00:00", "Go"), shared, name="zparent")
+        fork = self.session(developer("09:30:00", "Fork"), shared, spent("09:30:10", "f1", 1300, 400, 10, 1),
+                            name="afork")
+        agents = {a["name"]: a["tokens"] for a in timing.analyse([fork, parent], SCRIPTS)["agents"]}
+        self.assertEqual({n: (a["calls"], a["carried"]) for n, a in agents.items()},
+                         {"zparent": (1, None), "afork": (1, 1101)}, "by first entry, not by path")
+
     def test_a_session_given_twice_is_read_once_and_is_no_fork(self):
         s1, _ = self.run_paths()
         found = timing.analyse([s1, s1], SCRIPTS)

@@ -217,22 +217,28 @@ def read_usage(path):
     return out
 
 
-def first_timestamp(path):
+def started(path):
+    """When the transcript's own session began: its first entry carrying its own session id, as a fork's copied
+    history keeps its parent's id and times, or else its first entry."""
+    own_id, first = os.path.basename(path)[:-len(".jsonl")], ""
     with open(path, encoding="utf-8") as f:
         for line in f:
             entry = parsed(line)
-            if isinstance(entry, dict) and isinstance(entry.get("timestamp"), str):
+            if not isinstance(entry, dict) or not isinstance(entry.get("timestamp"), str):
+                continue
+            if entry.get("sessionId") == own_id:
                 return entry["timestamp"]
-    return ""
+            first = first or entry["timestamp"]
+    return first
 
 
 def tokens_of(transcripts):
     """A row per transcript path, in the order given: tokens by kind (uncached input counts with cache writes, both
     being fresh), the model calls it made itself, its context at the first and the peak, and, for a session that
-    began as a fork, the context it carried over. A message in several transcripts counts once, in the one that
-    started first (by path on a tie); a transcript's leading messages already counted are what a fork carries over."""
+    began as a fork, the context it carried over. A message in several transcripts counts once, in the one whose
+    session started first (by path on a tie); a transcript's leading messages already counted are what a fork carries over."""
     seen, rows = set(), {}
-    for transcript in sorted(set(transcripts), key=lambda path: (first_timestamp(path), path)):
+    for transcript in sorted(set(transcripts), key=lambda path: (started(path), path)):
         messages = read_usage(transcript)
         carried = None
         own = []
