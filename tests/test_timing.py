@@ -466,8 +466,7 @@ class TokensTest(Fixture):
     subagent of s1 (m4, m6). Context is uncached input plus cache writes plus cache reads."""
 
     def tokens(self):
-        found = timing.analyse(self.run_paths(), SCRIPTS)["tokens"]
-        return {a["name"]: a for a in found["agents"]}
+        return {a["name"]: a["tokens"] for a in timing.analyse(self.run_paths(), SCRIPTS)["agents"]}
 
     def test_tokens_are_totalled_per_agent_and_kind_and_a_repeated_message_counts_once(self):
         got = {name: (a["cache_read"], a["cache_write"], a["output"]) for name, a in self.tokens().items()}
@@ -484,8 +483,32 @@ class TokensTest(Fixture):
         first = self.session(developer("09:00:00", "Go"), spent("09:00:10", "p1", 1000, 100, 10, 1), name="a1")
         second = self.session(developer("09:10:00", "Go"), spent("09:10:10", "q1", 2000, 200, 20, 1),
                               spent("09:00:10", "p1", 1000, 100, 10, 1), name="a2")
-        agents = {a["name"]: a for a in timing.analyse([first, second], SCRIPTS)["tokens"]["agents"]}
+        agents = {a["name"]: a["tokens"] for a in timing.analyse([first, second], SCRIPTS)["agents"]}
         self.assertEqual((agents["a2"]["carried"], agents["a2"]["calls"], agents["a2"]["cache_read"]), (None, 1, 2000))
+
+    def test_the_figures_do_not_depend_on_the_order_the_sessions_are_given(self):
+        s1, s2 = self.run_paths()
+        agents = lambda paths: {a["name"]: a["tokens"] for a in timing.analyse(paths, SCRIPTS)["agents"]}
+        self.assertEqual(agents([s2, s1]), agents([s1, s2]), "s2 is the fork wherever it is listed")
+
+    def test_a_session_given_twice_is_read_once_and_is_no_fork(self):
+        s1, _ = self.run_paths()
+        found = timing.analyse([s1, s1], SCRIPTS)
+        self.assertEqual([a["name"] for a in found["agents"]], ["s1", "agent-abc12345"])
+        self.assertIsNone(found["agents"][0]["tokens"]["carried"])
+
+    def test_a_message_with_no_id_counts_in_each_session(self):
+        first = self.session(developer("09:00:00", "Go"), spent("09:00:10", "", 1000, 100, 10), name="a1")
+        second = self.session(developer("09:10:00", "Go"), spent("09:10:10", "", 2000, 200, 20), name="a2")
+        agents = {a["name"]: a["tokens"] for a in timing.analyse([first, second], SCRIPTS)["agents"]}
+        self.assertEqual({n: (a["calls"], a["cache_read"], a["carried"]) for n, a in agents.items()},
+                         {"a1": (1, 1000, None), "a2": (1, 2000, None)}, "both id-less messages are on line 1")
+
+    def test_a_usage_number_that_is_a_bool_counts_as_none(self):
+        entry = spent("09:00:10", "m1", 1000, 100, 10)
+        entry["message"]["usage"]["output_tokens"] = True
+        path = self.session(developer("09:00:00", "Go"), entry, name="a1")
+        self.assertEqual(timing.analyse([path], SCRIPTS)["agents"][0]["tokens"]["output"], 0)
 
     def test_a_session_that_began_as_a_fork_has_the_context_it_carried_over(self):
         got = {n: a["carried"] for n, a in self.tokens().items()}
@@ -638,12 +661,24 @@ class CommandTest(Fixture):
         sessions = r.stdout.split("Orchestrating sessions:")[1].split("\n\n")[0]
         self.assertIn("s1: first call 50,003, peak 52,001, 3 calls", sessions)
         self.assertIn("s2: first call 60,501, peak 60,501, 1 call, began as a fork carrying 52,001", sessions)
-        self.assertNotIn("began as a fork carrying 5000", sessions.split("s2:")[0], "s1 is no fork")
+        self.assertNotIn("began as a fork", sessions.split("s2:")[0], "s1 is no fork")
 
     def test_the_token_median_is_over_the_last_five_runs_only(self):
         past = [{"run": f"r{i}", "tokens": {"output": v}} for i, v in enumerate([100] * 6 + [1000] * 5)]
         self.assertEqual(timing.token_flags({"run": "32", "tokens": {"output": 150}}, past), [],
                          "the last five runs' median is 1000; over all eleven it would be 100")
+
+    def test_a_token_total_of_nothing_against_a_median_of_nothing_is_not_flagged(self):
+        past = [{"run": f"r{i}", "tokens": {"subagents": 0}} for i in range(3)]
+        self.assertEqual(timing.token_flags({"run": "32", "tokens": {"subagents": 0}}, past), [])
+
+    def test_a_tiny_token_segment_does_not_overlap_the_next(self):
+        tokens = {"cache_read": 1000000, "cache_write": 1, "output": 1000000, "carried": None}
+        page = timing.token_chart({"agents": [{"name": "s1", "main": True, "tokens": tokens}]})
+        rects = [(float(x), float(w)) for x, w in re.findall(r'<rect class="mark" x="([\d.]+)" y="\d+" width="([\d.]+)"', page)]
+        self.assertEqual(len(rects), 3)
+        for before, after in zip(rects, rects[1:]):
+            self.assertAlmostEqual(before[0] + before[1], after[0], places=1, msg="the cache write is drawn 1 px wide")
 
     def test_a_token_total_half_again_above_its_median_is_flagged(self):
         def line(run, **tokens):
