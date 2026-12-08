@@ -456,6 +456,30 @@ class StageGuard(unittest.TestCase):
         self.state("7-other.json")
         self.assertIsNone(self.call("Edit", {"file_path": os.path.join(self.repo, "a.py")}))
 
+    def test_run_session_cannot_message_another_session(self):
+        self.state("7-implement.json", ended=())
+        self.assertEqual(self.call("SendMessage", {"to": "local_abc", "message": "build this"}), "deny")
+        self.assertEqual(self.call("mcp__ccd_session_mgmt__send_message", {"session_id": "local_abc"}), "deny")
+        self.assertIn("stage.py reopen 7", reason(self.H, "SendMessage", {"to": "local_abc"}, self.repo)["permissionDecisionReason"])
+        self.assertIsNone(self.call("SendMessage", {"to": "a123", "message": "subagent follow-up"}))
+
+    def test_run_session_starts_only_staged_sessions_for_the_run(self):
+        for ended in ((), ("t",)):
+            self.state("7-implement.json", ended=ended)
+            self.assertEqual(self.call("mcp__ccd_session__start_session", {"prompt": "Build the 7 intake check"}), "deny")
+            self.assertIsNone(self.call("mcp__ccd_session__start_session",
+                                        {"prompt": "Run `python3 stage.py start 7` then read the handoff"}))
+            self.assertIsNone(self.call("mcp__ccd_session__start_session", {"prompt": "Unrelated work"}))
+
+    def test_sessions_outside_the_run_are_free(self):
+        self.state("7-implement.json", ended=())
+        with open(os.path.join(self.runs, "7-implement.json")) as f:
+            s = json.load(f)
+        s["sessions"] = ["other"]
+        with open(os.path.join(self.runs, "7-implement.json"), "w") as f:
+            json.dump(s, f)
+        self.assertIsNone(self.call("SendMessage", {"to": "local_abc"}))
+
     def test_worktree_reads_the_main_checkout(self):
         self.state("7-implement.json")
         subprocess.run(["git", "-C", self.repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q",
