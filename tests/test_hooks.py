@@ -216,6 +216,90 @@ class PublicPush(unittest.TestCase):
         self.commit("notes.md", "AcmeCorp\n")
         self.assertEqual(self.push()["permissionDecision"], "ask")
 
+    def owners(self, text):
+        with open(os.path.join(self.pack, "outbound-owners.txt"), "w") as f:
+            f.write(text)
+
+    def push_to(self, url):
+        self.git("remote", "add", "gh", url)
+        return reason(self.H, "Bash", {"command": "git push gh HEAD"}, cwd=self.repo, env=self.env)
+
+    def gh_write(self, command):
+        return reason(self.H, "Bash", {"command": command}, cwd=self.repo, env=self.env)["permissionDecision"]
+
+    def test_private_repository_outside_the_workplace_owners_denies(self):
+        self.denylist("AcmeCorp\n")
+        self.owners("# workplace\nAcmeOrg\n")
+        self.visibility("PRIVATE")
+        self.commit("notes.md", "AcmeCorp\n")
+        self.assertEqual(self.push_to("https://github.com/someone/tool.git")["permissionDecision"], "deny")
+
+    def test_a_workplace_owner_repository_is_not_scanned(self):
+        self.denylist("AcmeCorp\n")
+        self.owners("AcmeOrg\n")
+        self.commit("notes.md", "AcmeCorp\n")
+        self.assertEqual(self.push_to("git@github.com:acmeorg/app.git")["permissionDecision"], "ask")
+
+    def test_a_workplace_owner_on_bitbucket_is_not_scanned(self):
+        self.denylist("AcmeCorp\n")
+        self.owners("AcmeOrg\n")
+        self.commit("notes.md", "AcmeCorp\n")
+        self.assertEqual(self.push_to("git@bitbucket.org:acmeorg/app.git")["permissionDecision"], "ask")
+
+    def test_an_unknown_owner_is_scanned_when_owners_are_listed(self):
+        self.denylist("AcmeCorp\n")
+        self.owners("AcmeOrg\n")
+        self.visibility("PRIVATE")
+        self.commit("notes.md", "AcmeCorp\n")
+        self.assertEqual(self.push()["permissionDecision"], "deny")
+
+    def test_a_denylisted_word_in_a_commit_message_denies(self):
+        self.denylist("AcmeCorp\n")
+        with open(os.path.join(self.repo, "notes.md"), "w") as f:
+            f.write("clean\n")
+        self.git("add", "notes.md")
+        self.git("commit", "-q", "-m", "Fix the AcmeCorp bug")
+        out = self.push()
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("commit message", out["permissionDecisionReason"])
+
+    def test_a_denylisted_word_in_a_branch_name_denies(self):
+        self.denylist("ACME\n")
+        self.git("switch", "-q", "-c", "fix/acme-123")
+        self.commit("notes.md", "clean\n")
+        out = self.push()
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("fix/***-123", out["permissionDecisionReason"])
+
+    def test_gh_issue_body_outside_the_workplace_denies(self):
+        self.denylist("AcmeCorp\n")
+        self.owners("AcmeOrg\n")
+        self.assertEqual(self.gh_write("gh issue create -R someone/tool --title t --body 'about AcmeCorp'"), "deny")
+
+    def test_gh_body_file_outside_the_workplace_denies(self):
+        self.denylist("AcmeCorp\n")
+        self.owners("AcmeOrg\n")
+        with open(os.path.join(self.repo, "body.md"), "w") as f:
+            f.write("about AcmeCorp\n")
+        self.assertEqual(self.gh_write("gh pr create -R someone/tool --title t --body-file body.md"), "deny")
+
+    def test_gh_api_path_names_the_repository(self):
+        self.denylist("AcmeCorp\n")
+        self.owners("AcmeOrg\n")
+        self.assertEqual(self.gh_write("gh api repos/acmeorg/app/issues -f body=AcmeCorp"), "ask")
+        self.assertEqual(self.gh_write("gh api repos/someone/tool/issues -f body=AcmeCorp"), "deny")
+
+    def test_gh_write_to_a_workplace_repository_asks(self):
+        self.denylist("AcmeCorp\n")
+        self.owners("AcmeOrg\n")
+        self.assertEqual(self.gh_write("gh pr comment 1 --repo AcmeOrg/app --body 'AcmeCorp'"), "ask")
+
+    def test_gh_write_without_owners_checks_only_public_repositories(self):
+        self.denylist("AcmeCorp\n")
+        self.assertEqual(self.gh_write("gh issue comment 1 -R someone/tool --body AcmeCorp"), "deny")
+        self.visibility("PRIVATE")
+        self.assertEqual(self.gh_write("gh issue comment 1 -R someone/tool --body AcmeCorp"), "ask")
+
 
 class Git(unittest.TestCase):
     H = "git-guard.py"
