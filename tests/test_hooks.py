@@ -95,6 +95,48 @@ class Outbound(unittest.TestCase):
             self.assertNotIn("Knowledge map", out["permissionDecisionReason"])
 
 
+class Brevity(unittest.TestCase):
+    """The brevity check: a PR body stays short and carries no tool footer; fenced blocks don't count."""
+    H = "outbound-guard.py"
+    LONG = " ".join(["word"] * 160)
+
+    def setUp(self):
+        home = tempfile.TemporaryDirectory()  # why: keep the developer's own pack denylist out of these tests
+        self.addCleanup(home.cleanup)
+        patch = mock.patch.dict(os.environ, CLAUDE_HOME=home.name)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_short_body_asks(self):
+        self.assertEqual(bash(self.H, "gh pr create -t x --body 'Adds a thing.'"), "ask")
+
+    def test_long_body_denied(self):
+        self.assertEqual(bash(self.H, f"gh pr create -t x --body '{self.LONG}'"), "deny")
+        self.assertEqual(bash(self.H, f"gh pr edit 3 -b '{self.LONG}'"), "deny")
+
+    def test_footer_denied(self):
+        self.assertEqual(bash(self.H, "gh pr create -t x --body 'Fix.\n\nGenerated with Claude Code'"), "deny")
+
+    def test_heredoc_body_is_read(self):
+        cmd = f"gh pr create -t x --body \"$(cat <<'EOF'\n{self.LONG}\nEOF\n)\""
+        self.assertEqual(bash(self.H, cmd), "deny")
+
+    def test_fenced_mermaid_does_not_count(self):
+        diagram = "```mermaid\n" + "\n".join(f"A{i} --> B{i}" for i in range(80)) + "\n```"
+        cmd = f"gh pr create -t x --body \"$(cat <<'EOF'\nAdds a thing.\n{diagram}\nEOF\n)\""
+        self.assertEqual(bash(self.H, cmd), "ask")
+
+    def test_body_file_relative_to_cwd(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "body.md"), "w") as f:
+                f.write(self.LONG)
+            self.assertEqual(bash(self.H, "gh pr create -t x --body-file body.md", cwd=tmp), "deny")
+
+    def test_other_commands_untouched(self):
+        self.assertEqual(bash(self.H, f"gh pr comment 1 -b '{self.LONG}'"), "ask")
+        self.assertEqual(bash(self.H, "git checkout -b x && gh pr create --fill"), "ask")
+
+
 class PublicPush(unittest.TestCase):
     """The public-push check: a push to a public repository is scanned against each pack's denylist."""
     H = "outbound-guard.py"
