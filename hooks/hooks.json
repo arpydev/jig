@@ -6,6 +6,7 @@
     "outbound-guard.py",
     "outbound-checks/knowledge.py",
     "outbound-checks/public-push.py",
+    "outbound-checks/brevity.py",
     "docs-guard.py",
     "stage-guard.py",
     "update-check.py"

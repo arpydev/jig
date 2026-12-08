@@ -168,6 +168,42 @@ class AdvanceTest(StageBase):
         self.assertEqual(self.state()["phase"], "deploy")
 
 
+class ReopenTest(StageBase):
+    def at_review(self):
+        self.ok("start", "7")
+        self.ok("advance", "7", "build")
+        self.ok("start", "7", session="s2")
+        self.ok("advance", "7", "deploy", session="s2")
+        self.ok("start", "7", session="s3")
+        self.ok("advance", "7", "review", session="s3")
+        self.ok("start", "7", session="s4")
+
+    def test_reopen_goes_back_and_ends_the_session(self):
+        self.at_review()
+        out = self.ok("reopen", "7", "build", session="s4")
+        self.assertEqual((self.state()["phase"], self.state()["stage"]), ("build", "B"))
+        self.assertIn("s4", self.state()["ended_sessions"])
+        self.assertIn("stage.py check 7", out)
+        self.assertIn("acceptance criterion", out)
+        self.refused("start", "7", session="s4")
+        self.ok("start", "7", session="s5")
+
+    def test_reopen_ends_a_stay_session_too(self):
+        self.at_review()
+        self.ok("stay", "7", session="s4")
+        self.ok("reopen", "7", "build", session="s4")
+        self.assertIn("s4", self.state()["ended_sessions"])
+        self.assertNotIn("s4", self.state()["stay"])
+
+    def test_reopen_refuses_to_go_forward(self):
+        self.ok("start", "7")
+        self.assertIn("use advance", self.refused("reopen", "7", "build"))
+
+    def test_reopen_needs_a_phase(self):
+        self.ok("start", "7")
+        self.refused("reopen", "7")
+
+
 class CheckTest(StageBase):
     def test_check_passes_a_good_handoff_and_prints_the_brief(self):
         self.ok("start", "7")
