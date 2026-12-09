@@ -13,7 +13,6 @@ const AST_TOOL = path.join(HERE, "..", "..", "ast", "scripts", "ast_tool.py");
 
 export class LookupError extends Error {}
 
-// why: tested by capability, not version, so a TypeScript 7 that ships a JS API is taken up with no code change.
 const JS_API = ["createProgram", "createSourceFile", "forEachChild", "SyntaxKind"];
 
 /**
@@ -72,7 +71,6 @@ function loadTypescript(tsPath) {
   return ts;
 }
 
-// why: an older saved compiler is a stopgap; warning on every run keeps us from staying on it by accident.
 /**
  * @param {string} file
  * @param {string} usedPath
@@ -87,7 +85,6 @@ function warnWhenOwnWorks(file, usedPath) {
   for (const candidate of own) {
     if (realpathSync(candidate) === realpathSync(usedPath) || manifestOf(candidate)?.name !== "typescript") continue;
     if (!withJsApi(candidate)) continue;
-    // why: both were checked as TypeScript packages above, so each has a manifest.
     const versionOf = (/** @type {string} */ p) => /** @type {{ version: string }} */ (manifestOf(p)).version;
     console.error(
       `the repository's own TypeScript ${versionOf(candidate)} at ${candidate} now has the JS API, ` +

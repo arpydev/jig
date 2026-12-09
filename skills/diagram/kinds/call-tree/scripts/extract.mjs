@@ -70,7 +70,6 @@ function extract(ts, program, root, entryFile, entryName) {
   };
   /** @type {(decl: Declaration) => string} */
   const nameOf = (decl) => {
-    // why: every declaration that reaches here is a named function, method or variable.
     const own = /** @type {NonNullable<NamedDeclaration["name"]>} */ (/** @type {NamedDeclaration} */ (decl).name).getText();
     const owner = /** @type {NamedDeclaration} */ (decl.parent);
     return ts.isMethodDeclaration(decl) && owner.name ? `${/** @type {{ text: string }} */ (owner.name).text}.${own}` : own;

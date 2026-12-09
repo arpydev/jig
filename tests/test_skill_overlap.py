@@ -60,7 +60,6 @@ class SkillOverlapTest(unittest.TestCase):
     def test_alias_is_flagged_and_never_paired(self):
         rows = self.rows()
         self.assertTrue(rows["grill-me"]["alias"])
-        # why: ship-it is developer-only and loads grilling too, but does more than load it
         self.assertFalse(rows["ship-it"]["alias"])
         self.assertFalse(rows["grilling"]["alias"])
         self.assertNotIn("grill-me", set().union(*self.pair_names()))

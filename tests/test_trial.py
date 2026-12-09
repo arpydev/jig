@@ -149,7 +149,7 @@ class CodeIndexTrialTest(unittest.TestCase):
                 hits += [name for line in f if pattern.search(line)]
         self.assertEqual(hits, ["skills/retro/scripts/trial.py", "skills/retro/scripts/trial.py"])
         with open(os.path.join(HERE, "trial.py"), encoding="utf-8") as f:
-            self.assertIn("remove after the trial decision", f.read())
+            self.assertIn("When the trial ends, delete this file", f.read())
 
 
 

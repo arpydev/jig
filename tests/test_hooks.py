@@ -28,15 +28,19 @@ def bash(hook, command, cwd="/tmp"):
     return run(hook, "Bash", {"command": command}, cwd)
 
 
+def isolate_pack_denylist(test):
+    home = tempfile.TemporaryDirectory()
+    test.addCleanup(home.cleanup)
+    patch = mock.patch.dict(os.environ, CLAUDE_HOME=home.name)
+    patch.start()
+    test.addCleanup(patch.stop)
+
+
 class Outbound(unittest.TestCase):
     H = "outbound-guard.py"
 
     def setUp(self):
-        home = tempfile.TemporaryDirectory()  # why: keep the developer's own pack denylist out of these tests
-        self.addCleanup(home.cleanup)
-        patch = mock.patch.dict(os.environ, CLAUDE_HOME=home.name)
-        patch.start()
-        self.addCleanup(patch.stop)
+        isolate_pack_denylist(self)
 
     def test_jira_writes_ask(self):
         for tool in ("createJiraIssue", "editJiraIssue", "addOrEditJiraIssueComment", "transitionJiraIssue", "executeWrite"):
@@ -81,6 +85,13 @@ class Outbound(unittest.TestCase):
             env = dict(os.environ, OUTBOUND_CHECKS_DIR=checks)
             self.assertEqual(run(self.H, "Bash", {"command": "git push"}, env=env), "ask")
 
+    def test_a_broken_warning_still_asks(self):
+        with tempfile.TemporaryDirectory() as checks:
+            with open(os.path.join(checks, "broken.py"), "w") as f:
+                f.write("def warn(text, cwd):\n    raise TimeoutError\n")
+            env = dict(os.environ, OUTBOUND_CHECKS_DIR=checks)
+            self.assertEqual(run(self.H, "Bash", {"command": "git push"}, env=env), "ask")
+
     def test_pack_checks_warn_without_blocking(self):
         with tempfile.TemporaryDirectory() as checks:
             with open(os.path.join(checks, "nudge.py"), "w") as f:
@@ -111,11 +122,7 @@ class Brevity(unittest.TestCase):
     LONG = " ".join(["word"] * 160)
 
     def setUp(self):
-        home = tempfile.TemporaryDirectory()  # why: keep the developer's own pack denylist out of these tests
-        self.addCleanup(home.cleanup)
-        patch = mock.patch.dict(os.environ, CLAUDE_HOME=home.name)
-        patch.start()
-        self.addCleanup(patch.stop)
+        isolate_pack_denylist(self)
 
     def test_short_body_asks(self):
         self.assertEqual(bash(self.H, "gh pr create -t x --body 'Adds a thing.'"), "ask")

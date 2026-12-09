@@ -68,7 +68,6 @@ export function checkGraph(graph, name = "graph") {
   for (const item of [...groups, ...nodes, ...edges]) {
     if (item.mark !== undefined && !Object.hasOwn(COLOURS, item.mark)) fail(`unknown mark ${item.mark}`);
   }
-  // why: the loop above rejects any mark that isn't a COLOURS key.
   const markOf = (/** @type {string | undefined} */ mark) => /** @type {Mark} */ (mark ?? "unchanged");
   return {
     title: graph.title ?? "",

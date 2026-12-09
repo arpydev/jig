@@ -300,7 +300,6 @@ def per_label(intervals):
     return out
 
 
-# why: each lane keeps a fixed series slot, whose colours were checked for contrast in light and dark
 COLOURS = {"model": 1, "script": 2, "tool": 3, "developer": 4}
 SERIES = [("#2a78d6", "#3987e5"), ("#eb6834", "#d95926"), ("#1baf7a", "#199e70"), ("#eda100", "#c98500")]
 FLAG_RATIO = 1.5

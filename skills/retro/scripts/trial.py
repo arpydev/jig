@@ -17,7 +17,6 @@ import sys
 from calendar import monthrange
 from datetime import date
 
-# why: the code index trial's dates; remove after the trial decision
 FIRST_CHECK_DUE = date(2027, 1, 4)
 TRIAL_ENDS = date(2027, 6, 4)
 CHECK_EVERY_RUNS = 10

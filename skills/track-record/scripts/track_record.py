@@ -39,7 +39,7 @@ def sibling(skill, name):
 
 knowledge = sibling("knowledge-map", "knowledge")
 ledger = sibling("grade-run", "ledger")
-GRADES = ["A", "B", "C", "D", "F"]  # why: the grader never gives an E, so D and F are one letter apart
+GRADES = ["A", "B", "C", "D", "F"]
 ORIGIN = re.compile(r"[:/]([^/:]+)/([^/:]+?)(?:\.git)?/?$")
 
 
@@ -83,14 +83,13 @@ def report_dir():
     return os.environ.get("TRACK_RECORD_DIR") or os.path.expanduser("~/.claude/report")
 
 
-PR_LIMIT = 1000  # why: GitHub search returns at most 1,000 results
+GITHUB_SEARCH_CAP = 1000
 
 SEARCH_QUERY = """query($q: String!, $after: String) {
   search(query: $q, type: ISSUE, first: 50, after: $after) {
     nodes { ... on PullRequest { %s } }
     pageInfo { hasNextPage endCursor } } }"""
 
-# why: `gh pr list --json commits` asks for 100 authors per commit, over GitHub's 500,000-node limit
 MERGED_FIELDS = """number title url mergedAt
   reviews(first: 100) { nodes { author { login } state submittedAt } }
   commits(first: 100) { nodes { commit { committedDate } } }
@@ -122,8 +121,8 @@ def search_merged_prs(slug, login):
 def merged_prs(project, slug, login):
     """The developer's merged PRs in one repository, with the facts the signals need."""
     raw = search_merged_prs(slug, login)
-    if len(raw or []) >= PR_LIMIT:
-        print(f"track_record.py: {slug}: stopped at {PR_LIMIT} merged PRs; older ones are left out", file=sys.stderr)
+    if len(raw or []) >= GITHUB_SEARCH_CAP:
+        print(f"track_record.py: {slug}: stopped at {GITHUB_SEARCH_CAP} merged PRs; older ones are left out", file=sys.stderr)
     out = []
     for p in raw or []:
         reviews = sorted(r["submittedAt"] for r in p.get("reviews") or []
@@ -141,7 +140,6 @@ def merged_prs(project, slug, login):
 
 def reviews_given(project, slug, login):
     """One entry per review the developer gave on someone else's PR in one repository, dated by the review."""
-    # why: not contributionsCollection, which counts organisation repositories only as restricted contributions
     fields = f"url reviews(first: 100, author: {json.dumps(login)}) {{ nodes {{ submittedAt }} }}"
     return [{"project": project, "url": p["url"], "date": r["submittedAt"][:10]}
             for p in search_prs(f"repo:{slug} is:pr reviewed-by:{login} -author:{login}", fields)
@@ -302,7 +300,6 @@ def snapshot(data, sections=()):
             "sections": {s["title"]: s["snapshot"] for s in sections if s.get("snapshot") is not None}}
 
 
-# why: the dataviz skill's validated palette (light, dark); the slot order is what keeps adjacent hues apart
 SERIES = [("#2a78d6", "#3987e5"), ("#eb6834", "#d95926"), ("#1baf7a", "#199e70"), ("#eda100", "#c98500"),
           ("#e87ba4", "#d55181"), ("#008300", "#0ca30c"), ("#6250d6", "#9085e9"), ("#e34948", "#e66767")]
 CSS = """
@@ -515,7 +512,7 @@ def pack_sections(data):
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
             got = module.section(data)
-        except Exception as e:  # why: a pack's section must never stop the core's page from building
+        except Exception as e:
             print(f"track_record.py: skipped section {path}: {e}", file=sys.stderr)
             continue
         if not got:

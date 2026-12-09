@@ -5,7 +5,6 @@ import { COLOURS, GraphError, differences, loadGraph, runCli } from "./graph.mjs
 
 /** @import { Graph, Mark, Node } from "./graph.mjs" */
 /** @import { ElkEdgeSection, ElkExtendedEdge, ElkNode } from "elkjs" */
-// why: ELK sets every position and size once layout() resolves.
 /** @typedef {{ x: number, y: number, width: number, height: number }} Placed */
 
 const FONT = 13;

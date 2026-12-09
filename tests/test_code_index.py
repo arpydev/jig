@@ -20,7 +20,7 @@ class IndexedRepo(unittest.TestCase):
     """A throwaway git repository holding one fixture, with TypeScript 5 installed and a temporary home."""
 
     fixture = "shop"
-    shared = False  # why: True builds one repository and index per class, for tests that only read it
+    shared = False
 
     @classmethod
     def setUpClass(cls):
