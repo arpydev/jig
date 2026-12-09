@@ -7,6 +7,12 @@ and offering the fresh session. It reads only implement's state files,
 <runData>/runs/<ticket>-implement.json, never another skill's. runData comes from the settings
 (.claude/workflow.json) in the main checkout of the repository the session runs in.
 
+While a session belongs to a run (its id is in the run's `sessions`), it also keeps the run's work
+inside the stages: a message to another Claude session (SendMessage or send_message to a `local_`
+id) is denied, since new work goes to a fresh session, never an old one; and a session start whose
+brief names the run but not `stage.py start <ticket>` is denied, so a new session joins the run
+through its stage, with its handoff, checks and retro.
+
 Runs on every tool call, so it stays cheap: no subprocess, and it reads git's files directly to
 find the main checkout. Never breaks a session: any error, or a repository without settings,
 means it allows the call silently.
@@ -14,11 +20,14 @@ means it allows the call silently.
 import glob
 import json
 import os
+import re
 import sys
 
 STAGE = "~/.claude/skills/implement/scripts/stage.py"
+START_SESSION = "mcp__ccd_session__start_session"
+SEND_TOOLS = {"SendMessage", "mcp__ccd_session_mgmt__send_message"}
 ALWAYS_ALLOWED = {
-    "mcp__ccd_session__start_session",
+    START_SESSION,
     "ToolSearch",
     "AskUserQuestion",
 }
@@ -72,6 +81,46 @@ def ended_run(runs, session):
     return None
 
 
+def member_run(runs, session):
+    for path in glob.glob(os.path.join(glob.escape(runs), "*-implement.json")):
+        try:
+            with open(path) as f:
+                state = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if session in state.get("sessions", []):
+            return os.path.basename(path)[:-len("-implement.json")]
+    return None
+
+
+def texts(node):
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for value in node.values():
+            yield from texts(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from texts(item)
+
+
+def run_rule(tool, tool_input, ticket):
+    """Reason to deny a call that would take the run's work outside its stages, or None."""
+    if tool in SEND_TOOLS:
+        target = str(tool_input.get("to") or tool_input.get("session_id") or "")
+        if target.startswith("local_"):
+            return (f"stage-guard: {ticket} is an implement run, and its work goes to a fresh session through "
+                    f"its stage, never to another session. For a scope change run `stage.py reopen {ticket} "
+                    f"<phase>`; at a stage end, `stage.py advance`. Ask the developer here if you are blocked.")
+    if tool == START_SESSION:
+        brief = "\n".join(texts(tool_input))
+        if ticket in brief and not re.search(rf"stage\.py\s+start\s+{re.escape(ticket)}\b", brief):
+            return (f"stage-guard: this session brief names {ticket} but doesn't join its run. Use the brief "
+                    f"`stage.py check {ticket}` prints, which starts with `stage.py start {ticket}`; for a scope "
+                    f"change run `stage.py reopen {ticket} <phase>` first.")
+    return None
+
+
 def allowed(tool, tool_input, runs, ticket):
     if tool in ALWAYS_ALLOWED:
         return True
@@ -92,11 +141,18 @@ def main():
     runs = runs_dir(data.get("cwd") or os.getcwd())
     if not runs or not os.path.isdir(runs):
         return
+    tool, tool_input = data.get("tool_name", ""), data.get("tool_input") or {}
+    member = member_run(runs, session)
+    if member:
+        rule = run_rule(tool, tool_input, member)
+        if rule:
+            deny(rule)
+            return
     found = ended_run(runs, session)
     if not found:
         return
     ticket, state = found
-    if allowed(data.get("tool_name", ""), data.get("tool_input") or {}, runs, ticket):
+    if allowed(tool, tool_input, runs, ticket):
         return
     handoff = os.path.join(runs, f"{ticket}-handoff.md")
     reason = (
@@ -105,6 +161,10 @@ def main():
         f"the fresh session with the brief it prints. If the developer says to stay in this session, run "
         f"`stage.py stay {ticket}`; never run it on your own."
     )
+    deny(reason)
+
+
+def deny(reason):
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": "deny",

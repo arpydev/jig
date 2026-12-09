@@ -95,6 +95,48 @@ class Outbound(unittest.TestCase):
             self.assertNotIn("Knowledge map", out["permissionDecisionReason"])
 
 
+class Brevity(unittest.TestCase):
+    """The brevity check: a PR body stays short and carries no tool footer; fenced blocks don't count."""
+    H = "outbound-guard.py"
+    LONG = " ".join(["word"] * 160)
+
+    def setUp(self):
+        home = tempfile.TemporaryDirectory()  # why: keep the developer's own pack denylist out of these tests
+        self.addCleanup(home.cleanup)
+        patch = mock.patch.dict(os.environ, CLAUDE_HOME=home.name)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_short_body_asks(self):
+        self.assertEqual(bash(self.H, "gh pr create -t x --body 'Adds a thing.'"), "ask")
+
+    def test_long_body_denied(self):
+        self.assertEqual(bash(self.H, f"gh pr create -t x --body '{self.LONG}'"), "deny")
+        self.assertEqual(bash(self.H, f"gh pr edit 3 -b '{self.LONG}'"), "deny")
+
+    def test_footer_denied(self):
+        self.assertEqual(bash(self.H, "gh pr create -t x --body 'Fix.\n\nGenerated with Claude Code'"), "deny")
+
+    def test_heredoc_body_is_read(self):
+        cmd = f"gh pr create -t x --body \"$(cat <<'EOF'\n{self.LONG}\nEOF\n)\""
+        self.assertEqual(bash(self.H, cmd), "deny")
+
+    def test_fenced_mermaid_does_not_count(self):
+        diagram = "```mermaid\n" + "\n".join(f"A{i} --> B{i}" for i in range(80)) + "\n```"
+        cmd = f"gh pr create -t x --body \"$(cat <<'EOF'\nAdds a thing.\n{diagram}\nEOF\n)\""
+        self.assertEqual(bash(self.H, cmd), "ask")
+
+    def test_body_file_relative_to_cwd(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "body.md"), "w") as f:
+                f.write(self.LONG)
+            self.assertEqual(bash(self.H, "gh pr create -t x --body-file body.md", cwd=tmp), "deny")
+
+    def test_other_commands_untouched(self):
+        self.assertEqual(bash(self.H, f"gh pr comment 1 -b '{self.LONG}'"), "ask")
+        self.assertEqual(bash(self.H, "git checkout -b x && gh pr create --fill"), "ask")
+
+
 class PublicPush(unittest.TestCase):
     """The public-push check: a push to a public repository is scanned against each pack's denylist."""
     H = "outbound-guard.py"
@@ -215,6 +257,90 @@ class PublicPush(unittest.TestCase):
             f.write("#!/bin/sh\nexit 1\n")
         self.commit("notes.md", "AcmeCorp\n")
         self.assertEqual(self.push()["permissionDecision"], "ask")
+
+    def owners(self, text):
+        with open(os.path.join(self.pack, "outbound-owners.txt"), "w") as f:
+            f.write(text)
+
+    def push_to(self, url):
+        self.git("remote", "add", "gh", url)
+        return reason(self.H, "Bash", {"command": "git push gh HEAD"}, cwd=self.repo, env=self.env)
+
+    def gh_write(self, command):
+        return reason(self.H, "Bash", {"command": command}, cwd=self.repo, env=self.env)["permissionDecision"]
+
+    def test_private_repository_outside_the_workplace_owners_denies(self):
+        self.denylist("AcmeCorp\n")
+        self.owners("# workplace\nAcmeOrg\n")
+        self.visibility("PRIVATE")
+        self.commit("notes.md", "AcmeCorp\n")
+        self.assertEqual(self.push_to("https://github.com/someone/tool.git")["permissionDecision"], "deny")
+
+    def test_a_workplace_owner_repository_is_not_scanned(self):
+        self.denylist("AcmeCorp\n")
+        self.owners("AcmeOrg\n")
+        self.commit("notes.md", "AcmeCorp\n")
+        self.assertEqual(self.push_to("git@github.com:acmeorg/app.git")["permissionDecision"], "ask")
+
+    def test_a_workplace_owner_on_bitbucket_is_not_scanned(self):
+        self.denylist("AcmeCorp\n")
+        self.owners("AcmeOrg\n")
+        self.commit("notes.md", "AcmeCorp\n")
+        self.assertEqual(self.push_to("git@bitbucket.org:acmeorg/app.git")["permissionDecision"], "ask")
+
+    def test_an_unknown_owner_is_scanned_when_owners_are_listed(self):
+        self.denylist("AcmeCorp\n")
+        self.owners("AcmeOrg\n")
+        self.visibility("PRIVATE")
+        self.commit("notes.md", "AcmeCorp\n")
+        self.assertEqual(self.push()["permissionDecision"], "deny")
+
+    def test_a_denylisted_word_in_a_commit_message_denies(self):
+        self.denylist("AcmeCorp\n")
+        with open(os.path.join(self.repo, "notes.md"), "w") as f:
+            f.write("clean\n")
+        self.git("add", "notes.md")
+        self.git("commit", "-q", "-m", "Fix the AcmeCorp bug")
+        out = self.push()
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("commit message", out["permissionDecisionReason"])
+
+    def test_a_denylisted_word_in_a_branch_name_denies(self):
+        self.denylist("ACME\n")
+        self.git("switch", "-q", "-c", "fix/acme-123")
+        self.commit("notes.md", "clean\n")
+        out = self.push()
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("fix/***-123", out["permissionDecisionReason"])
+
+    def test_gh_issue_body_outside_the_workplace_denies(self):
+        self.denylist("AcmeCorp\n")
+        self.owners("AcmeOrg\n")
+        self.assertEqual(self.gh_write("gh issue create -R someone/tool --title t --body 'about AcmeCorp'"), "deny")
+
+    def test_gh_body_file_outside_the_workplace_denies(self):
+        self.denylist("AcmeCorp\n")
+        self.owners("AcmeOrg\n")
+        with open(os.path.join(self.repo, "body.md"), "w") as f:
+            f.write("about AcmeCorp\n")
+        self.assertEqual(self.gh_write("gh pr create -R someone/tool --title t --body-file body.md"), "deny")
+
+    def test_gh_api_path_names_the_repository(self):
+        self.denylist("AcmeCorp\n")
+        self.owners("AcmeOrg\n")
+        self.assertEqual(self.gh_write("gh api repos/acmeorg/app/issues -f body=AcmeCorp"), "ask")
+        self.assertEqual(self.gh_write("gh api repos/someone/tool/issues -f body=AcmeCorp"), "deny")
+
+    def test_gh_write_to_a_workplace_repository_asks(self):
+        self.denylist("AcmeCorp\n")
+        self.owners("AcmeOrg\n")
+        self.assertEqual(self.gh_write("gh pr comment 1 --repo AcmeOrg/app --body 'AcmeCorp'"), "ask")
+
+    def test_gh_write_without_owners_checks_only_public_repositories(self):
+        self.denylist("AcmeCorp\n")
+        self.assertEqual(self.gh_write("gh issue comment 1 -R someone/tool --body AcmeCorp"), "deny")
+        self.visibility("PRIVATE")
+        self.assertEqual(self.gh_write("gh issue comment 1 -R someone/tool --body AcmeCorp"), "ask")
 
 
 class Git(unittest.TestCase):
@@ -371,6 +497,30 @@ class StageGuard(unittest.TestCase):
         self.state("spec-state.json")
         self.state("7-other.json")
         self.assertIsNone(self.call("Edit", {"file_path": os.path.join(self.repo, "a.py")}))
+
+    def test_run_session_cannot_message_another_session(self):
+        self.state("7-implement.json", ended=())
+        self.assertEqual(self.call("SendMessage", {"to": "local_abc", "message": "build this"}), "deny")
+        self.assertEqual(self.call("mcp__ccd_session_mgmt__send_message", {"session_id": "local_abc"}), "deny")
+        self.assertIn("stage.py reopen 7", reason(self.H, "SendMessage", {"to": "local_abc"}, self.repo)["permissionDecisionReason"])
+        self.assertIsNone(self.call("SendMessage", {"to": "a123", "message": "subagent follow-up"}))
+
+    def test_run_session_starts_only_staged_sessions_for_the_run(self):
+        for ended in ((), ("t",)):
+            self.state("7-implement.json", ended=ended)
+            self.assertEqual(self.call("mcp__ccd_session__start_session", {"prompt": "Build the 7 intake check"}), "deny")
+            self.assertIsNone(self.call("mcp__ccd_session__start_session",
+                                        {"prompt": "Run `python3 stage.py start 7` then read the handoff"}))
+            self.assertIsNone(self.call("mcp__ccd_session__start_session", {"prompt": "Unrelated work"}))
+
+    def test_sessions_outside_the_run_are_free(self):
+        self.state("7-implement.json", ended=())
+        with open(os.path.join(self.runs, "7-implement.json")) as f:
+            s = json.load(f)
+        s["sessions"] = ["other"]
+        with open(os.path.join(self.runs, "7-implement.json"), "w") as f:
+            json.dump(s, f)
+        self.assertIsNone(self.call("SendMessage", {"to": "local_abc"}))
 
     def test_worktree_reads_the_main_checkout(self):
         self.state("7-implement.json")

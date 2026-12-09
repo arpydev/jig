@@ -6,12 +6,15 @@ Usage (run from the repository, or pass --repo):
   stage.py advance <ticket> <phase>  at each approved checkpoint (<phase> is the phase starting)
   stage.py check   <ticket>          once the handoff is written: check it and print the brief
   stage.py stay    <ticket>          only when the developer says to stay in this session
+  stage.py reopen  <ticket> <phase>  a scope change after a later stage: back to <phase> in fresh sessions
 Options: --session <id> (default CLAUDE_CODE_SESSION_ID), --repo <path> (default the current folder).
 
 Stages: A = grill, plan; B = build; C = deploy, verify; D = review, retro. Moving forward into a
 new stage marks this session as ended, and the stage-guard hook then blocks every tool except
 writing the handoff, running this script and offering a fresh session. Going back to an earlier
-phase (a loop) never ends a session.
+phase (a loop) never ends a session. A scope change found after a later stage (new behaviour, not a
+review fix) uses `reopen`: it ends this session, so the change re-runs build, verify, review and retro
+in fresh sessions with their own checks, instead of being built from an old or side session.
 
 Advancing to deploy or later is refused while <ticket>-plan.json exists without a matching
 <ticket>-proof.json, checked the way implement-spec's drive.py checks it.
@@ -171,6 +174,27 @@ def cmd_advance(run, session, phase):
           f"Until then the stage-guard hook blocks every other tool in this session.")
 
 
+def cmd_reopen(run, session, phase):
+    state = run.load()
+    if ended(state, session):
+        fail("this session's stage is over; carry on in a fresh session")
+    if PHASES.index(phase) >= PHASES.index(state["phase"]):
+        fail(f"reopen goes back: {phase} is not before the current {state['phase']} phase; use advance")
+    state["phase"], state["stage"] = phase, STAGE_OF[phase]
+    if session not in state["ended_sessions"]:
+        state["ended_sessions"].append(session)
+    state["stay"] = [s for s in state["stay"] if s != session]
+    run.save(state)
+    print(f"{run.spec}: reopened at the {phase} phase (stage {state['stage']}); it runs in a fresh session, "
+          f"then every later phase runs again, review and retro included.\n"
+          f"1. Overwrite {run.handoff} from the template in {HANDOFF_TEMPLATE}: the agreed scope change, "
+          f"any acceptance criterion it changes (draft the new wording for the ticket), and 'Read first' "
+          f"names {READ[phase]}.\n"
+          f"2. Run `python3 {SCRIPT} check {run.spec}`.\n"
+          f"3. Offer the fresh session with the brief it prints (a fresh context, never a fork or an old session).\n"
+          f"Until then the stage-guard hook blocks every other tool in this session.")
+
+
 def template_headings():
     with open(HANDOFF_TEMPLATE) as f:
         return re.findall(r"^## .+$", f.read(), flags=re.M)
@@ -205,7 +229,7 @@ def cmd_stay(run, session):
 
 def main(argv):
     p = argparse.ArgumentParser(prog="stage.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["start", "advance", "check", "stay"])
+    p.add_argument("command", choices=["start", "advance", "check", "stay", "reopen"])
     p.add_argument("ticket")
     p.add_argument("phase", nargs="?", choices=PHASES)
     p.add_argument("--session", default=os.environ.get("CLAUDE_CODE_SESSION_ID"))
@@ -213,8 +237,8 @@ def main(argv):
     a = p.parse_args(argv)
     if not re.fullmatch(r"[A-Za-z0-9._-]+", a.ticket) or a.ticket.startswith("."):
         fail(f"'{a.ticket}' is not a run name: use letters, digits, dot, dash or underscore")
-    if (a.command == "advance") != bool(a.phase):
-        fail("advance takes a phase, and only advance does")
+    if (a.command in ("advance", "reopen")) != bool(a.phase):
+        fail("advance and reopen take a phase, and only they do")
     if a.command != "check" and not a.session:
         fail("no session id: CLAUDE_CODE_SESSION_ID is unset; pass --session <id>")
     run = Run(a.repo, a.ticket)
@@ -222,6 +246,8 @@ def main(argv):
         cmd_start(run, a.session)
     elif a.command == "advance":
         cmd_advance(run, a.session, a.phase)
+    elif a.command == "reopen":
+        cmd_reopen(run, a.session, a.phase)
     elif a.command == "check":
         cmd_check(run)
     else:

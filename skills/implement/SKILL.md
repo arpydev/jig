@@ -31,7 +31,7 @@ Each phase starts with `settings.py steps <phase>`: read each file it prints and
 
 A phase with no step additions and nothing to do (deploy in a repo with nothing to deploy) is skipped with one line saying so.
 
-Phases loop: a failed verify, or a review finding the developer accepts, goes back to build, then re-runs the checks, verify and review.
+Phases loop: a failed verify, or a review finding the developer accepts, goes back to build, then re-runs the checks, verify and review. A scope change agreed after a later stage (new behaviour, not a review fix) is `S reopen <ticket> <phase>`: it ends this session, so the change runs build, verify, a fresh review and the retro in fresh sessions.
 
 Commit and push only when the developer asks. A push, and any write to the tracker (a comment, a status change, an edit), is `gate outward`.
 
@@ -47,6 +47,6 @@ Each stage runs in its own fresh session, so no session's context grows too larg
 ## Throughout
 
 - Facts you can look up are your job; decisions are the developer's. Read the code before asking.
-- Claim a cause only once you have traced it. Look first.
+- Claim a cause only once you have traced it. For a bug raised from an alert, count the alert's production chain (the pack's count-only log script) before the grill agrees the cause, since code reading alone can fix the wrong case.
 - Say what isn't verified.
 - When a finding of yours was wrong, correct it openly.
