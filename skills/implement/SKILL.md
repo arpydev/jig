@@ -21,7 +21,7 @@ Each phase starts with `settings.py steps <phase>`: read each file it prints and
 
 | Phase | Work | Read | Checkpoint |
 |---|---|---|---|
-| grill | Call the Skill tool with `grilling` on the ticket. Once the developer confirms the shared understanding, run `settings.py steps spec` and apply its additions before the plan. | | `gate grill`: always waits for the developer to confirm the understanding |
+| grill | Call the Skill tool with `grilling` on the ticket; its knowledge check is `S knowledge <ticket> <paths>`, and `S advance` refuses to leave the grill without it. Once the developer confirms the shared understanding, run `settings.py steps spec` and apply its additions before the plan. | | `gate grill`: always waits for the developer to confirm the understanding |
 | plan | Write the plan and its diagram. | [references/plan.md](references/plan.md) | `gate plan`: always waits; only an explicit "go ahead" approves it, a question doesn't |
 | build | Build layer by layer, test-first. | [references/build.md](references/build.md) | `gate layer` after each layer; the proof diagram matches before verify |
 | deploy | Deploy as the step additions say, to the developer's own environment. Any other environment is `gate outward` first. | | Say what you will deploy and where before deploying; `gate outward` outside the developer's own environment |

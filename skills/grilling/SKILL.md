@@ -31,7 +31,9 @@ When the grill is about a project's design, load the `domain-modeling` skill bef
 
 ## Knowledge check
 
-Load the `knowledge-map` skill and run its `status` with the paths the work touches. For each area it says to explain first, round 1 opens with that area's explain-back question, asked before you give the answer, and the rest of the grill explains in that area's user terms before its code terms.
+Load the `knowledge-map` skill and run its `status` with the paths the work touches; in an implement run, run it as `stage.py knowledge <ticket> <paths>`, since the run can't leave the grill until it has. For each area it says to explain first, round 1 opens with that area's explain-back question, asked before you give the answer, and the rest of the grill explains in that area's user terms before its code terms.
+
+For paths it says to treat as new, end the grill by proposing an area: a name and those paths. Once the developer approves, record it with `knowledge.py record` at level `new`, with what the grill showed as evidence.
 
 ## Direction
 

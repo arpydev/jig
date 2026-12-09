@@ -52,10 +52,16 @@ class StageBase(unittest.TestCase):
         self.runs = os.path.join(self.root, ".claude", "workflow-runs", "runs")
         self.home = os.path.join(self.root, "home")
         os.makedirs(self.home)
-        self.env = dict(ENV, CLAUDE_HOME=self.home, WORKFLOW_CORE=os.path.join(self.root, "no-core"))
+        self.env = dict(ENV, CLAUDE_HOME=self.home, WORKFLOW_CORE=os.path.join(self.root, "no-core"),
+                        KNOWLEDGE_DIR=os.path.join(self.root, "knowledge"))
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def begin(self):
+        """Start the run and do the grill's knowledge check, so it may leave the grill."""
+        self.ok("start", "7")
+        self.ok("knowledge", "7", "src/")
 
     def stage(self, *args, session="s1"):
         extra = ["--session", session] if session else []
@@ -95,7 +101,7 @@ class StartTest(StageBase):
         self.assertIn("## Friction log", log)
 
     def test_start_in_a_new_session_resumes_and_points_at_the_handoff(self):
-        self.ok("start", "7")
+        self.begin()
         self.ok("advance", "7", "build")
         out = self.ok("start", "7", session="s2")
         self.assertEqual(self.state()["sessions"], ["s1", "s2"])
@@ -109,14 +115,14 @@ class StartTest(StageBase):
         os.makedirs(self.runs)
         with open(os.path.join(self.runs, "7.md"), "w") as f:
             f.write("# 7: started by retro\n\nSessions: s0\n")
-        self.ok("start", "7")
+        self.begin()
         with open(os.path.join(self.runs, "7.md")) as f:
             text = f.read()
         self.assertIn("started by retro", text)
         self.assertIn("Sessions: s0, s1", text)
 
     def test_start_refuses_in_a_session_whose_stage_ended(self):
-        self.ok("start", "7")
+        self.begin()
         self.ok("advance", "7", "build")
         self.assertIn("fresh session", self.refused("start", "7"))
 
@@ -129,14 +135,14 @@ class StartTest(StageBase):
 
 class AdvanceTest(StageBase):
     def test_advance_within_a_stage_keeps_the_session(self):
-        self.ok("start", "7")
+        self.begin()
         out = self.ok("advance", "7", "plan")
         self.assertIn("same session", out)
         self.assertIn("references/plan.md", out)
         self.assertEqual(self.state()["ended_sessions"], [])
 
     def test_advance_into_a_new_stage_ends_the_session_and_prints_the_handoff_steps(self):
-        self.ok("start", "7")
+        self.begin()
         out = self.ok("advance", "7", "build")
         self.assertEqual(self.state()["ended_sessions"], ["s1"])
         self.assertEqual(self.state()["stage"], "B")
@@ -145,7 +151,7 @@ class AdvanceTest(StageBase):
         self.assertIn("stage.py check 7", out)
 
     def test_looping_back_keeps_the_session(self):
-        self.ok("start", "7")
+        self.begin()
         self.ok("advance", "7", "build")
         self.ok("start", "7", session="s2")
         self.ok("advance", "7", "verify", session="s2")
@@ -156,24 +162,61 @@ class AdvanceTest(StageBase):
         self.assertEqual(self.state()["phase"], "build")
 
     def test_advance_refuses_an_unknown_phase(self):
-        self.ok("start", "7")
+        self.begin()
         self.refused("advance", "7", "ship")
 
     def test_advance_refuses_in_a_session_whose_stage_ended(self):
-        self.ok("start", "7")
+        self.begin()
         self.ok("advance", "7", "build")
         self.refused("advance", "7", "deploy")
 
     def test_advance_without_a_plan_diagram_carries_on(self):
-        self.ok("start", "7")
+        self.begin()
         self.ok("stay", "7")
         self.ok("advance", "7", "deploy")
         self.assertEqual(self.state()["phase"], "deploy")
 
 
+class KnowledgeTest(StageBase):
+    KNOWLEDGE = os.path.join(CORE, "skills", "knowledge-map", "scripts", "knowledge.py")
+
+    def test_leaving_the_grill_is_refused_until_the_knowledge_check_ran(self):
+        self.ok("start", "7")
+        self.assertIn("stage.py knowledge 7", self.refused("advance", "7", "plan"))
+        self.assertEqual(self.state()["phase"], "grill")
+        self.ok("knowledge", "7", "src/a.py")
+        self.ok("advance", "7", "plan")
+        self.assertEqual(self.state()["phase"], "plan")
+
+    def test_uncovered_paths_ask_for_an_area_to_be_proposed_and_recorded(self):
+        self.ok("start", "7")
+        out = self.ok("knowledge", "7", "src/a.py", "lib/b.py")
+        self.assertIn("treat as new", out)
+        self.assertIn("proposing an area", out)
+        self.assertIn("record <area> --level new --paths src/a.py,lib/b.py", out)
+        self.assertEqual(self.state()["knowledge"], {"paths": ["src/a.py", "lib/b.py"], "new": ["src/a.py", "lib/b.py"]})
+
+    def test_covered_paths_print_the_area_and_ask_for_nothing(self):
+        subprocess.run([sys.executable, self.KNOWLEDGE, "--repo", self.root, "record", "Billing", "--level", "can teach",
+                        "--evidence", "explained it back", "--paths", "src/"], check=True, env=self.env, capture_output=True)
+        self.ok("start", "7")
+        out = self.ok("knowledge", "7", "src/a.py")
+        self.assertIn("Billing | can teach", out)
+        self.assertNotIn("proposing an area", out)
+        self.assertEqual(self.state()["knowledge"]["new"], [])
+
+    def test_knowledge_needs_paths(self):
+        self.ok("start", "7")
+        self.assertIn("paths", self.refused("knowledge", "7"))
+
+    def test_other_commands_refuse_extra_arguments(self):
+        self.ok("start", "7")
+        self.refused("stay", "7", "src/a.py")
+
+
 class ReopenTest(StageBase):
     def at_review(self):
-        self.ok("start", "7")
+        self.begin()
         self.ok("advance", "7", "build")
         self.ok("start", "7", session="s2")
         self.ok("advance", "7", "deploy", session="s2")
@@ -199,17 +242,17 @@ class ReopenTest(StageBase):
         self.assertNotIn("s4", self.state()["stay"])
 
     def test_reopen_refuses_to_go_forward(self):
-        self.ok("start", "7")
+        self.begin()
         self.assertIn("use advance", self.refused("reopen", "7", "build"))
 
     def test_reopen_needs_a_phase(self):
-        self.ok("start", "7")
+        self.begin()
         self.refused("reopen", "7")
 
 
 class CheckTest(StageBase):
     def test_check_passes_a_good_handoff_and_prints_the_brief(self):
-        self.ok("start", "7")
+        self.begin()
         self.ok("advance", "7", "build")
         self.write_handoff(GOOD_HANDOFF)
         out = self.ok("check", "7", session=None)
@@ -217,25 +260,25 @@ class CheckTest(StageBase):
         self.assertIn("7-handoff.md", out)
 
     def test_check_refuses_a_missing_heading(self):
-        self.ok("start", "7")
+        self.begin()
         self.ok("advance", "7", "build")
         self.write_handoff(GOOD_HANDOFF.replace("## Done so far\n", ""))
         self.assertIn("## Done so far", self.refused("check", "7"))
 
     def test_check_refuses_the_wrong_phase(self):
-        self.ok("start", "7")
+        self.begin()
         self.ok("advance", "7", "build")
         self.write_handoff(GOOD_HANDOFF.replace("next is build", "next is verify"))
         self.assertIn("next is build", self.refused("check", "7"))
 
     def test_check_refuses_a_handoff_over_6_kb(self):
-        self.ok("start", "7")
+        self.begin()
         self.ok("advance", "7", "build")
         self.write_handoff(GOOD_HANDOFF + "x" * 6000)
         self.assertIn("6", self.refused("check", "7"))
 
     def test_check_refuses_a_missing_handoff(self):
-        self.ok("start", "7")
+        self.begin()
         self.ok("advance", "7", "build")
         self.assertIn("missing", self.refused("check", "7"))
 
@@ -248,7 +291,7 @@ class CheckTest(StageBase):
 
 class FinishTest(StageBase):
     def at_retro(self):
-        self.ok("start", "7")
+        self.begin()
         self.ok("stay", "7")
         self.ok("advance", "7", "build")
         self.ok("advance", "7", "retro")
@@ -298,13 +341,13 @@ class FinishTest(StageBase):
         self.assertIn("finished", self.ok("finish", "7"))
 
     def test_finish_refuses_before_the_retro(self):
-        self.ok("start", "7")
+        self.begin()
         self.assertIn("at grill", self.refused("finish", "7"))
 
 
 class StayTest(StageBase):
     def test_stay_keeps_the_session_for_the_rest_of_the_run(self):
-        self.ok("start", "7")
+        self.begin()
         self.ok("advance", "7", "build")
         self.ok("stay", "7")
         self.assertEqual(self.state()["ended_sessions"], [])
@@ -320,7 +363,7 @@ class ProofTest(StageBase):
         if not shutil.which("node"):
             self.skipTest("node is not installed: the diagram scripts need Node")
         super().setUp()
-        self.ok("start", "7")
+        self.begin()
         self.ok("stay", "7")
         self.ok("advance", "7", "build")
         self.diagram("plan", "expected.json")
