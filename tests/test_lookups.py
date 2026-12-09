@@ -75,7 +75,8 @@ class LookupsTest(unittest.TestCase):
 
     def test_classifies_bash_commands(self):
         reads = ["git -C /repo log --oneline -5", "grep -rn foo .", "sed -n 1,5p f",
-                 "aws dynamodb get-item --table t", "gh pr view 12", "FOO=1 cat f | wc -l"]
+                 "aws dynamodb get-item --table t", "gh pr view 12", "FOO=1 cat f | wc -l",
+                 "cd repo && for f in a b; do echo \"$f\"; sed -n 1,5p $f; done", "if true; then cat f; fi"]
         writes = ["cat > retros/x.md <<'EOF'\nhello\nEOF", "git commit -m x", "gh pr merge 12", "gh api -X POST repos/x", "sed -i '' s/a/b/ f",
                   "pnpm run test", "aws s3 cp a b", "mv a b"]
         for command in reads:
@@ -107,6 +108,45 @@ class LookupsTest(unittest.TestCase):
         found = lookups.workflow_scripts(lookups.skills_root())
         self.assertIn("lookups.py", found)
         self.assertNotIn("test_lookups.py", found)
+
+    def test_actions_are_listed_apart_from_exploration(self):
+        path = self.transcript(
+            developer("Hand the ticket back to the author"),
+            call("a", "Grep", {"pattern": "needle"}), result("a", "x" * 50),
+            call("b", "mcp__plugin_atlassian_atlassian__editJiraIssue", {"issueIdOrKey": "ABC-1"}), result("b", "y" * 2500),
+            call("c", "Bash", {"command": "gh pr comment 12 --body done"}), result("c", "ok"),
+            call("d", "Bash", {"command": "pnpm run deploy:personal"}), result("d", "ok"),
+            call("e", "Edit", {"file_path": "edited.ts"}),
+            call("f", "Write", {"file_path": "written.md"}),
+            call("g", "Bash", {"command": "~/.claude/skills/my-skill/scripts/review-gather ABC-1"}),
+            call("h", "mcp__ccd_turn__update_plan", {"advance": True}),
+            call("i", "TodoWrite", {"todos": []}),
+        )
+        out = lookups.report([path], scripts=SCRIPTS)
+        self.assertIn("Action calls: 3 (results 2.5k chars)", out)
+        exploration, actions = out.split("\nActions\n")
+        self.assertIn("'needle'", exploration)
+        self.assertNotIn("needle", actions)
+        self.assertIn("--- developer: Hand the ticket back to the author", actions)
+        self.assertIn("mcp:editJiraIssue", actions)
+        self.assertIn("2.5k", actions)
+        self.assertIn("gh pr comment 12", actions)
+        self.assertIn("pnpm run deploy:personal", actions)
+        for left_out in ("edited.ts", "written.md", "review-gather ABC-1", "update_plan", "TodoWrite", "yyy"):
+            self.assertNotIn(left_out, actions)
+
+    def test_a_packs_own_scripts_folder_counts_as_workflow_scripts(self):
+        home = tempfile.mkdtemp()
+        pack = tempfile.mkdtemp()
+        os.makedirs(os.path.join(pack, "scripts"))
+        with open(os.path.join(pack, "scripts", "issue-tool"), "w") as fh:
+            fh.write("p.add_parser('assign')\n")
+        with open(os.path.join(home, "workflow-packs"), "w") as fh:
+            fh.write(pack + "\n")
+        os.environ["CLAUDE_HOME"] = home
+        self.addCleanup(os.environ.pop, "CLAUDE_HOME")
+        path = self.transcript(call("a", "Bash", {"command": f"{pack}/scripts/issue-tool assign X-1 someone"}))
+        self.assertIn("Script runs: issue-tool x1", lookups.report([path], scripts_only=True))
 
     def test_missing_transcript_fails_loudly(self):
         run = subprocess.run([sys.executable, "-I", os.path.join(HERE, "lookups.py"), "/no/such.jsonl"],

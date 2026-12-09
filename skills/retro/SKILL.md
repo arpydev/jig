@@ -35,7 +35,7 @@ Before the retro itself, for runs that changed code:
 
 When both run, start them together, since neither needs the other's result. Their findings join the retro candidates below. The grader's "what would most have improved this run" line is a candidate like any friction entry.
 
-For every run that explored, whether or not it changed code, **count the lookups** with `references/lookups.md`. `scripts/lookups.py` lists the run's exploration calls from its transcripts. Group them by the question they answered and add them to the shared `<runData>/lookups.md` tally. A question that passes the threshold there becomes a retro candidate whose fix is a script. This can run alongside the grader.
+For every run, whether or not it changed code, **count the lookups** with `references/lookups.md`. `scripts/lookups.py` lists the run's exploration and action calls from its transcripts. Group them by the question they answered or the outcome they reached and add them to the shared `<runData>/lookups.md` tally. A row that passes the threshold there becomes a retro candidate whose fix is a script. This can run alongside the grader.
 
 While the code index trial runs, also record the run's cost: `python3 -I ~/.claude/skills/retro/scripts/lookups.py --record <runData> <run> <sessions…>` adds its row to `<runData>/code-index.md` (safe to rerun). When it prints `code index check due` or that the trial ended, show the developer `<runData>/code-index.md`, then run `lookups.py --checked <runData>`. Log as friction (**Missed by the checklist**) any exploration the code index could have answered: where code is defined, called, imported or exported, or where a type is used.
 
