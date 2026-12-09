@@ -3,9 +3,9 @@
 
 Backs the "confirm before external writes" rule. Every Atlassian write tool, and every Bash
 command that posts to GitHub or pushes, returns "ask", so the developer sees a permission prompt
-showing the text about to go out. A pack's scripts that post after their own
-confirmation are not matched, because the hook sees only the command
-that runs the script.
+showing the text about to go out. A pack script that writes is matched only when a check module
+declares it: WRITES = [(regex, label), ...] in any outbound-checks/*.py adds Bash commands to ask
+about, matched per command segment like the built-in ones.
 
 Packs add text checks without changing this file: every outbound-checks/*.py next to this hook
 (OUTBOUND_CHECKS_DIR overrides the folder) may define check(text) or check(text, cwd), returning a
@@ -61,8 +61,9 @@ def decide(tool: str, tool_input: dict, cwd: str = ""):
         return outbound_text_check(text, cwd, f"External write ({tool.split('__')[-1]}). Approve only if this is the wording you agreed.")
     if tool == "Bash":
         command = tool_input.get("command", "")
+        writes = BASH_WRITES + pack_writes()
         for seg in segments(command):
-            for pattern, label in BASH_WRITES:
+            for pattern, label in writes:
                 if pattern.search(seg):
                     return outbound_text_check(command, cwd, f"External write ({label}). Approve only if you asked for this.")
     return None
@@ -74,6 +75,16 @@ def checks():
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         yield module
+
+
+def pack_writes():
+    out = []
+    for module in checks():
+        try:
+            out += [(re.compile(p) if isinstance(p, str) else p, label) for p, label in getattr(module, "WRITES", [])]
+        except (TypeError, ValueError, re.error):
+            continue
+    return out
 
 
 def outbound_text_check(text: str, cwd: str, ask_reason: str):
