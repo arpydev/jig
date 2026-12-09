@@ -53,7 +53,8 @@ link() {
       echo "relinked  $dest -> $src (old target gone)"
     fi
   elif { [ -e "$dest" ] || [ -L "$dest" ]; } && [ "$backup" = 1 ]; then
-    local keep="$(dirname "$(dirname "$dest")")/$(basename "$(dirname "$dest")")-backup/$(basename "$dest")"
+    local keep
+    keep="$(dirname "$(dirname "$dest")")/$(basename "$(dirname "$dest")")-backup/$(basename "$dest")"
     if [ -e "$keep" ] || [ -L "$keep" ]; then
       echo "CONFLICT  $dest: backup $keep already exists"
       conflicts=$((conflicts + 1))
@@ -87,7 +88,7 @@ for s in "${sources[@]}"; do
   for d in "$s"/skills/*/; do
     [ -d "$d" ] || continue
     d="${d%/}"
-    if printf '%s\n' "$scoped" | grep -qxF "$(basename "$d")"; then
+    if grep -qxF "$(basename "$d")" <<< "$scoped"; then
       echo "project   $(basename "$d") (linked per repository by setup-workflow)"
       continue
     fi

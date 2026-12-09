@@ -538,7 +538,8 @@ def swimlanes(found):
     left, row, top = 150, 28, 22
     height = top + row * len(found["agents"]) + 8
     usable = WIDTH - left - 8 - BREAK_PX * (len(stretches) - 1)
-    px = lambda i, seconds: left + BREAK_PX * i + usable * seconds / span
+    def px(i, seconds):
+        return left + BREAK_PX * i + usable * seconds / span
 
     def x(at):
         i = max(i for i, (start, _) in enumerate(stretches) if start <= at)
@@ -638,8 +639,10 @@ def trend(lines):
     series += [(lane, colour(lane), [(line.get("lanes") or {}).get(lane, 0) for line in lines]) for lane in LANES]
     left, top, bottom, h = 48, 12, 28, 220
     peak = max(max(values) for _, _, values in series) or 1
-    x = lambda i: left + 20 + (WIDTH - left - 40) * (i / max(1, len(lines) - 1))
-    y = lambda v: top + (h - top - bottom) * (1 - v / peak)
+    def x(i):
+        return left + 20 + (WIDTH - left - 40) * (i / max(1, len(lines) - 1))
+    def y(v):
+        return top + (h - top - bottom) * (1 - v / peak)
     out = [f'<svg viewBox="0 0 {WIDTH} {h}" width="100%" role="img" aria-label="Minutes per run">']
     for frac in (0, 0.5, 1):
         out.append(f'<line class="grid" x1="{left}" x2="{WIDTH}" y1="{y(peak * frac):.1f}" y2="{y(peak * frac):.1f}"/>'

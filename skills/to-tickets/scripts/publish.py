@@ -72,7 +72,7 @@ def main():
 
     existing = {i["title"]: i["number"] for i in gh(
         "issue", "list", "-R", args.repo, "--state", "all", "--limit", "1000", "--json", "number,title", data=True)}
-    labels = {l["name"] for l in gh("label", "list", "-R", args.repo, "--limit", "500", "--json", "name", data=True)}
+    labels = {label["name"] for label in gh("label", "list", "-R", args.repo, "--limit", "500", "--json", "name", data=True)}
     if args.label not in labels:
         print(f"label {args.label}: {'would create' if args.dry_run else 'created'}")
         if not args.dry_run:

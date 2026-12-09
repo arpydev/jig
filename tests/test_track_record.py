@@ -1,5 +1,4 @@
 """Tests for skills/track-record/scripts/track_record.py, on throwaway repos and fake gh output. All data is fictional."""
-import datetime
 import importlib.util
 import io
 import json

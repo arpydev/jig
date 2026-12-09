@@ -36,6 +36,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `update.sh` | Is the core on the latest release, with every installed pack pulled and relinked? |
 | `release.sh` | What is the next release version, and what goes in its notes? |
 | `uninstall.sh` | What did `install.sh` add to `~/.claude`, and can it be removed? |
+| `scripts/check.sh` | Does the change pass the tests (the ratchet included), Ruff and ShellCheck? Runs all three, then exits 1 if any failed. |
 | `scripts/hooks.py` | Are the hook entries from each `hooks/hooks.json` in `settings.json`? |
 | `scripts/skill_refs.py` | Does every skill name only scripts, files and skills that exist? |
 | `scripts/no_regression.py` | Did moving skills between the core and a pack lose any line? |
@@ -67,8 +68,10 @@ Users are prompted to update only when a new `vX.Y.Z` tag reaches GitHub, so a c
 ## Tests
 
 ```bash
-python3 skills/setup-workflow/scripts/parallel_tests.py tests
+scripts/check.sh
 ```
+
+It needs [Ruff](https://docs.astral.sh/ruff/) and [ShellCheck](https://www.shellcheck.net/) on the PATH; the scripts themselves stay standard-library only. CI runs the same command on every pull request and push to main.
 
 ## Website
 

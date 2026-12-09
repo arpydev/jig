@@ -756,7 +756,8 @@ def cmd_cleanup(run, branches):
     if not branches:
         print("Branches are kept; the state lists each one. `--branches` deletes the merged ones.")
         return
-    exists = lambda b: not git("rev-parse", "--verify", "--quiet", f"refs/heads/{b}", cwd=run.main, check=False).returncode
+    def exists(b):
+        return not git("rev-parse", "--verify", "--quiet", f"refs/heads/{b}", cwd=run.main, check=False).returncode
     for tid, t in s["tickets"].items():
         if t["branch"] and exists(t["branch"]):
             if t["status"] == "merged":

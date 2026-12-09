@@ -392,7 +392,8 @@ def stacked_bars(counts, slots, noun):
     ceiling = step * -(-peak // step)
     band = (w - left) / len(months)
     bar = min(32, band * 0.6)
-    y = lambda v: top + (h - top - bottom) * (1 - v / ceiling)
+    def y(v):
+        return top + (h - top - bottom) * (1 - v / ceiling)
     out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="{esc(noun)} per month">']
     cols = []
     for v in range(0, ceiling + 1, step):
@@ -432,8 +433,10 @@ def grade_chart(grades):
         return '<p class="note">No graded runs in these repositories yet.</p>'
     w, h, left, top, bottom = 720, 180, 32, 12, 28
     rows = sorted(grades, key=lambda g: g["date"])
-    x = lambda i: left + 40 + (w - left - 80) * (i / max(1, len(rows) - 1))
-    y = lambda letter: top + (h - top - bottom) * GRADES.index(letter) / (len(GRADES) - 1)
+    def x(i):
+        return left + 40 + (w - left - 80) * (i / max(1, len(rows) - 1))
+    def y(letter):
+        return top + (h - top - bottom) * GRADES.index(letter) / (len(GRADES) - 1)
     out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="Grades over time">']
     for letter in GRADES:
         out.append(f'<line class="grid" x1="{left}" x2="{w}" y1="{y(letter):.1f}" y2="{y(letter):.1f}"/>'

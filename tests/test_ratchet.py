@@ -10,6 +10,12 @@ RATCHET = os.path.join(CORE, "skills", "setup-workflow", "scripts", "ratchet.py"
 RULE = "grep -rn --include=*.py TODO src"
 
 
+class CoreRulesTest(unittest.TestCase):
+    def test_the_cores_own_rules_hold(self):
+        run = subprocess.run([sys.executable, RATCHET, "check"], capture_output=True, text=True, cwd=CORE)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
 class RatchetTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -164,7 +170,8 @@ class CommentsTest(unittest.TestCase):
     def test_a_new_comment_fails_the_starter_rule(self):
         self.write("a.py", "# old\n")
         cmd = f"{sys.executable} {RATCHET} comments"
-        run = lambda *a: subprocess.run([sys.executable, RATCHET, *a], capture_output=True, text=True, cwd=self.root)
+        def run(*a):
+            return subprocess.run([sys.executable, RATCHET, *a], capture_output=True, text=True, cwd=self.root)
         self.assertEqual(run("add", "comments", "--command", cmd, "--reason", "r").returncode, 0)
         self.write("b.py", "x = 1  # new\n")
         r = run("check")
