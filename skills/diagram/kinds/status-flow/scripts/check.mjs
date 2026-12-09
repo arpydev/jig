@@ -48,7 +48,6 @@ function loadRules(path, graph) {
       for (const flag of rule.unless) if (!Object.hasOwn(flags, flag)) fail(`${where} names unknown flag ${flag}`);
     }
   }
-  // why: the checks above fail on any flag that doesn't list states.
   return { start: rules.start, flags: /** @type {Record<string, string[]>} */ (flags), rules: rules.rules };
 }
 
@@ -59,7 +58,6 @@ function loadRules(path, graph) {
 function explore(graph, rules) {
   /** @type {Map<string, string[]>} */
   const next = new Map(graph.nodes.map((n) => [n.id, []]));
-  // why: checkGraph rejects an edge to an unknown node, so every from has a list.
   const nextOf = (/** @type {string} */ id) => /** @type {string[]} */ (next.get(id));
   for (const e of graph.edges) if (e.mark !== "removed") nextOf(e.from).push(e.to);
   const flagsAt = (/** @type {string} */ node, /** @type {string[]} */ held) => {

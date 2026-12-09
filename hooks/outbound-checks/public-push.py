@@ -167,7 +167,7 @@ def check(text, cwd):
         try:
             args = shlex.split(part)
         except ValueError:
-            args = part.split()  # why: unbalanced quotes still deserve a scan of the raw words
+            args = part.split()
         if any(pattern.search(t) for t in [part, *sent_files(args, here)]) and outside_workplace(gh_slug(args, here), here):
             return ("This GitHub write outside the workplace has a word from your pack's outbound denylist in its "
                     "title, body or a file it sends. Redact it, then try again.")

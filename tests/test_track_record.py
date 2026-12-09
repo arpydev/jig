@@ -174,8 +174,8 @@ class Failures(Base):
     def test_hitting_the_pr_limit_is_warned_about(self):
         self.work_repo()
         self.use(FakeGh(prs=[pr(1, "2026-03-05"), pr(2, "2026-03-06")]))
-        saved, tr.PR_LIMIT = tr.PR_LIMIT, 2
-        self.addCleanup(setattr, tr, "PR_LIMIT", saved)
+        saved, tr.GITHUB_SEARCH_CAP = tr.GITHUB_SEARCH_CAP, 2
+        self.addCleanup(setattr, tr, "GITHUB_SEARCH_CAP", saved)
         err = io.StringIO()
         with redirect_stderr(err):
             self.build()
@@ -310,7 +310,7 @@ class Page(Base):
         ]))
         self.build()
         page = self.page()
-        self.assertEqual(page.count("<svg"), 2)  # why: no reviews here, so only output and grades are charts
+        self.assertEqual(page.count("<svg"), 2)
         self.assertIn("<div class=\"head\">2026-03 · 1 merged PRs</div>", page)
         self.assertIn("<strong>1</strong>shop</div>", page)
         for banned in ("<script", "<link", "src=", "url(", "@import"):

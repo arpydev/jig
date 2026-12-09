@@ -77,7 +77,6 @@ function extract(ts, sf, typeName, field) {
   const addEdge = (from, to, label) => {
     if (from === to) return;
     const key = `${from} -> ${to}`;
-    // why: callers only pass a to that stateOf matched.
     const edge = edges.get(key) ?? { from, to: /** @type {string} */ (to), labels: [] };
     if (label && !edge.labels.includes(label)) edge.labels.push(label);
     edges.set(key, edge);
@@ -92,7 +91,6 @@ function extract(ts, sf, typeName, field) {
       return key && { from: key, value: strip(p.initializer) };
     });
     if (!rows.length || rows.some((r) => !r)) return false;
-    // why: the check above returned when any row was missing.
     for (const { from, value } of /** @type {Array<{ from: string, value: Expression }>} */ (rows)) {
       if (ts.isArrayLiteralExpression(value)) {
         for (const e of value.elements) if (stateOf(e)) addEdge(from, stateOf(e));
@@ -185,7 +183,6 @@ function extract(ts, sf, typeName, field) {
       ts.forEachChild(node, (child) => walk(child, active));
     };
     walk(body, new Set());
-    // why: a check outside an if condition (a ternary, a loop) can't be tied to one branch, so it pairs with every unchecked assignment as before.
     for (const f of loose) for (const t of unpaired) addEdge(f, t, name);
     if (unpaired.size && !loose.size) {
       warnings.push(`${name} sets ${field} to ${[...unpaired].join(", ")} without checking the ${field} first; not drawn`);

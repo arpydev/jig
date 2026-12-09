@@ -97,7 +97,7 @@ def outbound_text_check(text: str, cwd: str, ask_reason: str):
         try:
             reason = check(text, cwd) if len(inspect.signature(check).parameters) > 1 else check(text)
         except Exception:
-            continue  # why: a broken check must not cost the push its "ask" prompt
+            continue
         if reason:
             return ("deny", reason)
     warnings = []
@@ -105,7 +105,7 @@ def outbound_text_check(text: str, cwd: str, ask_reason: str):
         try:
             warnings += getattr(module, "warn", lambda *_: [])(text, cwd) or []
         except Exception:
-            pass  # why: a warning is advisory, so a broken one must not stop the prompt
+            pass
     return ("ask", " ".join([ask_reason, *warnings]))
 
 

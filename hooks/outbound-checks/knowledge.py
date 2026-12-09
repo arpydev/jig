@@ -32,7 +32,7 @@ def warn(text, cwd):
         if not os.path.exists(knowledge.map_path(cwd)):
             return []
         areas = knowledge.warnings(text, cwd, datetime.date.today())
-    except SystemExit:  # why: knowledge.py exits outside a git repository
+    except SystemExit:
         return []
     if not areas:
         return []

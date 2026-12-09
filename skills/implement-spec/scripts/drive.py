@@ -233,7 +233,7 @@ def read_tickets(path):
 
 
 SHARED_FOLDERS = ("tests", "docs")
-INDEX_FILES = ("README.md", "GLOSSARY.md")  # why: many tickets add a line, and a merger resolves a conflict there
+INDEX_FILES = ("README.md", "GLOSSARY.md")
 
 
 def overlaps(a, b):

@@ -40,7 +40,6 @@ def typescript5():
     if not os.path.isfile(os.path.join(path, "package.json")):
         if not shutil.which("pnpm"):
             raise unittest.SkipTest("pnpm is not installed: can't install a TypeScript compiler for the fixture repo")
-        # why: pnpm add over a half-installed cache keeps the broken link, so start from an empty folder.
         shutil.rmtree(TS_CACHE, ignore_errors=True)
         os.makedirs(TS_CACHE, exist_ok=True)
         r = run("pnpm", "add", "typescript@5", "--dir", TS_CACHE)

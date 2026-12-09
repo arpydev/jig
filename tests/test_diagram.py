@@ -25,7 +25,6 @@ def fixture(name):
 def needs_node():
     if not shutil.which("node"):
         raise unittest.SkipTest("node is not installed: the diagram scripts need Node")
-    # why: the documented install is --prod, so a checkout may have elkjs but not the type checker.
     if not all(os.path.isdir(os.path.join(SKILL, "node_modules", p)) for p in ("elkjs", "typescript")):
         if not shutil.which("pnpm"):
             raise unittest.SkipTest("pnpm is not installed: can't install the diagram skill's packages")
