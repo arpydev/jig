@@ -22,6 +22,10 @@ A request to change one thing ("speed up checkout") is never permission to loose
 
 If the request implies loosening one of them, ask first.
 
+## Callers of what changes
+
+For each export the change touches (a function, type or schema), list its callers with the code index (the `ast` skill), not grep, including what is derived from it: a schema built with `.extend`, `.merge`, `.pick` or `.omit`, a subtype or a wrapper. Each caller gets a plan row or one line saying it was checked and needs nothing. A derived caller missed here surfaces only in review, as a fix and another deploy.
+
 ## Diagrams
 
 When a `diagram` kind covers the change, draw the plan diagram with the plan: extract the current graph, write the graph you expect after the change, run `python3 ~/.claude/skills/implement-spec/scripts/drive.py diagram <ticket> plan <current.json> <expected.json>`, and show the drawing with the plan. It waits for the developer with the rest of the plan. Once the tests pass, extract the real graph and run `drive.py diagram <ticket> proof <current.json> <actual.json> --kind <kind>`. A mismatch is a failing test at every autonomy level: fix the code, or agree a new plan diagram with the developer. All graph files go in `<runData>/runs/` (`settings.py get runData`), never in the repository. A PR body takes the `<ticket>-pr.md` it writes. When no kind covers the change, follow `diagram`'s stop-and-ask.
