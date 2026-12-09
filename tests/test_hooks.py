@@ -64,6 +64,16 @@ class Outbound(unittest.TestCase):
             self.assertEqual(run(self.H, "Bash", {"command": "gh pr comment 1 -b sesame"}, env=env), "deny")
             self.assertEqual(run(self.H, "Bash", {"command": "gh pr comment 1 -b hello"}, env=env), "ask")
 
+    def test_pack_writes_ask_and_get_checked(self):
+        with tempfile.TemporaryDirectory() as checks:
+            with open(os.path.join(checks, "tracker.py"), "w") as f:
+                f.write("WRITES = [(r'(^|/)tracker\\s+post\\b', 'tracker post')]\n"
+                        "def check(text):\n    return 'no secrets' if 'sesame' in text else None\n")
+            env = dict(os.environ, OUTBOUND_CHECKS_DIR=checks)
+            self.assertEqual(run(self.H, "Bash", {"command": "python3 bin/tracker post 1 <<'EOF'\nhi\nEOF"}, env=env), "ask")
+            self.assertEqual(run(self.H, "Bash", {"command": "tracker post 1 <<'EOF'\nsesame\nEOF"}, env=env), "deny")
+            self.assertIsNone(run(self.H, "Bash", {"command": "tracker show 1"}, env=env))
+
     def test_a_broken_check_still_asks(self):
         with tempfile.TemporaryDirectory() as checks:
             with open(os.path.join(checks, "broken.py"), "w") as f:

@@ -62,7 +62,7 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
 
 The baseline also carries three checks for writing only what is useful. Like the smells, a documented repo standard overrides them:
 
-- **Comment the code could carry**: a new or edited comment that repeats the code, excuses a hack, has gone stale, or explains what rather than why. → rename, extract a named function or constant, narrow a type, or write a test whose name states the rule; a reason the code can't show stays as one line starting `why:` (`codebase-design`, "Code that explains itself").
+- **Comment the code could carry**: a new or edited comment that repeats the code, excuses a hack, has gone stale, or records a decision (`why:` comments included). → rename, extract a named function or constant, narrow a type, or write a test whose name states the rule; an excuse becomes an issue and a decision an ADR (`codebase-design`, "Code that explains itself").
 - **Tautological test**: an assertion that recomputes the expected value the way the code does (`expect(add(a, b)).toBe(a + b)`), or a test that would still pass if the behaviour it names were broken. → take the expected value from an independent source: a known literal, a worked example, the spec (`tdd`, "Anti-patterns").
 - **Nobody asked for it**: code, files, docs, config or tests the spec or ticket doesn't need, such as a helper for one caller, a README for a script, a test of a framework's own behaviour. → delete it.
 

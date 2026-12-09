@@ -27,7 +27,7 @@ Each phase starts with `settings.py steps <phase>`: read each file it prints and
 | deploy | Deploy as the step additions say, to the developer's own environment. Any other environment is `gate outward` first. | | Say what you will deploy and where before deploying; `gate outward` outside the developer's own environment |
 | verify | Prove each acceptance criterion in the developer's own environment. | [references/verify.md](references/verify.md) | `gate layer`: evidence per acceptance criterion reported, with what wasn't tested |
 | review | Fresh review, then the checks before the PR. | [references/review.md](references/review.md) | Always waits: the developer picks which findings to fix now; opening the PR is `gate outward` |
-| retro | Finish the `retro` skill's steps for the run. | | Always waits: each proposed change shown; apply only approved ones |
+| retro | Finish the `retro` skill's steps for the run, then `S finish <ticket>`, which refuses while a retro branch in the core or a pack is unmerged. | | Always waits: each proposed change shown; apply only approved ones |
 
 A phase with no step additions and nothing to do (deploy in a repo with nothing to deploy) is skipped with one line saying so.
 

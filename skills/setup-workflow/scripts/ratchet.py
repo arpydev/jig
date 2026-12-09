@@ -18,7 +18,7 @@ Usage (from anywhere inside the repository):
                        print `path:line` for each comment line in Python, shell, Ruby,
                        TypeScript, JavaScript and C-family files that git tracks or would add
                        (a new file counts before `git add`; ignored files don't): the starter rule's command.
-                       Skips `why:` comments, shebangs, a licence header, tool directives
+                       Counts every comment, `why:` ones too. Skips shebangs, a licence header, tool directives
                        (eslint-disable, noqa, @ts-expect-error...), docstrings, and generated
                        or minified files, and JSDoc type lines (@type, @param, @returns...)
 
@@ -236,7 +236,7 @@ def file_comments(path):
             continue
         if n < first_code and any(LICENCE.search(h) for h in header):
             continue
-        if not body or body.lower().startswith("why:") or DIRECTIVE.match(body) or JSDOC_TYPE.match(body):
+        if not body or DIRECTIVE.match(body) or JSDOC_TYPE.match(body):
             continue
         keep.append(n)
     return keep

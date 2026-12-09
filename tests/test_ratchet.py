@@ -105,12 +105,16 @@ class CommentsTest(unittest.TestCase):
         self.write("c.sh", "echo $# \"# no\" # count\n# say hi\necho hi\n")
         self.assertEqual(self.comments(), ["a.py:1", "a.py:2", "b.ts:1", "b.ts:2", "b.ts:3", "c.sh:1", "c.sh:2"])
 
-    def test_skips_why_comments_shebangs_licences_directives_and_docstrings(self):
+    def test_skips_shebangs_licences_directives_and_docstrings(self):
         self.write("a.py", "#!/usr/bin/env python3\n# Copyright 2026 Someone\n# MIT licence\n"
-                           '"""Usage: a.py"""\nimport os  # noqa: F401\n# why: the API rounds down\n')
-        self.write("b.ts", "// SPDX-License-Identifier: MIT\n\n// @ts-expect-error old types\n"
-                           "const x = 1; // Why: the vendor sends strings\n")
+                           '"""Usage: a.py"""\nimport os  # noqa: F401\n')
+        self.write("b.ts", "// SPDX-License-Identifier: MIT\n\n// @ts-expect-error old types\nconst x = 1;\n")
         self.assertEqual(self.comments(), [])
+
+    def test_counts_why_comments(self):
+        self.write("a.py", "x = 1\n# why: the API rounds down\n")
+        self.write("b.ts", "const x = 1; // Why: the vendor sends strings\n")
+        self.assertEqual(self.comments(), ["a.py:2", "b.ts:1"])
 
     def test_skips_jsdoc_type_lines_but_counts_their_prose(self):
         self.write("a.mjs", '/** @import { Graph } from "./graph.mjs" */\n'

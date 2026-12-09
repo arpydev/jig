@@ -50,6 +50,9 @@ class StageBase(unittest.TestCase):
         with open(os.path.join(self.root, ".claude", "workflow.json"), "w") as f:
             json.dump(SETTINGS, f)
         self.runs = os.path.join(self.root, ".claude", "workflow-runs", "runs")
+        self.home = os.path.join(self.root, "home")
+        os.makedirs(self.home)
+        self.env = dict(ENV, CLAUDE_HOME=self.home, WORKFLOW_CORE=os.path.join(self.root, "no-core"))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -57,7 +60,7 @@ class StageBase(unittest.TestCase):
     def stage(self, *args, session="s1"):
         extra = ["--session", session] if session else []
         return subprocess.run([sys.executable, "-I", STAGE, *args, "--repo", self.root, *extra],
-                              capture_output=True, text=True, env=ENV)
+                              capture_output=True, text=True, env=self.env)
 
     def ok(self, *args, session="s1"):
         r = self.stage(*args, session=session)
@@ -241,6 +244,51 @@ class CheckTest(StageBase):
             template = f.read()
         for heading in ("## Read first", "## Agreed understanding", "## Plan", "## Done so far", "## Next"):
             self.assertIn(heading, template)
+
+
+class FinishTest(StageBase):
+    def at_retro(self):
+        self.ok("start", "7")
+        self.ok("stay", "7")
+        self.ok("advance", "7", "build")
+        self.ok("advance", "7", "retro")
+
+    def repo(self, name):
+        path = os.path.join(self.root, name)
+        env = dict(ENV, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+        subprocess.run(["git", "init", "-q", "-b", "main", path], check=True)
+
+        def git(*args):
+            subprocess.run(["git", "-C", path, *args], check=True, capture_output=True, env=env)
+        git("commit", "-q", "--allow-empty", "-m", "base")
+        return path, git
+
+    def test_finish_closes_the_run_when_no_retro_branch_is_open(self):
+        self.at_retro()
+        core, git = self.repo("core")
+        git("branch", "claude/retro-merged")
+        self.env["WORKFLOW_CORE"] = core
+        self.assertIn("finished", self.ok("finish", "7"))
+        self.assertIn("finished", self.state())
+        self.assertIn("nothing left", self.ok("start", "7"))
+
+    def test_finish_refuses_while_a_retro_branch_in_the_core_or_a_pack_is_unmerged(self):
+        self.at_retro()
+        core, _ = self.repo("core")
+        pack, git = self.repo("pack")
+        git("checkout", "-q", "-b", "claude/retro-9")
+        git("commit", "-q", "--allow-empty", "-m", "fix")
+        git("checkout", "-q", "main")
+        self.env["WORKFLOW_CORE"] = core
+        with open(os.path.join(self.home, "workflow-packs"), "w") as f:
+            f.write(pack + "\n")
+        err = self.refused("finish", "7")
+        self.assertIn("claude/retro-9", err)
+        self.assertNotIn("finished", self.state())
+
+    def test_finish_refuses_before_the_retro(self):
+        self.ok("start", "7")
+        self.assertIn("at grill", self.refused("finish", "7"))
 
 
 class StayTest(StageBase):
