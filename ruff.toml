@@ -1,0 +1,1 @@
+extend-exclude = ["website", "node_modules", ".claude", "**/upstream"]
