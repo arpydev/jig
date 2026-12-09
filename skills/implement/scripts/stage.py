@@ -19,8 +19,9 @@ in fresh sessions with their own checks, instead of being built from an old or s
 
 `finish` is refused before the retro phase, and while a `claude/retro-*` branch (local or origin) in
 the core or an installed pack (<claude home>/workflow-packs; CLAUDE_HOME and WORKFLOW_CORE override)
-is not merged into that repository's origin/main (or main without a remote): a retro's fixes only
-count once they ship.
+is not merged into that repository's origin/main (or main without a remote), or while such a
+repository's local main is ahead of origin/main: a retro's fixes only count once they ship. Without a
+remote, a commit on main is merged.
 
 Advancing to deploy or later is refused while <ticket>-plan.json exists without a matching
 <ticket>-proof.json, checked the way implement-spec's drive.py checks it.
@@ -226,6 +227,11 @@ def unmerged_retro_branches():
                             "refs/heads/claude/retro-*", "refs/remotes/origin/claude/retro-*"],
                            capture_output=True, text=True)
         out += [f"{repo}: {b} (not in {main})" for b in r.stdout.split()]
+        if has_origin:
+            ahead = subprocess.run([*git, "rev-list", "--count", "origin/main..main"],
+                                   capture_output=True, text=True).stdout.strip()
+            if ahead and ahead != "0":
+                out.append(f"{repo}: main is {ahead} commit(s) ahead of origin/main")
     return out
 
 
@@ -238,7 +244,8 @@ def cmd_finish(run, session):
     branches = unmerged_retro_branches()
     if branches:
         fail("a retro's fixes are not merged, so the run can't close. Fetch, then merge each branch "
-             "(or delete it if its work landed another way), and move a lesson to applied/ only once merged:\n- "
+             "(or delete it if its work landed another way), get local main's commits merged into origin/main "
+             "through a pull request, and move a lesson to applied/ only once merged:\n- "
              + "\n- ".join(branches))
     state["finished"] = date.today().isoformat()
     run.save(state)
