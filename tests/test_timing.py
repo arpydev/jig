@@ -488,7 +488,8 @@ class TokensTest(Fixture):
 
     def test_the_figures_do_not_depend_on_the_order_the_sessions_are_given(self):
         s1, s2 = self.run_paths()
-        agents = lambda paths: {a["name"]: a["tokens"] for a in timing.analyse(paths, SCRIPTS)["agents"]}
+        def agents(paths):
+            return {a["name"]: a["tokens"] for a in timing.analyse(paths, SCRIPTS)["agents"]}
         self.assertEqual(agents([s2, s1]), agents([s1, s2]), "s2 is the fork wherever it is listed")
 
     def test_a_fork_that_kept_its_parents_first_timestamp_is_still_the_fork(self):

@@ -167,7 +167,7 @@ class TranscriptTest(unittest.TestCase):
         for n in range(2):
             p = os.path.join(self.tmp.name, f"s{n}.jsonl")
             with open(p, "w") as f:
-                f.write("\n".join(l if isinstance(l, str) else json.dumps(l) for l in lines))
+                f.write("\n".join(line if isinstance(line, str) else json.dumps(line) for line in lines))
             self.paths.append(p)
 
     def tearDown(self):

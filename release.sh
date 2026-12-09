@@ -49,7 +49,7 @@ IFS=. read -r x y z <<< "${last#v}"
 x="${x:-0}"; y="${y:-0}"; z="${z:-0}"
 if [ "$major" = 1 ]; then
   next="v$((x + 1)).0.0"
-elif ! printf '%s\n' "$titles" | grep -qvE '^Fix(es|ed)?( |$)'; then
+elif ! grep -qvE '^Fix(es|ed)?( |$)' <<< "$titles"; then
   next="v$x.$y.$((z + 1))"
 else
   next="v$x.$((y + 1)).0"

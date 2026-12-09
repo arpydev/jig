@@ -593,7 +593,7 @@ class SkillRefsTest(unittest.TestCase):
         r = self.refs()
         self.assertEqual(r.returncode, 1)
         lines = r.stdout.splitlines()
-        self.assertEqual([int(l.split(":")[1]) for l in lines], list(range(1, 10)), r.stdout)
+        self.assertEqual([int(line.split(":")[1]) for line in lines], list(range(1, 10)), r.stdout)
         self.assertIn("project skill", lines[0])
         self.assertIn("<this skill's folder>/scripts/stage.py", lines[0])
 

@@ -170,7 +170,8 @@ class CommentsTest(unittest.TestCase):
     def test_a_new_comment_fails_the_starter_rule(self):
         self.write("a.py", "# old\n")
         cmd = f"{sys.executable} {RATCHET} comments"
-        run = lambda *a: subprocess.run([sys.executable, RATCHET, *a], capture_output=True, text=True, cwd=self.root)
+        def run(*a):
+            return subprocess.run([sys.executable, RATCHET, *a], capture_output=True, text=True, cwd=self.root)
         self.assertEqual(run("add", "comments", "--command", cmd, "--reason", "r").returncode, 0)
         self.write("b.py", "x = 1  # new\n")
         r = run("check")
