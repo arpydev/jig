@@ -10,6 +10,12 @@ RATCHET = os.path.join(CORE, "skills", "setup-workflow", "scripts", "ratchet.py"
 RULE = "grep -rn --include=*.py TODO src"
 
 
+class CoreRulesTest(unittest.TestCase):
+    def test_the_cores_own_rules_hold(self):
+        run = subprocess.run([sys.executable, RATCHET, "check"], capture_output=True, text=True, cwd=CORE)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+
 class RatchetTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
