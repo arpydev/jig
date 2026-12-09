@@ -1,4 +1,0 @@
-[
- {"id":"26","title":"Add the code index to the ast skill","blockedBy":[],"touches":["skills/ast","skills/diagram/scripts","skills/setup-workflow/templates","README.md","GLOSSARY.md","tests"]},
- {"id":"27","title":"Measure the code index trial in the retro","blockedBy":[],"touches":["skills/retro","README.md","tests"]}
-]
