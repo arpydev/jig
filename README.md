@@ -45,7 +45,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/setup-workflow/scripts/parallel_tests.py` | Does every test module pass, run in parallel processes? |
 | `skills/setup-workflow/scripts/verify_skeleton.py` | What should a new verify skill start from? |
 | `skills/implement-spec/scripts/drive.py` | What is the next mechanical step of a spec-to-PR run? |
-| `skills/implement/scripts/stage.py` | Which stage is a ticket run in, has this session's stage ended, is the handoff ready, and may the run close (no unmerged retro branch)? |
+| `skills/implement/scripts/stage.py` | Which stage is a ticket run in, has the grill run its knowledge check, has this session's stage ended, is the handoff ready, and may the run close (no unmerged retro branch)? |
 | `skills/grade-run/scripts/transcript.py` | What did a run do, as plain text for the grader? |
 | `skills/grade-run/scripts/ledger.py` | What grades has the project recorded, and what is the autonomy level? |
 | `skills/track-record/scripts/track_record.py` | What has the developer done across their work repositories, and how does it hold up? |
@@ -53,6 +53,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/writing-for-agents/scripts/skill_overlap.py` | Which skills does the developer have, how often is each used, and which pairs look like a skill overlap? |
 | `skills/retro/scripts/lookups.py` | Which lookups did a run repeat that a script could answer, and what did the run cost? |
 | `skills/retro/scripts/timing.py` | Where did a run's time go, by agent, phase, script and lane, and which script got slower? |
+| `skills/retro/scripts/cost.py` | Where did a run's tokens go, by session, subagent and phase, and which phase or session ran too large? |
 | `skills/retro/scripts/trial.py` | Is a code index check due, or has the code index trial ended? |
 | `skills/ast/scripts/ast_tool.py` | Which AST tool does this repository use for a language? |
 | `skills/ast/scripts/code_index.py` | Where is this code defined, called, imported, exported or used as a type? |

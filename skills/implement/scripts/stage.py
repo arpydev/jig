@@ -3,6 +3,7 @@
 
 Usage (run from the repository, or pass --repo):
   stage.py start   <ticket>          every session, first: create or resume the run
+  stage.py knowledge <ticket> <path...>  in the grill: the knowledge map's status for the paths the work touches
   stage.py advance <ticket> <phase>  at each approved checkpoint (<phase> is the phase starting)
   stage.py check   <ticket>          once the handoff is written: check it and print the brief
   stage.py stay    <ticket>          only when the developer says to stay in this session
@@ -22,6 +23,9 @@ the core or an installed pack (<claude home>/workflow-packs; CLAUDE_HOME and WOR
 is not merged into that repository's origin/main (or main without a remote), or while such a
 repository's local main is ahead of origin/main: a retro's fixes only count once they ship. Without a
 remote, a commit on main is merged.
+
+Leaving the grill is refused until `knowledge` has run: it runs knowledge.py status for the paths, prints it,
+and keeps the paths in the state. For paths no area covers it prints how to propose and record an area.
 
 Advancing to deploy or later is refused while <ticket>-plan.json exists without a matching
 <ticket>-proof.json, checked the way implement-spec's drive.py checks it.
@@ -43,6 +47,7 @@ SKILL = os.path.dirname(HERE)
 SKILLS = os.path.dirname(SKILL)
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
 DRIVE = os.path.join(SKILLS, "implement-spec", "scripts", "drive.py")
+KNOWLEDGE = os.path.join(SKILLS, "knowledge-map", "scripts", "knowledge.py")
 HANDOFF_TEMPLATE = os.path.join(SKILL, "references", "handoff.md")
 SCRIPT = os.path.abspath(__file__)
 PHASES = ["grill", "plan", "build", "deploy", "verify", "review", "retro"]
@@ -123,6 +128,13 @@ def note_session(run, session):
         f.write(text)
 
 
+def note_phase(state, session):
+    """Keep which phases each session ran, for the retro's cost.py."""
+    ran = state.setdefault("phases_of", {}).setdefault(session, [])
+    if state["phase"] not in ran:
+        ran.append(state["phase"])
+
+
 def ended(state, session):
     return session in state["ended_sessions"] and session not in state["stay"]
 
@@ -140,6 +152,7 @@ def cmd_start(run, session):
         return
     if session not in state["sessions"]:
         state["sessions"].append(session)
+    note_phase(state, session)
     run.save(state)
     note_session(run, session)
     phase = state["phase"]
@@ -159,10 +172,29 @@ def diagram_problem(run):
         return f"the diagram scripts need Node: {e}"
 
 
+def cmd_knowledge(run, session, repo, paths):
+    state = run.load()
+    if ended(state, session):
+        fail("this session's stage is over; carry on in a fresh session")
+    r = subprocess.run([sys.executable, KNOWLEDGE, "--repo", repo, "status", *paths], capture_output=True, text=True)
+    if r.returncode:
+        fail(r.stderr.strip() or "knowledge.py status failed")
+    new = [line.split(" | ")[1] for line in r.stdout.splitlines() if line.startswith("no area | ")]
+    state["knowledge"] = {"paths": paths, "new": new}
+    run.save(state)
+    print(r.stdout.rstrip())
+    if new:
+        print(f"\nNo area covers {', '.join(new)}. End the grill by proposing an area (a name and these paths) "
+              f"for the developer to approve, then `python3 {KNOWLEDGE} record <area> --level new "
+              f"--paths {','.join(new)} --evidence \"<what the grill showed>\"`.")
+
+
 def cmd_advance(run, session, phase):
     state = run.load()
     if ended(state, session):
         fail("this session's stage is over; write the handoff, run `stage.py check`, and offer a fresh session")
+    if state["phase"] == "grill" and phase != "grill" and "knowledge" not in state:
+        fail(f"can't leave the grill before the knowledge check: run `stage.py knowledge {run.spec} <paths the work touches>`")
     if PHASES.index(phase) >= PHASES.index("deploy"):
         problem = diagram_problem(run)
         if problem:
@@ -172,6 +204,8 @@ def cmd_advance(run, session, phase):
     ends = new > old and session not in state["stay"]
     if ends:
         state["ended_sessions"].append(session)
+    else:
+        note_phase(state, session)
     run.save(state)
     if not ends:
         print(f"{run.spec}: {phase} phase (stage {new}), same session. Read now: {READ[phase]}")
@@ -286,21 +320,30 @@ def cmd_stay(run, session):
 
 def main(argv):
     p = argparse.ArgumentParser(prog="stage.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["start", "advance", "check", "stay", "reopen", "finish"])
+    p.add_argument("command", choices=["start", "knowledge", "advance", "check", "stay", "reopen", "finish"])
     p.add_argument("ticket")
-    p.add_argument("phase", nargs="?", choices=PHASES)
+    p.add_argument("rest", nargs="*", metavar="phase|path")
     p.add_argument("--session", default=os.environ.get("CLAUDE_CODE_SESSION_ID"))
     p.add_argument("--repo", default=os.getcwd())
     a = p.parse_args(argv)
     if not re.fullmatch(r"[A-Za-z0-9._-]+", a.ticket) or a.ticket.startswith("."):
         fail(f"'{a.ticket}' is not a run name: use letters, digits, dot, dash or underscore")
-    if (a.command in ("advance", "reopen")) != bool(a.phase):
-        fail("advance and reopen take a phase, and only they do")
+    if a.command in ("advance", "reopen"):
+        if len(a.rest) != 1 or a.rest[0] not in PHASES:
+            fail(f"{a.command} takes one phase: {', '.join(PHASES)}")
+        a.phase = a.rest[0]
+    elif a.command == "knowledge":
+        if not a.rest:
+            fail("knowledge takes the paths the work touches")
+    elif a.rest:
+        fail("advance and reopen take a phase, knowledge takes paths, and only they do")
     if a.command != "check" and not a.session:
         fail("no session id: CLAUDE_CODE_SESSION_ID is unset; pass --session <id>")
     run = Run(a.repo, a.ticket)
     if a.command == "start":
         cmd_start(run, a.session)
+    elif a.command == "knowledge":
+        cmd_knowledge(run, a.session, a.repo, a.rest)
     elif a.command == "advance":
         cmd_advance(run, a.session, a.phase)
     elif a.command == "reopen":
