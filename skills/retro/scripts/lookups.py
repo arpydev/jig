@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""List the exploration a run did, so the retro can count repeated lookups and turn them into scripts.
+"""List the exploration and actions a run did, so the retro can count repeated ones and turn them into scripts.
 
 Usage:
   python3 -I lookups.py <session.jsonl> [<session.jsonl> ...]                # one run, oldest first
@@ -7,10 +7,15 @@ Usage:
   python3 -I lookups.py --record <runData> <run> [--baseline] <session.jsonl> [...]
   python3 -I lookups.py --checked <runData>
 
-Prints the run's totals, how many times each workflow script ran, then one line per exploration
-call: its number, tool, result size and a one-line summary of its input. A "---" line marks
-each developer message, so the calls can be grouped by the question they were answering.
-Result contents are never printed, only their sizes.
+Prints the run's totals, how many times each workflow script ran, then an Exploration list and
+an Actions list, one line per call: its number, tool, result size and a one-line summary of its
+input. A "---" line marks each developer message, so the calls can be grouped by the question
+they answered or the outcome they reached. Result contents are never printed, only their sizes.
+
+An action call is any other call except a file edit (Edit, Write), a workflow script, the
+harness's own tools (task list, skill loading, questions) and the desktop app's tools: a
+deploy, a push, a tracker write, a build or a test run. Shell keywords and echo don't decide
+whether a Bash command reads, so a `for ...; do cat ...; done` loop is exploration.
 
 An exploration call is a Grep, Glob, Read, WebFetch, WebSearch or Agent call, a read-type MCP
 call (get, search, list, read, fetch, lookup, query or view in its name), or a Bash command
@@ -19,7 +24,8 @@ like). A Bash command that runs a workflow script counts as a script run, not as
 Reads of a skill's own files (under ~/.claude/skills, the core or an installed pack) are the
 skill working as designed, so they're counted on the totals line but not listed.
 Workflow scripts are the files in <skills>/*/scripts/ of the core (next to this file), the
-installed skills and every pack in <claude home>/workflow-packs.
+installed skills and every pack in <claude home>/workflow-packs, and in the scripts/ folder
+beside each of those skills/ folders (a pack's own scripts).
 Subagents' own tool calls live in separate transcripts and aren't counted here; the Agent call
 that started them is, with the size of its report.
 
@@ -103,9 +109,11 @@ def subcommands_of(source):
 
 
 def _scripts_in(root):
+    folders = [os.path.join(root, skill, "scripts") for skill in (sorted(os.listdir(root)) if os.path.isdir(root) else [])]
+    if os.path.basename(os.path.normpath(root)) == "skills":
+        folders.append(os.path.join(os.path.dirname(os.path.normpath(root)), "scripts"))
     found = {}
-    for skill in sorted(os.listdir(root)) if os.path.isdir(root) else []:
-        folder = os.path.join(root, skill, "scripts")
+    for folder in folders:
         if not os.path.isdir(folder):
             continue
         for name in os.listdir(folder):
@@ -201,13 +209,17 @@ def scripts_in(command, scripts):
     return found
 
 
+SHELL_KEYWORDS = {"do", "then", "else", "elif", "{", "(", "!"}
+NEUTRAL = {"cd", "for", "while", "if", "done", "fi", "}", ")", "echo", "printf", "true", "export"}
+
+
 def is_read_segment(words):
-    while words and "=" in words[0] and not words[0].startswith("-"):
+    while words and (words[0] in SHELL_KEYWORDS or ("=" in words[0] and not words[0].startswith("-"))):
         words = words[1:]  # leading VAR=value
     if not words:
         return None
     program = os.path.basename(words[0])
-    if program == "cd":
+    if program in NEUTRAL:
         return None
     if program in WRITE_WHEN_REDIRECTED and any(w.startswith(">") for w in words):
         return False  # cat > file <<EOF writes a file
@@ -264,6 +276,30 @@ def is_exploration(name, tool_input):
     if name.startswith("mcp__"):
         return bool(READ_MCP.search(name.rsplit("__", 1)[-1]))
     return False
+
+
+NOT_ACTIONS = {
+    "Edit", "Write", "MultiEdit", "NotebookEdit",
+    "TodoWrite", "Skill", "ToolSearch", "AskUserQuestion", "EnterPlanMode", "ExitPlanMode", "Monitor", "TaskOutput",
+}
+APP_TOOLS = "mcp__ccd_"
+
+
+def is_action(name):
+    return name not in NOT_ACTIONS and not name.startswith(APP_TOOLS)
+
+
+class Listing:
+    def __init__(self):
+        self.lines, self.count, self.chars, self.pending = [], 0, 0, None
+
+    def add(self, name, chars, summary):
+        self.count += 1
+        self.chars += chars
+        if self.pending is not None:
+            self.lines.append(f"--- developer: {self.pending}")
+            self.pending = None
+        self.lines.append(f"{self.count:>4}  {short_name(name):<24} {size(chars):>6}  {one_line(summary, INPUT_CHARS)}")
 
 
 def short_name(name):
@@ -378,11 +414,11 @@ def explore(paths, scripts=None):
     own_files = SKILL_PATHS + tuple(os.path.realpath(r) + "/" for r in skill_roots())
     events, calls, results, spend = scan(paths)
     script_runs = Counter()
-    lines, explored, explored_chars, number, skill_reads, index_queries = [], 0, 0, 0, 0, 0
-    pending_developer = None
+    explored, acted = Listing(), Listing()
+    skill_reads, index_queries = 0, 0
     for kind, value, _ in events:
         if kind == "developer":
-            pending_developer = value
+            explored.pending = acted.pending = value
             continue
         if kind != "call":
             continue
@@ -394,47 +430,44 @@ def explore(paths, scripts=None):
             if ran:
                 script_runs.update(ran)
                 continue
-        if not is_exploration(name, tool_input):
-            continue
         summary = summarise(name, tool_input)
-        if any(marker in summary for marker in own_files):
-            skill_reads += 1
-            continue
-        number += 1
-        explored += 1
-        chars = results.get(value, 0)
-        explored_chars += chars
-        if pending_developer is not None:
-            lines.append(f"--- developer: {pending_developer}")
-            pending_developer = None
-        lines.append(f"{number:>4}  {short_name(name):<24} {size(chars):>6}  {one_line(summary, INPUT_CHARS)}")
+        if is_exploration(name, tool_input):
+            if any(marker in summary for marker in own_files):
+                skill_reads += 1
+            else:
+                explored.add(name, results.get(value, 0), summary)
+        elif is_action(name):
+            acted.add(name, results.get(value, 0), summary)
     spans = spend["spans"]
     cost = {
         "code index queries": index_queries,
-        "exploration calls": explored,
-        "characters returned": explored_chars,
+        "exploration calls": explored.count,
+        "characters returned": explored.chars,
         "tokens": sum(spend["usage"].values()),
         "minutes": round(sum((end - start).total_seconds() for start, end in spans) / 60),
         "date": (spend["last"] or datetime.now()).date().isoformat(),
     }
-    return {"lines": lines, "skill reads": skill_reads, "script runs": script_runs, "cost": cost}
+    return {"lines": explored.lines, "actions": acted, "skill reads": skill_reads, "script runs": script_runs,
+            "cost": cost}
 
 
 def report(paths, scripts_only=False, scripts=None):
     found = explore(paths, scripts)
     cost = found["cost"]
+    actions = found["actions"]
     out = []
     if not scripts_only:
         out.append(f"Exploration calls: {cost['exploration calls']} (results {size(cost['characters returned'])} chars)"
                    f" across {len(paths)} session(s); {found['skill reads']} skill-file reads left out")
+        out.append(f"Action calls: {actions.count} (results {size(actions.chars)} chars)")
         out.append(f"Run cost: {cost['tokens']} tokens, {cost['minutes']} minutes,"
                    f" {cost['code index queries']} code index queries")
     runs = ", ".join(f"{name} x{count}" for name, count in sorted(found["script runs"].items())) or "none"
     out.append(f"Script runs: {runs}")
-    if not scripts_only and found["lines"]:
-        out.append("")
-        out.append(f"{'#':>4}  {'tool':<24} {'result':>6}  input")
-        out.extend(found["lines"])
+    if not scripts_only:
+        for title, lines in (("Exploration", found["lines"]), ("Actions", actions.lines)):
+            if lines:
+                out += ["", title, f"{'#':>4}  {'tool':<24} {'result':>6}  input", *lines]
     return "\n".join(out)
 
 
