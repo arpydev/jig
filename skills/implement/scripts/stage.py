@@ -128,6 +128,13 @@ def note_session(run, session):
         f.write(text)
 
 
+def note_phase(state, session):
+    """Keep which phases each session ran, for the retro's cost.py."""
+    ran = state.setdefault("phases_of", {}).setdefault(session, [])
+    if state["phase"] not in ran:
+        ran.append(state["phase"])
+
+
 def ended(state, session):
     return session in state["ended_sessions"] and session not in state["stay"]
 
@@ -145,6 +152,7 @@ def cmd_start(run, session):
         return
     if session not in state["sessions"]:
         state["sessions"].append(session)
+    note_phase(state, session)
     run.save(state)
     note_session(run, session)
     phase = state["phase"]
@@ -196,6 +204,8 @@ def cmd_advance(run, session, phase):
     ends = new > old and session not in state["stay"]
     if ends:
         state["ended_sessions"].append(session)
+    else:
+        note_phase(state, session)
     run.save(state)
     if not ends:
         print(f"{run.spec}: {phase} phase (stage {new}), same session. Read now: {READ[phase]}")

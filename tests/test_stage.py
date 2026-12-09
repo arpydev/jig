@@ -161,6 +161,14 @@ class AdvanceTest(StageBase):
         self.assertNotIn("s3", self.state()["ended_sessions"])
         self.assertEqual(self.state()["phase"], "build")
 
+    def test_the_state_keeps_which_phases_each_session_ran(self):
+        self.begin()
+        self.ok("advance", "7", "plan")
+        self.ok("advance", "7", "build")
+        self.ok("start", "7", session="s2")
+        self.ok("advance", "7", "deploy", session="s2")
+        self.assertEqual(self.state()["phases_of"], {"s1": ["grill", "plan"], "s2": ["build"]})
+
     def test_advance_refuses_an_unknown_phase(self):
         self.begin()
         self.refused("advance", "7", "ship")
