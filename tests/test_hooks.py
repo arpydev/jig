@@ -400,6 +400,42 @@ class Zsh(unittest.TestCase):
         self.assertEqual((out.returncode, out.stdout.strip()), (0, ""))
 
 
+class Inline(unittest.TestCase):
+    def guard(self, cmd):
+        return subprocess.run([sys.executable, os.path.join(HOOKS, "inline-guard.py")], capture_output=True,
+                              text=True, input=json.dumps({"tool_input": {"command": cmd}}))
+
+    def test_inline_programs_and_heredoc_file_writes_denied(self):
+        for cmd in (
+            "python3 - <<'EOF'\nimport pathlib\npathlib.Path('a').write_text('b')\nEOF",
+            "cd x && python3 -I - data.jsonl <<'EOF'\nprint(1)\nEOF",
+            "python3 <<EOF\nprint(1)\nEOF",
+            "AWS_PROFILE=x node - <<'JS'\nconsole.log(1)\nJS",
+            "python3 -c 'import json\nprint(1)'",
+            "python3 -c '" + "x=1;" * 60 + "'",
+            "node -e \"" + "a;" * 120 + "\"",
+            "cat > src/app.ts <<'EOF'\nexport {}\nEOF",
+            "cat <<EOF | tee notes.md\nhi\nEOF",
+        ):
+            out = self.guard(cmd)
+            self.assertEqual(out.returncode, 2, cmd)
+            self.assertIn("Edit or Write", out.stderr)
+
+    def test_scripts_data_heredocs_and_short_one_liners_pass(self):
+        for cmd in (
+            "python3 -I ~/.claude/skills/x/scripts/tool.py --flag",
+            "python3 tool.py <<'EOF'\n{\"a\": 1}\nEOF",
+            "tracker comment KEY-1 <<'EOF'\n# Notes\nEOF",
+            "python3 -c 'import sys; print(sys.version)'",
+            "git commit -F - <<'EOF'\nTitle\nEOF",
+            "cat > /tmp/body.json <<'EOF'\n{}\nEOF",
+            "cat <<'EOF'\nhello | world; python3 -\nEOF",
+            "echo 'python3 - <<EOF' | grep python",
+        ):
+            out = self.guard(cmd)
+            self.assertEqual((out.returncode, out.stderr), (0, ""), cmd)
+
+
 class Docs(unittest.TestCase):
     H = "docs-guard.py"
 

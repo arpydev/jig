@@ -2,6 +2,7 @@
   "files": [
     "context-guard.py",
     "zsh-guard.py",
+    "inline-guard.py",
     "git-guard.py",
     "outbound-guard.py",
     "outbound-checks/knowledge.py",
@@ -16,6 +17,12 @@
       "event": "PreToolUse",
       "matcher": "Bash",
       "command": "python3 {hooks}/zsh-guard.py",
+      "timeout": 10
+    },
+    {
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "command": "python3 -I {hooks}/inline-guard.py",
       "timeout": 10
     },
     {

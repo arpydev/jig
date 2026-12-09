@@ -286,6 +286,17 @@ class FinishTest(StageBase):
         self.assertIn("claude/retro-9", err)
         self.assertNotIn("finished", self.state())
 
+    def test_finish_refuses_while_local_main_is_ahead_of_origin(self):
+        self.at_retro()
+        core, git = self.repo("core")
+        git("update-ref", "refs/remotes/origin/main", "main")
+        git("commit", "-q", "--allow-empty", "-m", "fix on main, never pushed")
+        self.env["WORKFLOW_CORE"] = core
+        self.assertIn("1 commit(s) ahead of origin/main", self.refused("finish", "7"))
+        self.assertNotIn("finished", self.state())
+        git("update-ref", "refs/remotes/origin/main", "main")
+        self.assertIn("finished", self.ok("finish", "7"))
+
     def test_finish_refuses_before_the_retro(self):
         self.ok("start", "7")
         self.assertIn("at grill", self.refused("finish", "7"))
