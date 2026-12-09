@@ -7,6 +7,7 @@ Usage (run from the repository, or pass --repo):
   stage.py check   <ticket>          once the handoff is written: check it and print the brief
   stage.py stay    <ticket>          only when the developer says to stay in this session
   stage.py reopen  <ticket> <phase>  a scope change after a later stage: back to <phase> in fresh sessions
+  stage.py finish  <ticket>          at the end of the retro: close the run
 Options: --session <id> (default CLAUDE_CODE_SESSION_ID), --repo <path> (default the current folder).
 
 Stages: A = grill, plan; B = build; C = deploy, verify; D = review, retro. Moving forward into a
@@ -15,6 +16,11 @@ writing the handoff, running this script and offering a fresh session. Going bac
 phase (a loop) never ends a session. A scope change found after a later stage (new behaviour, not a
 review fix) uses `reopen`: it ends this session, so the change re-runs build, verify, review and retro
 in fresh sessions with their own checks, instead of being built from an old or side session.
+
+`finish` is refused before the retro phase, and while a `claude/retro-*` branch (local or origin) in
+the core or an installed pack (<claude home>/workflow-packs; CLAUDE_HOME and WORKFLOW_CORE override)
+is not merged into that repository's origin/main (or main without a remote): a retro's fixes only
+count once they ship.
 
 Advancing to deploy or later is refused while <ticket>-plan.json exists without a matching
 <ticket>-proof.json, checked the way implement-spec's drive.py checks it.
@@ -128,6 +134,9 @@ def cmd_start(run, session):
             fail("this session's stage is over; carry on in a fresh session")
     else:
         state = {"run": run.spec, "phase": "grill", "stage": "A", "sessions": [], "ended_sessions": [], "stay": []}
+    if state.get("finished"):
+        print(f"{run.spec}: finished on {state['finished']}; nothing left to run.")
+        return
     if session not in state["sessions"]:
         state["sessions"].append(session)
     run.save(state)
@@ -195,6 +204,47 @@ def cmd_reopen(run, session, phase):
           f"Until then the stage-guard hook blocks every other tool in this session.")
 
 
+def retro_repos():
+    core = os.environ.get("WORKFLOW_CORE") or os.path.dirname(SKILLS)
+    record = os.path.join(os.environ.get("CLAUDE_HOME") or os.path.expanduser("~/.claude"), "workflow-packs")
+    packs = []
+    if os.path.exists(record):
+        with open(record) as f:
+            packs = [line.strip() for line in f if line.strip()]
+    return [core, *packs]
+
+
+def unmerged_retro_branches():
+    out = []
+    for repo in retro_repos():
+        git = ["git", "-C", repo]
+        if subprocess.run([*git, "rev-parse", "--git-dir"], capture_output=True).returncode:
+            continue
+        has_origin = not subprocess.run([*git, "rev-parse", "--verify", "-q", "origin/main"], capture_output=True).returncode
+        main = "origin/main" if has_origin else "main"
+        r = subprocess.run([*git, "for-each-ref", "--format=%(refname:short)", "--no-merged", main,
+                            "refs/heads/claude/retro-*", "refs/remotes/origin/claude/retro-*"],
+                           capture_output=True, text=True)
+        out += [f"{repo}: {b} (not in {main})" for b in r.stdout.split()]
+    return out
+
+
+def cmd_finish(run, session):
+    state = run.load()
+    if ended(state, session):
+        fail("this session's stage is over; carry on in a fresh session")
+    if state["phase"] != "retro":
+        fail(f"finish closes the retro; the run is at {state['phase']}")
+    branches = unmerged_retro_branches()
+    if branches:
+        fail("a retro's fixes are not merged, so the run can't close. Fetch, then merge each branch "
+             "(or delete it if its work landed another way), and move a lesson to applied/ only once merged:\n- "
+             + "\n- ".join(branches))
+    state["finished"] = date.today().isoformat()
+    run.save(state)
+    print(f"{run.spec}: finished; the retro's fixes are merged.")
+
+
 def template_headings():
     with open(HANDOFF_TEMPLATE) as f:
         return re.findall(r"^## .+$", f.read(), flags=re.M)
@@ -229,7 +279,7 @@ def cmd_stay(run, session):
 
 def main(argv):
     p = argparse.ArgumentParser(prog="stage.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["start", "advance", "check", "stay", "reopen"])
+    p.add_argument("command", choices=["start", "advance", "check", "stay", "reopen", "finish"])
     p.add_argument("ticket")
     p.add_argument("phase", nargs="?", choices=PHASES)
     p.add_argument("--session", default=os.environ.get("CLAUDE_CODE_SESSION_ID"))
@@ -248,6 +298,8 @@ def main(argv):
         cmd_advance(run, a.session, a.phase)
     elif a.command == "reopen":
         cmd_reopen(run, a.session, a.phase)
+    elif a.command == "finish":
+        cmd_finish(run, a.session)
     elif a.command == "check":
         cmd_check(run)
     else:
