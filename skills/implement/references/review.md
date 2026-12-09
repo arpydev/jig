@@ -16,4 +16,4 @@ Fix only what the developer agrees to, then run the project's full checks (`sett
 
 - **Local-only changes**: list any in the working tree (personal endpoints, local config) and keep them out of what is committed.
 - **Stacked branch**: once the base PR's checks are green and it merges, rebase with `git rebase --onto <main> <base> <branch>`. State the command.
-- **PR description**: known limits (time zones, size caps) and tests left out on purpose, each with its reason, or reviewers report them as missing. When `<runData>/runs/<ticket>-pr.md` exists, put it in the body.
+- **PR description**: the commit's verb bullets only, no headings, diagrams or "Generated with Claude" line. Add one bullet per known limit or test left out on purpose only when a reviewer would otherwise report it as missing. Leave `<runData>/runs/<ticket>-pr.md` out of the body.

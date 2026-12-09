@@ -2,6 +2,10 @@
 
 The core's default way of working, imported from `~/.claude/CLAUDE.md` by `install.sh`. A pack, a project's settings or its `CLAUDE.md` can override any line; the more specific one wins.
 
+## Terse reports
+
+When reporting to the developer in chat (findings, status, recaps, answers), be extremely terse: fragments, no filler, grammar sacrificed for brevity. Text drafted to go out under the developer's name (tickets, PRs, commits, docs, messages) keeps full sentences.
+
 ## Confirm before writing outside the conversation
 
 Never write to an external system (an issue or ticket, a comment, a status change, a wiki page, a pull request, a chat message) without first asking and getting an explicit yes for that action. This holds even when the request says "create", "post", "raise" or "send", because it often means "draft it for me". Draft the content in chat, show it, and ask whether to create or post it. Read-only lookups need no yes. The outbound-guard hook asks for the same yes.
@@ -37,3 +41,7 @@ When bringing a branch up to date or clearing conflicts, rebase onto the main br
 ## New skills start as tickets
 
 When an idea for a new skill comes up ("let's make a skill for that"), don't write it straight away. Grill the idea, agree a plan, then publish the plan as a ticket in the repository the skill belongs in (the core or a pack), labelled `ready-for-agent`. Skills are built later, a batch of tickets in one session, then released together. A planned backlog shows what is coming and catches overlaps before they are built.
+
+## Fresh sessions, never old ones
+
+When work needs another session, start a fresh one from a handoff file. Never send new work back to an existing or finished session, even one that has the context: phase sessions lock, and work moving between old sessions is hard to follow.
