@@ -231,6 +231,21 @@ class PublicPush(unittest.TestCase):
         self.commit("notes.md", "AcmeCorp\n")
         self.assertEqual(self.push()["permissionDecision"], "ask")
 
+    def test_an_exact_case_line_lets_other_cases_through(self):
+        self.denylist("=Bridge\n=ABC\n")
+        self.commit("notes.md", "const db = bridge(url); let abc = 0; import 'bridge-redis'\n")
+        self.assertEqual(self.push()["permissionDecision"], "ask")
+
+    def test_an_exact_case_line_denies_its_own_case(self):
+        self.denylist("=Bridge\n=ABC\n")
+        self.commit("notes.md", "Built for Bridge\n")
+        self.assertEqual(self.push()["permissionDecision"], "deny")
+
+    def test_an_exact_case_line_denies_a_ticket_key(self):
+        self.denylist("=Bridge\n=ABC\n")
+        self.commit("notes.md", "Fixed ABC-123\n")
+        self.assertEqual(self.push()["permissionDecision"], "deny")
+
     def test_word_joined_by_an_underscore_denies(self):
         self.denylist("AcmeCorp\n")
         self.commit("notes.md", "see acmecorp_api\n")

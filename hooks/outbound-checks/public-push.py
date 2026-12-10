@@ -3,7 +3,8 @@
 The denylist is outbound-denylist.txt at the root of each pack listed in <claude home>/workflow-packs
 (<claude home> is $CLAUDE_HOME or ~/.claude), one word or phrase per line, # for comment lines, so
 the names stay in the private pack. A word matches in any case unless a letter or digit touches it,
-so acme_api matches acme but acmeapi doesn't.
+so acme_api matches acme but acmeapi doesn't. A line starting with = matches only in its exact case,
+for a name that is also a common word: =Bridge denies Bridge but lets a library's bridge() through.
 
 Which repositories are checked: when a pack lists its owners (GitHub, Bitbucket or GitLab) in outbound-owners.txt (same
 format), every repository whose owner isn't listed, public or private, or whose owner can't be read
@@ -148,11 +149,16 @@ def sent_files(args, here):
     return texts
 
 
+def word_pattern(word):
+    """A denylist line as a regex: =Word matches only in that exact case, anything else in any case."""
+    return f"(?-i:{re.escape(word[1:])})" if word.startswith("=") else re.escape(word)
+
+
 def check(text, cwd):
     words = pack_lines("outbound-denylist.txt")
     if not words or not cwd:
         return None
-    pattern = re.compile(r"(?<![^\W_])(" + "|".join(re.escape(w) for w in words) + r")(?![^\W_])", re.I)
+    pattern = re.compile(r"(?<![^\W_])(" + "|".join(word_pattern(w) for w in words) + r")(?![^\W_])", re.I)
     target = push_target(text, cwd)
     if target:
         folder, remote = target
