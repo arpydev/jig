@@ -473,7 +473,7 @@ def report(paths, scripts_only=False, scripts=None):
 
 def main(argv):
     if argv[:1] == ["--checked"] and len(argv) == 2:
-        print(trial.checked(argv[1]))
+        print(trial.checked(os.path.expanduser(argv[1])))
         return
     if argv[:1] == ["--record"]:
         baseline = "--baseline" in argv
@@ -483,7 +483,7 @@ def main(argv):
         missing = [p for p in rest[2:] if not os.path.isfile(p)]
         if missing:
             sys.exit(f"No such transcript: {', '.join(missing)}")
-        print(trial.record(rest[0], rest[1], lambda: explore(rest[2:])["cost"], baseline))
+        print(trial.record(os.path.expanduser(rest[0]), rest[1], lambda: explore(rest[2:])["cost"], baseline))
         return
     scripts_only = "--scripts-only" in argv
     paths = [a for a in argv if a != "--scripts-only"]

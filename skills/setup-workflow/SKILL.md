@@ -12,12 +12,12 @@ Scripts prove what they can. Ask the developer only what they can't.
 2. Draft the settings from the facts, in the format in [references/settings.md](references/settings.md):
    - `tracker`: `github` when `githubRepo` is set; otherwise ask.
    - `worktreeSetup`: what a fresh worktree needs before it builds (installing packages, copying ignored files such as `.env.local` from `$MAIN`, the main checkout), starting from the `packageManager` `detect.py` reports; leave it out when nothing is needed.
-   - `checks`: the `check` package script if there is one, run with the package manager; otherwise ask.
+   - `checks`: the `check` package script if there is one, run with the package manager; otherwise ask. In a new repository with no check command yet, ask what it will be and record that: the first ticket creates it, and implement-spec starts that run with `drive.py start --bootstrap`.
    - `docs`: the found glossary and ADR folder; otherwise `GLOSSARY.md` and `docs/adr`.
    - `verifySkill`: the found `verify-*` skill; otherwise `verify-<repository name>`.
 3. Ask in one message, each with a recommendation:
    - Is this a team repository? Team means `committed: false`, and the glossary and ADRs go outside the repository.
-   - Where should run data go? Recommend `.claude/workflow-runs`.
+   - Where should run data go? Recommend `~/.jig/runs/<repository name>` (why: `runData` in the settings reference).
    - Which pack project skills does this repository use (`packProjectSkills`)? Recommend those already in `linkedSkills`.
    - Which tracker does this project use? Recommend GitHub. Then agree `tracker.tickets`: how one ticket is read, and how a spec's tickets and their blockers are read, as a command or an instruction covering both. For GitHub, recommend `gh` with the repository's native issue dependencies. Jira or any other tracker (kind `other`) gets its own setup: work out with the developer how one ticket, and a spec's tickets with blockers, are read, and record that.
    - How many implementer subagents may run at once (`implementers`)? Recommend 1 until a spec has run, then what the machine's test suites allow side by side.

@@ -86,6 +86,11 @@ class StageBase(unittest.TestCase):
         with open(os.path.join(self.runs, "7-handoff.md"), "w") as f:
             f.write(text)
 
+    def handover(self, phase, session="s1"):
+        """Write the handoff for <phase>, then advance into it: a new stage needs the handoff first."""
+        self.write_handoff(GOOD_HANDOFF.replace("next is build", f"next is {phase}"))
+        return self.ok("advance", "7", phase, session=session)
+
 
 class StartTest(StageBase):
     def test_start_creates_state_and_friction_log_and_names_the_phase(self):
@@ -102,7 +107,7 @@ class StartTest(StageBase):
 
     def test_start_in_a_new_session_resumes_and_points_at_the_handoff(self):
         self.begin()
-        self.ok("advance", "7", "build")
+        self.handover("build")
         out = self.ok("start", "7", session="s2")
         self.assertEqual(self.state()["sessions"], ["s1", "s2"])
         self.assertEqual(self.state()["phase"], "build")
@@ -123,7 +128,7 @@ class StartTest(StageBase):
 
     def test_start_refuses_in_a_session_whose_stage_ended(self):
         self.begin()
-        self.ok("advance", "7", "build")
+        self.handover("build")
         self.assertIn("fresh session", self.refused("start", "7"))
 
     def test_needs_a_session_id(self):
@@ -141,20 +146,44 @@ class AdvanceTest(StageBase):
         self.assertIn("references/plan.md", out)
         self.assertEqual(self.state()["ended_sessions"], [])
 
-    def test_advance_into_a_new_stage_ends_the_session_and_prints_the_handoff_steps(self):
+    def test_advance_into_a_new_stage_needs_the_handoff_first_and_keeps_the_session_until_then(self):
         self.begin()
-        out = self.ok("advance", "7", "build")
+        err = self.refused("advance", "7", "build")
+        self.assertIn("write the handoff before this session ends", err)
+        self.assertIn("references/handoff.md", err)
+        self.assertIn("next is build", err)
+        self.assertIn("missing", err)
+        self.assertEqual((self.state()["phase"], self.state()["ended_sessions"]), ("grill", []))
+        self.write_handoff(GOOD_HANDOFF.replace("next is build", "next is verify"))
+        self.assertIn("'next is build'", self.refused("advance", "7", "build"))
+        self.assertEqual(self.state()["ended_sessions"], [])
+
+    def test_advance_into_a_new_stage_with_the_handoff_ends_the_session_and_prints_the_brief(self):
+        self.begin()
+        out = self.handover("build")
         self.assertEqual(self.state()["ended_sessions"], ["s1"])
         self.assertEqual(self.state()["stage"], "B")
+        self.assertIn("Handoff OK", out)
+        self.assertIn("stage.py start 7", out)
         self.assertIn("7-handoff.md", out)
-        self.assertIn("references/handoff.md", out)
-        self.assertIn("stage.py check 7", out)
+
+    def test_the_last_stages_handoff_is_refused(self):
+        self.begin()
+        self.handover("build")
+        self.ok("start", "7", session="s2")
+        self.write_handoff(GOOD_HANDOFF.replace("next is build", "next is deploy"))
+        when = self.state()["handoff_time"]
+        os.utime(os.path.join(self.runs, "7-handoff.md"), (when, when))
+        self.assertIn("last stage's handoff", self.refused("advance", "7", "deploy", session="s2"))
+        self.assertEqual(self.state()["phase"], "build")
+        self.handover("deploy", session="s2")
+        self.assertEqual(self.state()["phase"], "deploy")
 
     def test_looping_back_keeps_the_session(self):
         self.begin()
-        self.ok("advance", "7", "build")
+        self.handover("build")
         self.ok("start", "7", session="s2")
-        self.ok("advance", "7", "verify", session="s2")
+        self.handover("verify", session="s2")
         self.ok("start", "7", session="s3")
         out = self.ok("advance", "7", "build", session="s3")
         self.assertIn("same session", out)
@@ -164,9 +193,9 @@ class AdvanceTest(StageBase):
     def test_the_state_keeps_which_phases_each_session_ran(self):
         self.begin()
         self.ok("advance", "7", "plan")
-        self.ok("advance", "7", "build")
+        self.handover("build")
         self.ok("start", "7", session="s2")
-        self.ok("advance", "7", "deploy", session="s2")
+        self.handover("deploy", session="s2")
         self.assertEqual(self.state()["phases_of"], {"s1": ["grill", "plan"], "s2": ["build"]})
 
     def test_advance_refuses_an_unknown_phase(self):
@@ -175,7 +204,7 @@ class AdvanceTest(StageBase):
 
     def test_advance_refuses_in_a_session_whose_stage_ended(self):
         self.begin()
-        self.ok("advance", "7", "build")
+        self.handover("build")
         self.refused("advance", "7", "deploy")
 
     def test_advance_without_a_plan_diagram_carries_on(self):
@@ -225,26 +254,35 @@ class KnowledgeTest(StageBase):
 class ReopenTest(StageBase):
     def at_review(self):
         self.begin()
-        self.ok("advance", "7", "build")
+        self.handover("build")
         self.ok("start", "7", session="s2")
-        self.ok("advance", "7", "deploy", session="s2")
+        self.handover("deploy", session="s2")
         self.ok("start", "7", session="s3")
-        self.ok("advance", "7", "review", session="s3")
+        self.handover("review", session="s3")
         self.ok("start", "7", session="s4")
+
+    def test_reopen_needs_the_handoff_first(self):
+        self.at_review()
+        err = self.refused("reopen", "7", "build", session="s4")
+        self.assertIn("acceptance criterion", err)
+        self.assertIn("'next is build'", err)
+        self.assertEqual(self.state()["phase"], "review")
+        self.assertNotIn("s4", self.state()["ended_sessions"])
 
     def test_reopen_goes_back_and_ends_the_session(self):
         self.at_review()
+        self.write_handoff(GOOD_HANDOFF)
         out = self.ok("reopen", "7", "build", session="s4")
         self.assertEqual((self.state()["phase"], self.state()["stage"]), ("build", "B"))
         self.assertIn("s4", self.state()["ended_sessions"])
-        self.assertIn("stage.py check 7", out)
-        self.assertIn("acceptance criterion", out)
+        self.assertIn("stage.py start 7", out)
         self.refused("start", "7", session="s4")
         self.ok("start", "7", session="s5")
 
     def test_reopen_ends_a_stay_session_too(self):
         self.at_review()
         self.ok("stay", "7", session="s4")
+        self.write_handoff(GOOD_HANDOFF)
         self.ok("reopen", "7", "build", session="s4")
         self.assertIn("s4", self.state()["ended_sessions"])
         self.assertNotIn("s4", self.state()["stay"])
@@ -259,9 +297,14 @@ class ReopenTest(StageBase):
 
 
 class CheckTest(StageBase):
+    def at_build(self):
+        """At the build phase in a session that stays, so no handoff was needed to get there."""
+        self.ok("stay", "7")
+        self.ok("advance", "7", "build")
+
     def test_check_passes_a_good_handoff_and_prints_the_brief(self):
         self.begin()
-        self.ok("advance", "7", "build")
+        self.at_build()
         self.write_handoff(GOOD_HANDOFF)
         out = self.ok("check", "7", session=None)
         self.assertIn("stage.py start 7", out)
@@ -269,25 +312,25 @@ class CheckTest(StageBase):
 
     def test_check_refuses_a_missing_heading(self):
         self.begin()
-        self.ok("advance", "7", "build")
+        self.at_build()
         self.write_handoff(GOOD_HANDOFF.replace("## Done so far\n", ""))
         self.assertIn("## Done so far", self.refused("check", "7"))
 
     def test_check_refuses_the_wrong_phase(self):
         self.begin()
-        self.ok("advance", "7", "build")
+        self.at_build()
         self.write_handoff(GOOD_HANDOFF.replace("next is build", "next is verify"))
         self.assertIn("next is build", self.refused("check", "7"))
 
     def test_check_refuses_a_handoff_over_6_kb(self):
         self.begin()
-        self.ok("advance", "7", "build")
+        self.at_build()
         self.write_handoff(GOOD_HANDOFF + "x" * 6000)
         self.assertIn("6", self.refused("check", "7"))
 
     def test_check_refuses_a_missing_handoff(self):
         self.begin()
-        self.ok("advance", "7", "build")
+        self.at_build()
         self.assertIn("missing", self.refused("check", "7"))
 
     def test_check_headings_come_from_the_template(self):
@@ -356,7 +399,7 @@ class FinishTest(StageBase):
 class StayTest(StageBase):
     def test_stay_keeps_the_session_for_the_rest_of_the_run(self):
         self.begin()
-        self.ok("advance", "7", "build")
+        self.handover("build")
         self.ok("stay", "7")
         self.assertEqual(self.state()["ended_sessions"], [])
         out = self.ok("advance", "7", "review")

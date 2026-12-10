@@ -136,7 +136,7 @@ def write(run_data, run, section):
 def main(argv):
     if len(argv) < 3:
         sys.exit("Usage: cost.py <runData> <run> <session.jsonl> [<session.jsonl> ...]")
-    run_data, run, paths = argv[0], argv[1], argv[2:]
+    run_data, run, paths = os.path.expanduser(argv[0]), argv[1], argv[2:]
     missing = [p for p in paths if not os.path.isfile(p)]
     if missing:
         sys.exit(f"No such transcript: {', '.join(missing)}")

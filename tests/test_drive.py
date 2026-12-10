@@ -284,6 +284,7 @@ class RetroLeversTest(RunRepo):
         r = self.drive("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.assertEqual(r.returncode, 1)
         self.assertIn("the base fails its checks", r.stderr)
+        self.assertNotIn("--bootstrap", r.stderr)
         self.assertFalse(os.path.exists(os.path.join(self.runs, "s1-state.json")))
         integ = os.path.join(self.root, ".claude", "worktrees", "s1-integration")
         git("rm", "-q", "broken", cwd=integ)
@@ -489,6 +490,72 @@ class DiagramTest(RunRepo):
         self.assertIsNotNone(details, pr)
         self.assertIn('n1["Check"]', details.group(1))
         self.assertIn("class n1 added", details.group(1))
+
+
+class BootstrapTest(RunRepo):
+    """A new repository whose first ticket creates the check command: `start --bootstrap <ticket>`."""
+
+    SCAFFOLD = [{"id": "1", "title": "Scaffold", "touches": ["check"]},
+                {"id": "2", "title": "Model", "blockedBy": ["1"], "touches": ["src/model"]},
+                {"id": "3", "title": "Page", "blockedBy": ["2"], "touches": ["src/page"]}]
+
+    def setUp(self):
+        super().setUp()
+        self.write(".claude/workflow.json", json.dumps(dict(SETTINGS, checks="./check")))
+        git("add", ".", cwd=self.root)
+        git("commit", "-q", "--amend", "-m", "init", cwd=self.root)
+        self.scaffold = self.write("scaffold.json", json.dumps(self.SCAFFOLD))
+        self.integ = os.path.join(self.root, ".claude", "worktrees", "s1-integration")
+
+    def decisions(self):
+        with open(os.path.join(self.runs, "s1-decisions.md")) as f:
+            return f.read()
+
+    def test_a_new_base_failing_its_checks_names_bootstrap_and_the_unblocked_ticket(self):
+        r = self.drive("start", "s1", "--tickets", self.scaffold, "--base", "main")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("--bootstrap 1", r.stderr)
+        self.assertIn("confirm", r.stderr)
+
+    def test_bootstrap_skips_the_base_check_and_setup_until_its_ticket_merges(self):
+        out = self.ok("start", "s1", "--tickets", self.scaffold, "--base", "main", "--bootstrap", "1")
+        self.assertIn("bootstrap", out)
+        self.assertIn("skipped the base checks once", self.decisions())
+        self.assertIn("3 now blocked by bootstrap ticket 1", self.decisions())
+        self.assertEqual(self.state()["tickets"]["3"]["blockedBy"], ["2", "1"])
+        self.assertEqual(re.findall(r"^start (\d+)", self.ok("next", "s1"), re.M), ["1"])
+        self.assertFalse(os.path.exists(os.path.join(self.integ, "setup-ran")))
+        self.ok("worktree", "s1", "1")
+        wt = self.state()["tickets"]["1"]["worktree"]
+        self.assertFalse(os.path.exists(os.path.join(wt, "setup-ran")))
+        self.assertEqual(self.drive("checks", "s1", "1").returncode, 1)
+        check = self.write("check", "#!/bin/sh\ntest -e setup-ran\n", base=wt)
+        os.chmod(check, 0o755)
+        git("add", "check", cwd=wt)
+        git("commit", "-q", "-m", "check", cwd=wt)
+        self.write("setup-ran", "by hand\n", base=wt)
+        self.ok("checks", "s1", "1")
+        self.ok("report", "s1", "1", self.write("r.md", "PASS\n"))
+        self.ok("merge", "s1", "1", "--approved")
+        with open(os.path.join(self.integ, "setup-ran")) as f:
+            self.assertEqual(f.read().strip(), self.root)
+        self.ok("worktree", "s1", "2")
+        self.assertTrue(os.path.exists(os.path.join(self.state()["tickets"]["2"]["worktree"], "setup-ran")))
+
+    def test_bootstrap_is_refused_when_the_base_already_passes(self):
+        self.write(".claude/workflow.json", json.dumps(SETTINGS), commit=True)
+        r = self.drive("start", "s1", "--tickets", self.scaffold, "--base", "main", "--bootstrap", "1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("already passes its checks", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.runs, "s1-state.json")))
+        self.ok("start", "s1", "--tickets", self.scaffold, "--base", "main")
+        self.assertTrue(os.path.exists(os.path.join(self.integ, "setup-ran")))
+
+    def test_bootstrap_must_name_a_ticket_with_no_blockers(self):
+        for tid in ("9", "2"):
+            r = self.drive("start", "s1", "--tickets", self.scaffold, "--base", "main", "--bootstrap", tid)
+            self.assertEqual(r.returncode, 1, tid)
+            self.assertFalse(os.path.isdir(self.integ), tid)
 
 
 class PrBodyTemplateTest(unittest.TestCase):

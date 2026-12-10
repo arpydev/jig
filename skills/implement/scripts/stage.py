@@ -5,17 +5,19 @@ Usage (run from the repository, or pass --repo):
   stage.py start   <ticket>          every session, first: create or resume the run
   stage.py knowledge <ticket> <path...>  in the grill: the knowledge map's status for the paths the work touches
   stage.py advance <ticket> <phase>  at each approved checkpoint (<phase> is the phase starting)
-  stage.py check   <ticket>          once the handoff is written: check it and print the brief
+  stage.py check   <ticket>          check the handoff and print the brief
   stage.py stay    <ticket>          only when the developer says to stay in this session
   stage.py reopen  <ticket> <phase>  a scope change after a later stage: back to <phase> in fresh sessions
   stage.py finish  <ticket>          at the end of the retro: close the run
 Options: --session <id> (default CLAUDE_CODE_SESSION_ID), --repo <path> (default the current folder).
 
 Stages: A = grill, plan; B = build; C = deploy, verify; D = review, retro. Moving forward into a
-new stage marks this session as ended, and the stage-guard hook then blocks every tool except
-writing the handoff, running this script and offering a fresh session. Going back to an earlier
+new stage needs the handoff written first (it must pass `check` for the new phase and be newer than
+the last stage end), so a session that can't write it finds out while it can still act. Then it
+marks this session as ended, and the stage-guard hook blocks every tool except writing the
+friction log, running this script and offering a fresh session. Going back to an earlier
 phase (a loop) never ends a session. A scope change found after a later stage (new behaviour, not a
-review fix) uses `reopen`: it ends this session, so the change re-runs build, verify, review and retro
+review fix) uses `reopen`: it also needs the handoff first and ends this session, so the change re-runs build, verify, review and retro
 in fresh sessions with their own checks, instead of being built from an old or side session.
 
 `finish` is refused before the retro phase, and while a `claude/retro-*` branch (local or origin) in
@@ -200,22 +202,18 @@ def cmd_advance(run, session, phase):
         if problem:
             fail(f"can't advance to {phase}: {problem}")
     old, new = state["stage"], STAGE_OF[phase]
-    state["phase"], state["stage"] = phase, new
     ends = new > old and session not in state["stay"]
     if ends:
+        require_handoff(run, state, phase, f"stage {old} ends here and the {phase} phase runs in a fresh session")
         state["ended_sessions"].append(session)
-    else:
+    state["phase"], state["stage"] = phase, new
+    if not ends:
         note_phase(state, session)
     run.save(state)
     if not ends:
         print(f"{run.spec}: {phase} phase (stage {new}), same session. Read now: {READ[phase]}")
         return
-    print(f"{run.spec}: stage {old} is over; the {phase} phase runs in a fresh session.\n"
-          f"1. Overwrite {run.handoff} from the template in {HANDOFF_TEMPLATE}; "
-          f"'Read first' names {READ[phase]}.\n"
-          f"2. Run `python3 {SCRIPT} check {run.spec}`.\n"
-          f"3. Offer the fresh session with the brief it prints (a fresh context, never a fork).\n"
-          f"Until then the stage-guard hook blocks every other tool in this session.")
+    print(f"{run.spec}: stage {old} is over; the {phase} phase runs in a fresh session.\n{handover(run, phase)}")
 
 
 def cmd_reopen(run, session, phase):
@@ -224,19 +222,15 @@ def cmd_reopen(run, session, phase):
         fail("this session's stage is over; carry on in a fresh session")
     if PHASES.index(phase) >= PHASES.index(state["phase"]):
         fail(f"reopen goes back: {phase} is not before the current {state['phase']} phase; use advance")
+    require_handoff(run, state, phase, f"reopening at {phase} runs it in a fresh session; the handoff holds the "
+                    f"agreed scope change and any acceptance criterion it changes, with the new wording drafted")
     state["phase"], state["stage"] = phase, STAGE_OF[phase]
     if session not in state["ended_sessions"]:
         state["ended_sessions"].append(session)
     state["stay"] = [s for s in state["stay"] if s != session]
     run.save(state)
     print(f"{run.spec}: reopened at the {phase} phase (stage {state['stage']}); it runs in a fresh session, "
-          f"then every later phase runs again, review and retro included.\n"
-          f"1. Overwrite {run.handoff} from the template in {HANDOFF_TEMPLATE}: the agreed scope change, "
-          f"any acceptance criterion it changes (draft the new wording for the ticket), and 'Read first' "
-          f"names {READ[phase]}.\n"
-          f"2. Run `python3 {SCRIPT} check {run.spec}`.\n"
-          f"3. Offer the fresh session with the brief it prints (a fresh context, never a fork or an old session).\n"
-          f"Until then the stage-guard hook blocks every other tool in this session.")
+          f"then every later phase runs again, review and retro included.\n{handover(run, phase)}")
 
 
 def retro_repos():
@@ -291,22 +285,50 @@ def template_headings():
         return re.findall(r"^## .+$", f.read(), flags=re.M)
 
 
-def cmd_check(run):
-    state = run.load()
+def handoff_problems(run, phase, since=None):
+    """What stops the handoff from handing over to <phase>; empty when it is ready.
+    <since> is the handoff's time at the last stage end: a handoff no newer is the old one."""
     if not os.path.exists(run.handoff):
-        fail(f"{run.handoff} is missing")
+        return [f"{run.handoff} is missing"]
     with open(run.handoff, "rb") as f:
         raw = f.read()
     text = raw.decode("utf-8", errors="ignore")
     problems = [f"missing heading '{h}'" for h in template_headings() if not re.search(rf"^{re.escape(h)}\s*$", text, re.M)]
-    if f"next is {state['phase']}" not in text.split("\n", 1)[0]:
-        problems.append(f"the first line must say 'next is {state['phase']}'")
+    if f"next is {phase}" not in text.split("\n", 1)[0]:
+        problems.append(f"the first line must say 'next is {phase}'")
     if len(raw) > HANDOFF_MAX_BYTES:
         problems.append(f"{len(raw)} bytes; keep it under 6 KB ({HANDOFF_MAX_BYTES} bytes): "
                         "what the next stage needs, not how you got there")
+    if since is not None and os.path.getmtime(run.handoff) <= since:
+        problems.append("it is the last stage's handoff; overwrite it for this one")
+    return problems
+
+
+def require_handoff(run, state, phase, why):
+    """Refuse to end the session until the handoff for <phase> is written, then note its time.
+    The write happens before the session locks, so a session that can't write it isn't stuck."""
+    problems = handoff_problems(run, phase, state.get("handoff_time"))
+    if problems:
+        fail(f"{why}, so write the handoff before this session ends:\n"
+             f"1. Overwrite {run.handoff} from the template in {HANDOFF_TEMPLATE}; the first line says "
+             f"'next is {phase}' and 'Read first' names {READ[phase]}.\n"
+             f"2. Rerun this command.\n"
+             f"If writing it is blocked, this session can't write the run data: tell the developer, and see "
+             f"runData in setup-workflow's references/settings.md.\nNot ready yet:\n- " + "\n- ".join(problems))
+    state["handoff_time"] = os.path.getmtime(run.handoff)
+
+
+def handover(run, phase):
+    return (f"Handoff OK. Offer the fresh session with this brief (a fresh context, never a fork or an old "
+            f"session):\n{brief(run, phase)}\nThe stage-guard hook now blocks every other tool in this session.")
+
+
+def cmd_check(run):
+    state = run.load()
+    problems = handoff_problems(run, state["phase"])
     if problems:
         fail("handoff not ready:\n- " + "\n- ".join(problems))
-    print(f"Handoff OK ({len(raw)} bytes). Brief for the fresh session:\n{brief(run, state['phase'])}")
+    print(f"Handoff OK ({os.path.getsize(run.handoff)} bytes). Brief for the fresh session:\n{brief(run, state['phase'])}")
 
 
 def cmd_stay(run, session):

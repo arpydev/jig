@@ -12,6 +12,7 @@ Read the feature's row before exploring. If a run had to explore or found a row 
 | Feature | Code | Tests | How to check |
 |---|---|---|---|
 | implement-spec driver | `skills/implement-spec/scripts/drive.py` | `tests/test_drive.py` | `python3 -m unittest tests.test_drive` |
+| implement stages and stage guard | `skills/implement/scripts/stage.py`, `hooks/stage-guard.py` | `tests/test_stage.py`, `tests/test_hooks.py` (`StageGuard`) | `python3 -m unittest tests.test_stage tests.test_hooks` |
 | Grade ledger and transcripts | `skills/grade-run/scripts/` | `tests/test_grade_run.py` | `python3 -m unittest tests.test_grade_run` |
 | Retro lookups and timing | `skills/retro/scripts/lookups.py`, `skills/retro/scripts/trial.py`, `skills/retro/scripts/timing.py` (shares `lookups.scan()` and `scripts_in()`), `skills/retro/scripts/cost.py` (uses `timing.tokens_of()`) | `tests/test_lookups.py`, `tests/test_trial.py`, `tests/test_timing.py`, `tests/test_cost.py` | `(cd tests && python3 -m unittest test_lookups test_trial test_timing test_cost)` (`test_trial` imports `test_lookups`) |
 | Workflow settings, detect, ratchet, parallel tests | `skills/setup-workflow/scripts/` | `tests/test_setup_workflow.py`, `tests/test_ratchet.py`, `tests/test_parallel_tests.py` | `python3 -m unittest tests.test_setup_workflow tests.test_ratchet tests.test_parallel_tests` |

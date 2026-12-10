@@ -13,12 +13,39 @@ alone. Entries it wrote are recorded in <home>/workflow-hooks.json with the hook
 from; an entry it wrote that its hooks.json no longer lists is removed. Entries it didn't write
 are never touched, and neither are entries from a hooks.json not named in this run.
 --remove-all removes every entry it wrote, whichever hooks.json it came from (uninstall.sh).
+
+It also adds ~/.jig/runs, the default run data folder, to permissions.additionalDirectories, so a
+session in any project writes its run records without a prompt; --remove-all takes it out again.
 """
 import json
 import os
 import sys
 
 RECORD = "workflow-hooks.json"
+
+
+def run_data_dir():
+    return os.path.join(os.path.expanduser("~"), ".jig", "runs")
+
+
+def merge_run_data_dir(settings, remove):
+    """Add (or with <remove>, take out) the run data folder in additionalDirectories; return the line to print."""
+    folder = run_data_dir()
+    if remove:
+        dirs = settings.get("permissions", {}).get("additionalDirectories", [])
+        if folder not in dirs:
+            return None
+        dirs.remove(folder)
+        if not dirs:
+            del settings["permissions"]["additionalDirectories"]
+            if not settings["permissions"]:
+                del settings["permissions"]
+        return f"removed   additionalDirectories: {folder}"
+    dirs = settings.setdefault("permissions", {}).setdefault("additionalDirectories", [])
+    if folder in dirs:
+        return f"ok        additionalDirectories: {folder}"
+    dirs.append(folder)
+    return f"added     additionalDirectories: {folder}"
 
 
 def hooks_dir(home):
@@ -124,6 +151,9 @@ def main(argv):
     if remove_all:
         sources = sorted({r["source"] for r in old})
     record, lines = merge(settings, old, sources, [] if remove_all else wanted(sources, home))
+    line = merge_run_data_dir(settings, remove_all)
+    if line:
+        lines.append(line)
     for line in lines:
         print(("would be " + line) if dry and not line.startswith("ok") else line)
     if not dry:

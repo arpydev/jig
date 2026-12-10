@@ -12,7 +12,7 @@ Each repository has one `.claude/workflow.json` in its main checkout. Core skill
   "worktreeSetup": "pnpm install --frozen-lockfile && cp \"$MAIN/.env.local\" .",
   "ratchet": "scripts/ratchet.py",
   "docs": { "glossary": "GLOSSARY.md", "adr": "docs/adr" },
-  "runData": ".claude/workflow-runs",
+  "runData": "~/.jig/runs/myapp",
   "verifySkill": "verify-myapp",
   "models": { "correctnessReviewer": "sonnet" },
   "steps": { "grill": ["docs/agents/grill-questions.md"] }
@@ -29,7 +29,7 @@ Each repository has one `.claude/workflow.json` in its main checkout. Core skill
 | `workerAgent` | Optional, default `worker`. The agent a skill starts for one narrow, well-briefed task. `check` fails when no agent of that name is installed. |
 | `ratchet` | Optional. Where the repository's copy of `ratchet.py` is. `check` fails when it differs from the core's copy. |
 | `docs` | Where the glossary and ADRs are. A path outside the repository keeps them out of git. |
-| `runData` | Where friction logs, handoffs, grades and the ledger go. |
+| `runData` | Where friction logs, handoffs, grades and the ledger go. Default `~/.jig/runs/<repository name>`, outside any checkout: the desktop app blocks a session started by another session into the same folder from editing that folder's `.claude/`, so stage handovers there get stuck. |
 | `verifySkill` | The project's verification skill. |
 | `models` | Optional overrides of the core's model per role: `session`, `sonnet`, `opus` or `haiku`. The roles and their defaults are in `ROLES` in `settings.py`; skills read them with `settings.py model <role>`. |
 | `projectSkills` | Optional. Pack skills this repository uses, as paths to their folders. `settings.py link` links them into `.claude/skills`. A pack names them in its `pack.json`, and `install.sh` doesn't install them for every repository. |

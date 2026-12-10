@@ -103,7 +103,7 @@ End with a one-line summary: total findings per axis, and the worst issue _withi
 
 ### 6. Triage
 
-The caller triages, not the reviewers. Check every finding against the code yourself, and confirm it or say why it's wrong. Show the developer the rejected ones too, with your reason, so they can overrule you. Existing problems are reported, not silently fixed.
+The caller triages, not the reviewers. Check every finding yourself, and confirm it or say why it's wrong. Where the failure can be run (a command, a test, a dev server), reproduce it before calling it confirmed. A finding checked only by reading code is plausible, and say so, because the developer approves fixes on your word. Show the developer the rejected ones too, with your reason, so they can overrule you. Existing problems are reported, not silently fixed.
 
 Then two more checks:
 

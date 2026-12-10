@@ -78,14 +78,14 @@ Run `/setup-workflow` in the repository. Its scripts find what they can (the tra
   "tracker": { "kind": "github" },
   "checks": "pnpm check",
   "docs": { "glossary": "GLOSSARY.md", "adr": "docs/adr" },
-  "runData": ".claude/workflow-runs",
+  "runData": "~/.jig/runs/myapp",
   "verifySkill": "verify-myapp",
   "steps": { "retro": ["docs/agents/grading.md"] }
 }
 ```
 
 - In a team repository that hasn't adopted the workflow, set `committed` to `false`. The settings and the verification skill are then hidden with `.git/info/exclude`, and the core never stages them.
-- `runData` holds the friction logs, handoffs, grades and ledger. Run data always stays in the project, never in the core.
+- `runData` holds the friction logs, handoffs, grades and ledger, one folder per project and never in the core. It defaults to `~/.jig/runs/<repository name>`, outside any checkout, so stage sessions started by another session can write their handoffs.
 - `verifySkill` is the project's verification skill: how to check that each feature works, with a feature map. Setup writes a skeleton; each run that touches a feature fills in its entry.
 - Check the file at any time with `python3 ~/.claude/skills/setup-workflow/scripts/settings.py check`.
 

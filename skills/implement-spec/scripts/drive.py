@@ -5,8 +5,13 @@ The implement-spec skill starts the agents; this script does everything else and
 agent is needed. Run from anywhere inside the repository (or pass --repo). <spec> names the run.
 
   drive.py tickets --check <file>            validate a tickets file (see below)
-  drive.py start <spec> --tickets <file> --base <branch> [--branch <name>]
-                                             create the integration branch and its worktree
+  drive.py start <spec> --tickets <file> --base <branch> [--branch <name>] [--bootstrap <ticket>]
+                                             create the integration branch and its worktree; the
+                                             base must pass its checks. On a new repository whose
+                                             first ticket creates the check command, --bootstrap
+                                             skips that check once (logged), blocks every other
+                                             ticket on it, and holds worktreeSetup until it merges.
+                                             Refused when the base already passes
   drive.py next <spec>                       the tickets to start now, or what the run waits on
   drive.py worktree <spec> <ticket>          cut the ticket's branch and worktree from the
                                              integration tip and run the worktreeSetup command
@@ -299,13 +304,50 @@ def next_step(state):
 
 # ---------- commands ----------
 
-def setup_worktree(run, wt):
+def setup_problem(run, wt):
+    """Run the worktreeSetup command in wt; its failure as a message, or None."""
     setup = run.setting("worktreeSetup", "")
     if setup:
         r = subprocess.run(setup, shell=True, cwd=wt, capture_output=True, text=True,
                            env=dict(os.environ, MAIN=run.main))
         if r.returncode:
-            fail(f"worktreeSetup failed in {wt}:\n{(r.stdout + r.stderr)[-2000:]}")
+            return f"worktreeSetup failed in {wt}:\n{(r.stdout + r.stderr)[-2000:]}"
+    return None
+
+
+def setup_worktree(run, wt):
+    problem = setup_problem(run, wt)
+    if problem:
+        fail(problem)
+
+
+def awaiting_bootstrap(state, tid):
+    """True while tid is the run's bootstrap ticket and hasn't merged: worktreeSetup waits for it."""
+    return state.get("bootstrap") == tid and state["tickets"][tid]["status"] != "merged"
+
+
+def base_looks_new(run, base, code):
+    """No commits beyond the first, or the check command isn't there (the shell's 127)."""
+    return code == 127 or git("rev-list", "--count", base, cwd=run.main).stdout.strip() == "1"
+
+
+def bootstrap_hint(base, tickets):
+    free = [tid for tid, t in tickets.items() if not t["blockedBy"]]
+    which = (f"`--bootstrap {free[0]}` (ticket {free[0]} is the only one with no blockers)" if len(free) == 1
+             else f"`--bootstrap <ticket>` (tickets with no blockers: {', '.join(free)})")
+    return (f"\nThe base looks new (the check command isn't there yet, or {base} has only its first commit). "
+            f"If a ticket creates the check command, start again with {which}; confirm the ticket with the "
+            f"developer first.")
+
+
+def bootstrap_edges(tickets, boot):
+    """Block every other ticket on the bootstrap ticket; return the tickets that gained the edge."""
+    added = []
+    for tid, t in tickets.items():
+        if tid != boot and boot not in t["blockedBy"]:
+            t["blockedBy"].append(boot)
+            added.append(tid)
+    return added
 
 
 def start_friction_log(run, sessions):
@@ -333,33 +375,56 @@ def ticket_warnings(tickets, root):
     return out
 
 
-def cmd_start(run, tickets_file, base, branch):
+def cmd_start(run, tickets_file, base, branch, boot=None):
     if os.path.exists(run.state_path):
         fail(f"run {run.spec} already started; `drive.py status {run.spec}` shows where it stands")
     tickets = read_tickets(tickets_file)
+    if boot and boot not in tickets:
+        fail(f"--bootstrap {boot}: no such ticket in {tickets_file}")
+    if boot and tickets[boot]["blockedBy"]:
+        fail(f"--bootstrap {boot}: the bootstrap ticket runs first, so it can't be blocked "
+             f"(it is blocked by {', '.join(tickets[boot]['blockedBy'])})")
     branch = branch or f"claude/{run.spec}"
     base_commit = git("rev-parse", base, cwd=run.main).stdout.strip()
     if git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", cwd=run.main, check=False).returncode:
         git("branch", branch, base_commit, cwd=run.main)
     wt = os.path.join(run.main, ".claude", "worktrees", f"{run.spec}-integration")
-    if not os.path.isdir(wt):
+    created = not os.path.isdir(wt)
+    if created:
         git("worktree", "add", wt, branch, cwd=run.main)
-        setup_worktree(run, wt)
-    ok, log, tail = run_checks(run, wt, "base")
-    if not ok:
+        if not boot:
+            setup_worktree(run, wt)
+    ok, log, tail, code = run_checks(run, wt, "base")
+    if ok and boot:
+        if created:
+            git("worktree", "remove", "--force", wt, cwd=run.main)
+        fail(f"--bootstrap {boot} refused: the base already passes its checks, so no ticket needs to create "
+             f"them. Run `start` without --bootstrap.")
+    if not ok and not boot:
         fail("\n".join(tail) + f"\n\nthe base fails its checks before any ticket starts; full output in {log}.\n"
              f"No ticket could merge on it. With the developer's agreement, fix it as its own commit in {wt} "
-             f"(on {branch}), then run `start` again.")
+             f"(on {branch}), then run `start` again."
+             + (bootstrap_hint(base, tickets) if base_looks_new(run, base, code) else ""))
+    if boot:
+        run.log(f"skipped the base checks once: --bootstrap {boot}",
+                f"ticket {boot} creates the check command; every later check runs as normal (base output in {log})")
+        added = bootstrap_edges(tickets, boot)
+        if added:
+            run.log(f"tickets {', '.join(added)} now blocked by bootstrap ticket {boot}",
+                    "no other ticket can pass its checks before the bootstrap ticket merges")
     for t in tickets.values():
         t.update(status="pending", agents=[], fixes=0, branch=None, worktree=None, baseCommit=None, merged=None,
                  report=None)
     run.state = {"spec": run.spec, "base": base, "baseCommit": base_commit, "branch": branch, "worktree": wt,
                  "tickets": tickets, "work": [], "steps": {k: {"state": "pending"} for k in STEPS},
                  "sessions": [s for s in [os.environ.get("CLAUDE_CODE_SESSION_ID")] if s], "firstMerge": None,
-                 "notes": [], "passedTrees": [t for t in [clean_tree(wt)] if t]}
+                 "notes": [], "passedTrees": [t for t in [clean_tree(wt)] if t and not boot], "bootstrap": boot}
     run.save()
     start_friction_log(run, run.state["sessions"])
     print(f"run {run.spec}: integration branch {branch} from {base} at {base_commit[:7]}, worktree {wt}")
+    if boot:
+        print(f"bootstrap: base checks skipped once; ticket {boot} runs first, and worktreeSetup in the "
+              f"integration worktree waits until it merges")
     print(f"{len(tickets)} tickets. Next: `drive.py next {run.spec}`")
 
 
@@ -399,7 +464,8 @@ def cmd_worktree(run, tid):
     branch = f"{s['branch']}-{re.sub(r'[^A-Za-z0-9._-]', '-', tid)}"
     wt = os.path.join(run.main, ".claude", "worktrees", f"{run.spec}-{tid}")
     git("worktree", "add", "-b", branch, wt, tip, cwd=run.main)
-    setup_worktree(run, wt)
+    if not awaiting_bootstrap(s, tid):
+        setup_worktree(run, wt)
     t.update(status="running", branch=branch, worktree=wt, baseCommit=tip)
     run.save()
     print(f"{tid}: worktree {wt} on {branch} at {tip[:7]}. Start its implementer there, then "
@@ -500,11 +566,12 @@ def clean_tree(cwd):
 
 
 def run_checks(run, cwd, where):
-    """Run the checks; a clean tree that already passed in this run is skipped (log is then None)."""
+    """Run the checks; a clean tree that already passed in this run is skipped (log is then None).
+    Returns (ok, log, tail, exit code)."""
     tree = clean_tree(cwd)
     passed = run.state.setdefault("passedTrees", []) if run.state else []
     if tree and tree in passed:
-        return True, None, [f"checks skipped: tree {tree[:7]} already passed them in this run"]
+        return True, None, [f"checks skipped: tree {tree[:7]} already passed them in this run"], 0
     cmd = run.setting("checks")
     r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True)
     os.makedirs(run.runs, exist_ok=True)
@@ -514,13 +581,13 @@ def run_checks(run, cwd, where):
     tail = (r.stdout + r.stderr).rstrip().splitlines()[-TAIL:]
     if r.returncode == 0 and tree and run.state:
         passed.append(tree)
-    return r.returncode == 0, log, tail
+    return r.returncode == 0, log, tail, r.returncode
 
 
 def cmd_checks(run, tid):
     s = run.load()
     cwd, where = (run.ticket(tid)["worktree"], tid) if tid else (s["worktree"], "integration")
-    ok, log, tail = run_checks(run, cwd, where)
+    ok, log, tail, _ = run_checks(run, cwd, where)
     run.save()
     print("\n".join(tail))
     print(f"\nchecks {'passed' if ok else 'FAILED'} in {cwd}" + (f"; full output in {log}" if log else ""))
@@ -653,7 +720,13 @@ def cmd_merge(run, tid, approved):
         fail(f"{t['branch']} has nothing to merge into {s['branch']}")
     ref = f"#{tid}" if tid.isdigit() else tid
     git("commit", "-q", "-m", f"{t['title']} ({ref})", cwd=wt)
-    ok, log, tail = run_checks(run, wt, "integration")
+    if awaiting_bootstrap(s, tid):
+        problem = setup_problem(run, wt)
+        if problem:
+            git("reset", "--hard", "HEAD~1", cwd=wt)
+            fail(f"{problem}\n\nworktreeSetup runs in the integration worktree once bootstrap ticket {tid} merges, "
+                 f"so the merge was undone. Fix the ticket or the setting, then merge again.")
+    ok, log, tail, _ = run_checks(run, wt, "integration")
     if not ok:
         git("reset", "--hard", "HEAD~1", cwd=wt)
         t["status"] = "issues" if t["fixes"] < MAX_FIXES else "blocked"
@@ -792,6 +865,7 @@ def main(argv):
     c.add_argument("--tickets", required=True)
     c.add_argument("--base", required=True)
     c.add_argument("--branch")
+    c.add_argument("--bootstrap")
     for name in ("next", "status", "brief"):
         sub.add_parser(name).add_argument("spec")
     c = sub.add_parser("cleanup")
@@ -859,7 +933,7 @@ def main(argv):
         return
     run = Run(repo, args.spec)
     if args.cmd == "start":
-        cmd_start(run, args.tickets, args.base, args.branch)
+        cmd_start(run, args.tickets, args.base, args.branch, args.bootstrap)
     elif args.cmd == "next":
         cmd_next(run)
     elif args.cmd == "brief":

@@ -108,6 +108,13 @@ class CostTest(unittest.TestCase):
         self.assertIn("## Retro outcome\nkept", text)
         self.assertIn("6,705 tokens over 2 session(s), 4 turns.", text)
 
+    def test_a_run_data_path_under_home_is_expanded(self):
+        a, b = self.two_sessions()
+        r = subprocess.run([sys.executable, "-I", COST, "~/data", "7", a, b], capture_output=True, text=True,
+                           env=dict(os.environ, HOME=self.root))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.exists(os.path.join(self.run_data, "runs", "7.md")))
+
 
 if __name__ == "__main__":
     unittest.main()

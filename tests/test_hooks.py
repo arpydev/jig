@@ -683,6 +683,21 @@ class InstallHooks(unittest.TestCase):
         self.install(self.b)
         self.assertEqual(self.settings().get("hooks"), {})
 
+    def test_adds_the_run_data_folder_once_and_remove_all_takes_it_out(self):
+        env = dict(os.environ, HOME=self.tmp.name)
+        folder = os.path.join(self.tmp.name, ".jig", "runs")
+        with open(os.path.join(self.home, "settings.json"), "w") as f:
+            json.dump({"permissions": {"additionalDirectories": ["/mine"]}}, f)
+
+        def run(*args):
+            return subprocess.run([sys.executable, HOOKS_PY, "--home", self.home, *args],
+                                  capture_output=True, text=True, env=env)
+        self.assertIn("added     additionalDirectories", run(self.a).stdout)
+        self.assertIn("ok        additionalDirectories", run(self.a).stdout)
+        self.assertEqual(self.settings()["permissions"]["additionalDirectories"], ["/mine", folder])
+        run("--remove-all")
+        self.assertEqual(self.settings()["permissions"]["additionalDirectories"], ["/mine"])
+
     def test_shipped_hooks_json_files_name_real_files(self):
         for folder in (HOOKS, os.path.join(os.path.dirname(CORE), "hooks")):
             path = os.path.join(folder, "hooks.json")
