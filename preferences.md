@@ -26,6 +26,10 @@ When suggesting a tool, library or service the developer hasn't named, offer two
 
 Use pnpm for Node work, unless the repository already has another package manager's lockfile.
 
+## Shell
+
+The shell is zsh: quote words starting with `=`, keep lists of paths in arrays, and change files with Write or Edit rather than heredocs fed to interpreters.
+
 ## The environment over memory
 
 Auto-memory is off, and nothing is saved to memory. Anything that can be proven is proven by the environment: if code or a live system can prove a fact, a script derives it on demand, and if a mistake can be caught mechanically, a hook or check enforces the rule. A correction or lesson goes to the first of these that fits: a script, hook or check; the skill or step file whose work it came from; a pack's context file, for a standing fact about that pack's projects that nothing can prove (an agreement, or a decision with its reason), with a date to remove it by if it is temporary; this file, for how the developer likes to work in any project. A fact the whole team shares goes to the team's own docs (glossary, ADRs, company knowledge base) by a pull request the developer approves. Keep documentation to the least that does the job, and delete prose once a script or check takes over its rule: prose goes stale without anyone noticing and costs context on every load, while a script or check stays correct. When a step has no script or skill that covers it, say so before doing it by hand and suggest the script that would: improvising silently hides the gap and can drift off task.

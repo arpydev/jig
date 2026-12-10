@@ -10,6 +10,7 @@ import unittest
 CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DRIVE = os.path.join(CORE, "skills", "implement-spec", "scripts", "drive.py")
 FIXTURES = os.path.join(CORE, "tests", "fixtures", "diagram", "run")
+DRAWS = os.path.isdir(os.path.join(CORE, "skills", "diagram", "node_modules", "elkjs"))
 SETTINGS = {"version": 1, "committed": True, "tracker": {"kind": "github", "tickets": "gh issue view"},
             "checks": "test ! -e broken", "docs": {"glossary": "GLOSSARY.md", "adr": "docs/adr"},
             "runData": ".claude/workflow-runs", "verifySkill": "verify-demo", "implementers": 2,
@@ -311,6 +312,21 @@ class RetroLeversTest(RunRepo):
         out = self.ok("report", "s1", "2", self.write("r2.md", "**PASS**\n"))
         self.assertIn("warning: no red run before the code changed", out)
 
+    def test_red_ignores_test_runner_and_package_config_but_not_source(self):
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
+        self.ok("worktree", "s1", "1")
+        wt = self.state()["tickets"]["1"]["worktree"]
+        for rel in ("package.json", "pnpm-workspace.yaml", "tsconfig.json", "vitest.config.ts",
+                    "packages/a/package.json", "packages/a/tsconfig.build.json", "pyproject.toml", "conftest.py"):
+            self.write(rel, "{}\n", base=wt)
+        self.write("tests/test_model.py", "assert False\n", base=wt)
+        out = self.ok("red", "s1", "1", "--", "false")
+        self.assertNotIn("doesn't count as test-first", out)
+        self.write("src/model.py", "x = 1\n", base=wt)
+        out = self.ok("red", "s1", "1", "--", "false")
+        self.assertIn("doesn't count as test-first", out)
+        self.assertEqual([x["beforeCode"] for x in self.state()["tickets"]["1"]["red"]], [True, False])
+
     def test_report_and_keep_copy_records_into_the_runs_folder(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.ok("worktree", "s1", "1")
@@ -423,9 +439,25 @@ class DiagramTest(RunRepo):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.plan()
         self.assertEqual(self.proof("after-match.json").returncode, 0)
+        pages = ["s1-1-plan.html", "s1-1-proof.html"] if DRAWS else []
         self.assertEqual(sorted(f for f in os.listdir(self.runs) if f.startswith("s1-1-")),
-                         ["s1-1-plan.json", "s1-1-pr.md", "s1-1-proof.json"])
+                         sorted(["s1-1-plan.json", "s1-1-pr.md", "s1-1-proof.json", *pages]))
         self.assertEqual(git("status", "--porcelain", "--untracked-files=all", cwd=self.root), "?? tickets.json")
+
+    def test_each_diagram_due_to_the_developer_names_a_page_to_show(self):
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
+        self.started_ticket("1")
+        plan_page, proof_page = (os.path.join(self.runs, f"s1-1-{w}.html") for w in ("plan", "proof"))
+        out = self.plan() + self.proof("after-mismatch.json").stdout
+        if DRAWS:
+            self.assertIn(f"Show the developer: {plan_page}", out)
+            self.assertIn(f"Show the developer: {proof_page}", out)
+        else:
+            self.assertIn("can't draw the diagram page", out)
+        self.ok("diagram", "s1", "plan", self.graph("current.json"), self.graph("after-mismatch.json"), "--ticket", "1")
+        r = self.drive("merge", "s1", "1")
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertIn(proof_page if DRAWS else os.path.join(self.runs, "s1-1-pr.md"), r.stderr)
 
     def test_a_mismatch_stops_the_merge_at_level_2_until_the_proof_matches(self):
         self.write(".claude/workflow-runs/grades.md", "**Current autonomy level: 2.**\n")
@@ -463,13 +495,52 @@ class DiagramTest(RunRepo):
         self.assertEqual(r.returncode, 1)
         self.assertIn("fix the code, or agree a new plan diagram with the developer", r.stderr + r.stdout)
 
-    def test_a_new_plan_drops_the_old_proof(self):
+    def test_a_new_plan_rechecks_the_existing_proof(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.started_ticket("1")
         self.plan()
-        self.assertEqual(self.proof("after-match.json").returncode, 0)
+        self.assertEqual(self.proof("after-mismatch.json").returncode, 1)
+        out = self.ok("diagram", "s1", "plan", self.graph("current.json"), self.graph("after-mismatch.json"),
+                      "--ticket", "1")
+        self.assertIn("#1: proof matches plan (call-tree)", out)
+        self.assertTrue(os.path.exists(os.path.join(self.runs, "s1-1-pr.md")))
         self.plan()
-        self.assertNotEqual(self.drive("merge", "s1", "1", "--approved").returncode, 0)
+        self.assertFalse(os.path.exists(os.path.join(self.runs, "s1-1-pr.md")))
+        r = self.drive("merge", "s1", "1", "--approved")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("proof diagram doesn't match the plan diagram", r.stderr)
+
+    def issues_ticket(self):
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
+        self.ok("worktree", "s1", "1")
+        self.write("src/t1.py", "x = 1\n", base=self.state()["tickets"]["1"]["worktree"], commit=True)
+        self.plan()
+        self.assertEqual(self.proof("after-mismatch.json").returncode, 1)
+        self.ok("report", "s1", "1", self.write("r1.md", "proof differs by a node name\n\nISSUES\n"))
+
+    def replan(self):
+        return self.ok("diagram", "s1", "plan", self.graph("current.json"), self.graph("after-mismatch.json"),
+                       "--ticket", "1")
+
+    def test_an_issues_report_on_the_diagram_alone_merges_on_a_re_recorded_plan(self):
+        self.issues_ticket()
+        r = self.drive("merge", "s1", "1", "--approved", "--replanned")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no plan diagram re-recorded since its report", r.stderr)
+        self.assertIn("--replanned", self.replan())
+        self.assertEqual(self.drive("merge", "s1", "1", "--approved").returncode, 1, "ISSUES needs --replanned")
+        self.ok("merge", "s1", "1", "--approved", "--replanned")
+        self.assertEqual(self.state()["tickets"]["1"]["status"], "merged")
+        with open(os.path.join(self.runs, "s1-decisions.md")) as f:
+            self.assertIn("merged ticket 1 on its re-recorded plan diagram", f.read())
+
+    def test_a_report_after_the_new_plan_needs_its_own_pass(self):
+        self.issues_ticket()
+        self.replan()
+        self.ok("report", "s1", "1", self.write("r2.md", "a test still fails\n\nISSUES\n"))
+        r = self.drive("merge", "s1", "1", "--approved", "--replanned")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no plan diagram re-recorded since its report", r.stderr)
 
     def test_a_ticket_without_a_plan_diagram_merges_as_before(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
@@ -480,13 +551,12 @@ class DiagramTest(RunRepo):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.plan()
         out = self.proof("after-match.json").stdout
-        line = "Proof diagram matched the plan diagram (call-tree, 1 node added, 2 edges added, 1 group removed, " \
-               "1 node removed, 2 edges removed)"
+        line = "#1: proof matches plan (call-tree)"
         self.assertIn(line, out)
         with open(os.path.join(self.runs, "s1-1-pr.md")) as f:
             pr = f.read()
         self.assertTrue(pr.startswith(line + "\n"), pr)
-        details = re.search(r"<details>\n<summary>[^<]+</summary>\n\n```mermaid\n(.*?)```\n\n</details>", pr, re.S)
+        details = re.search(r"<details>\n<summary>Diagram</summary>\n\n```mermaid\n(.*?)```\n\n</details>", pr, re.S)
         self.assertIsNotNone(details, pr)
         self.assertIn('n1["Check"]', details.group(1))
         self.assertIn("class n1 added", details.group(1))

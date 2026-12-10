@@ -20,7 +20,8 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
                                              record an agent (the grader finds its transcript)
   drive.py red <spec> <ticket> -- <command>  run the ticket's new tests in its worktree; they must
                                              fail. `report` warns when no red run came before the
-                                             ticket changed non-test code
+                                             ticket changed non-test code (test-runner and package
+                                             config, SETUP_FILES, don't count)
   drive.py report <spec> <ticket> <file>     read the report's last line: PASS, ISSUES or BLOCKED;
                                              a report outside the runs folder is copied in
   drive.py keep <spec> <file>...             copy records (review, grades) into the runs folder as
@@ -29,9 +30,11 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
                                              (or the integration worktree); full output saved.
                                              `checks` and `merge` skip a clean tree (HEAD^{tree})
                                              that already passed in this run, and say so
-  drive.py merge <spec> <ticket> [--approved]
+  drive.py merge <spec> <ticket> [--approved] [--replanned]
                                              squash-merge a PASS ticket into the integration
-                                             branch and run the checks there
+                                             branch and run the checks there. --replanned merges an
+                                             ISSUES ticket whose only issue was the diagram, once a
+                                             re-recorded plan matches its proof (no fresh report)
   drive.py gate <spec> <checkpoint> --what <text>
                                              go or wait, from the ledger's level; a go at level 1
                                              or above is written to the decision log
@@ -49,10 +52,12 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
                                              integration branch once it is merged into the base
   drive.py diagram <spec> plan <current.json> <expected.json> [--ticket <t>]
                                              write the plan diagram's graph (current and expected
-                                             merged); a new plan drops the old proof
+                                             merged); a proof already there is checked against it
   drive.py diagram <spec> proof <before.json> <after.json> --kind <kind> [--ticket <t>]
                                              write the proof diagram's graph and check it against
-                                             the plan; on a match, write the PR's diagram section
+                                             the plan; on a match, write the PR's diagram section.
+                                             Both draw an HTML page beside the graph; "Show the
+                                             developer: <page>" means it is due to them
 
 A tickets file is a JSON list of {"id", "title", "blockedBy": [ids], "touches": [paths]}.
 "touches" is the ticket's "Likely to touch" list; tickets whose paths overlap run one after the
@@ -63,7 +68,7 @@ a conflict there goes to a merger. `tickets --check` warns about empty touches, 
 Files, all in <runData>/runs/: <spec>-state.json (the state), <spec>-agents.md (written from the
 state), <spec>-decisions.md (the decision log), <spec>-checks-<where>.log (full check output),
 <spec>.md (the friction log the retro reads, started by `start`), and <spec>[-<ticket>]-plan.json,
--proof.json and -pr.md (the diagrams). While a ticket has a plan diagram, `checks` and `merge` fail until
+-proof.json, their -plan.html and -proof.html pages, and -pr.md (the diagrams). While a ticket has a plan diagram, `checks` and `merge` fail until
 its proof diagram matches, at every autonomy level.
 """
 import argparse
@@ -95,6 +100,9 @@ RESULTS = ("PASS", "ISSUES", "BLOCKED")
 MAX_FIXES = 2
 TAIL = 40
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]*$|_test\.[^/]+$|\.(test|spec)\.[^/]+$")
+SETUP_FILES = re.compile(r"(^|/)(package\.json|pnpm-workspace\.yaml|tsconfig(\.[^/]+)?\.json|"
+                         r"(vitest|jest|playwright)\.(config|workspace)\.[cm]?[jt]s|"
+                         r"pyproject\.toml|pytest\.ini|setup\.cfg|conftest\.py)$")
 FRICTION_STEPS = ("tickets", "review")
 
 
@@ -504,10 +512,10 @@ def keep_file(run, path, name=None):
 
 
 def code_changed(wt, base):
-    """True when the worktree differs from base in a file that isn't a test."""
+    """True when the worktree differs from base in a file that isn't a test or test setup."""
     changed = git("diff", "--name-only", base, cwd=wt).stdout.split()
     changed += git("ls-files", "--others", "--exclude-standard", cwd=wt).stdout.split()
-    return any(not TEST_PATH.search(f) for f in changed)
+    return any(not TEST_PATH.search(f) and not SETUP_FILES.search(f) for f in changed)
 
 
 def cmd_red(run, tid, command):
@@ -634,45 +642,24 @@ def diagram_problem(run, tid):
     return None
 
 
-def change_summary(graph_path):
-    with open(graph_path) as f:
-        graph = json.load(f)
-    parts = []
-    for mark in ("added", "removed"):
-        for kind, key in (("group", "groups"), ("node", "nodes"), ("edge", "edges")):
-            n = sum(item.get("mark") == mark for item in graph.get(key, []))
-            if n:
-                parts.append(f"{n} {kind}{'s' if n > 1 else ''} {mark}")
-    return ", ".join(parts) or "no changes"
+def draw_page(graph, due):
+    """Draw the graph as an HTML page beside it; return the line naming it. `due`: the developer must see it."""
+    page = re.sub(r"\.json$", ".html", graph)
+    r = node("render.mjs", graph, page)
+    if r.returncode:
+        return (f"can't draw the diagram page: {r.stderr.strip()}\nShow the developer its Mermaid instead: "
+                f"`node {os.path.join(DIAGRAM, 'mermaid.mjs')} {graph}`")
+    return f"Show the developer: {page}" if due else f"diagram page: {page}"
 
 
-def cmd_diagram(run, which, first, second, tid, kind):
-    if tid:
-        run.load()
-        run.ticket(tid)
-    plan, proof, pr = diagram_files(run, tid)
-    if which == "plan":
-        merge_graphs(first, second, plan)
-        for stale in (proof, pr):
-            if os.path.exists(stale):
-                os.remove(stale)
-        print(f"plan diagram graph: {plan}\nShow it with the plan: "
-              f"`node {os.path.join(DIAGRAM, 'render.mjs')} {plan} <out.html>`")
-        return
-    if not kind:
-        fail("a proof needs --kind <kind>, for the PR's result line")
-    if not os.path.exists(plan):
-        fail(f"no plan diagram for this {'ticket' if tid else 'run'}: write one with `drive.py diagram {run.spec} plan`")
-    merge_graphs(first, second, proof)
-    lines = compare_graphs(plan, proof)
-    if lines:
-        if os.path.exists(pr):
-            os.remove(pr)
-        print("Proof diagram does NOT match the plan diagram:\n  " + "\n  ".join(lines))
-        print("This stops the ticket like a failing test, at every autonomy level: fix the code, or agree a new "
-              f"plan diagram with the developer and run `drive.py diagram {run.spec} plan` again.")
-        sys.exit(1)
-    result = f"Proof diagram matched the plan diagram ({kind}, {change_summary(proof)})"
+def read_graph(path):
+    with open(path) as f:
+        return json.load(f)
+
+
+def write_pr_section(run, tid, kind, proof, pr):
+    label = (f"#{tid}" if tid.isdigit() else tid) if tid else run.spec
+    result = f"{label}: proof matches plan ({kind})"
     r = node("mermaid.mjs", proof)
     if r.returncode:
         fail(r.stderr.strip(), 2)
@@ -680,7 +667,52 @@ def cmd_diagram(run, which, first, second, tid, kind):
         section = f.read().replace("{result}", result).replace("{mermaid}", r.stdout.strip())
     with open(pr, "w") as f:
         f.write(section)
-    print(f"{result}\nPR body section: {pr}")
+    return f"{result}\nPR body section: {pr}"
+
+
+def cmd_diagram(run, which, first, second, tid, kind):
+    t = None
+    if tid:
+        run.load()
+        t = run.ticket(tid)
+    plan, proof, pr = diagram_files(run, tid)
+    if which == "plan":
+        merge_graphs(first, second, plan)
+        if os.path.exists(pr):
+            os.remove(pr)
+        print(f"plan diagram graph: {plan}\n{draw_page(plan, True)}")
+        if os.path.exists(proof):
+            lines = compare_graphs(plan, proof)
+            if lines:
+                print("The existing proof diagram doesn't match this plan:\n  " + "\n  ".join(lines))
+            else:
+                print("The existing proof diagram matches this plan.\n"
+                      + write_pr_section(run, tid, read_graph(proof).get("kind", "diagram"), proof, pr))
+                if t and t["status"] == "issues":
+                    t["replannedAfter"] = t["report"]
+                    run.save()
+                    print(f"If the diagram was the ISSUES report's only issue, merge on this plan with "
+                          f"`drive.py merge {run.spec} {tid} --replanned`; otherwise start a fix agent.")
+        return
+    if not kind:
+        fail("a proof needs --kind <kind>, for the PR's result line")
+    if not os.path.exists(plan):
+        fail(f"no plan diagram for this {'ticket' if tid else 'run'}: write one with `drive.py diagram {run.spec} plan`")
+    merge_graphs(first, second, proof)
+    graph = {**read_graph(proof), "kind": kind}
+    with open(proof, "w") as f:
+        json.dump(graph, f, indent=2)
+    lines = compare_graphs(plan, proof)
+    if lines:
+        if os.path.exists(pr):
+            os.remove(pr)
+        print("Proof diagram does NOT match the plan diagram:\n  " + "\n  ".join(lines))
+        print(draw_page(proof, True))
+        print("This stops the ticket like a failing test, at every autonomy level: fix the code, or agree a new "
+              f"plan diagram with the developer and run `drive.py diagram {run.spec} plan` again.")
+        sys.exit(1)
+    print(write_pr_section(run, tid, kind, proof, pr))
+    print(draw_page(proof, False))
 
 
 def gate(run, checkpoint, what):
@@ -693,18 +725,32 @@ def gate(run, checkpoint, what):
     return answer
 
 
-def cmd_merge(run, tid, approved):
+def diagram_to_show(run, tid):
+    """The proof diagram's page, else the PR section's Mermaid, for the developer at a merge stop."""
+    _, proof, pr = diagram_files(run, tid)
+    page = re.sub(r"\.json$", ".html", proof)
+    return next((p for p in (page, pr) if os.path.exists(p)), None)
+
+
+def cmd_merge(run, tid, approved, replanned=False):
     s = run.load()
     t = run.ticket(tid)
-    if t["status"] not in ("pass", "conflict"):
-        fail(f"ticket {tid} is {t['status']}; only a PASS ticket merges")
+    replanned = replanned and t["status"] == "issues"
+    if replanned and t.get("replannedAfter") != t["report"]:
+        fail(f"ticket {tid} has no plan diagram re-recorded since its report, so --replanned doesn't apply: "
+             f"start a fix agent")
+    if t["status"] not in ("pass", "conflict") and not replanned:
+        fail(f"ticket {tid} is {t['status']}; only a PASS ticket merges"
+             + (" (or an ISSUES ticket on a re-recorded plan diagram, with --replanned)" if t["status"] == "issues" else ""))
     problem = diagram_problem(run, tid)
     if problem:
         fail(f"{tid} can't merge, at any autonomy level: {problem}")
     if not approved and gate(run, "merge", f"merge {tid}") != "go":
-        fail(f"autonomy level {run.level()}: show the developer ticket {tid}, its report ({t['report']}) and "
-             f"`git diff --stat {t['baseCommit'][:7]}...{t['branch']}`, then run "
-             f"`drive.py merge {run.spec} {tid} --approved` on their yes", 3)
+        shown = diagram_to_show(run, tid)
+        fail(f"autonomy level {run.level()}: show the developer ticket {tid}, its report ({t['report']}), "
+             + (f"its proof diagram ({shown}) " if shown else "")
+             + f"and `git diff --stat {t['baseCommit'][:7]}...{t['branch']}`, then run "
+             f"`drive.py merge {run.spec} {tid} --approved{' --replanned' if replanned else ''}` on their yes", 3)
     wt = s["worktree"]
     if git("status", "--porcelain", cwd=wt).stdout.strip():
         fail(f"the integration worktree {wt} has uncommitted changes; clean it before merging")
@@ -729,6 +775,7 @@ def cmd_merge(run, tid, approved):
     ok, log, tail, _ = run_checks(run, wt, "integration")
     if not ok:
         git("reset", "--hard", "HEAD~1", cwd=wt)
+        t.pop("replannedAfter", None)
         t["status"] = "issues" if t["fixes"] < MAX_FIXES else "blocked"
         if t["status"] == "issues":
             t["fixes"] += 1
@@ -738,6 +785,9 @@ def cmd_merge(run, tid, approved):
     t["merged"] = git("rev-parse", "HEAD", cwd=wt).stdout.strip()
     t["status"] = "merged"
     t["approvedBy"] = "developer" if approved else "autonomy level"
+    if t.pop("replannedAfter", None) == t["report"]:
+        run.log(f"merged ticket {tid} on its re-recorded plan diagram, without a fresh report",
+                "the ISSUES report's only issue was the diagram, and the developer agreed the new plan")
     first = s["firstMerge"] is None
     s["firstMerge"] = s["firstMerge"] or t["merged"]
     run.save()
@@ -897,6 +947,7 @@ def main(argv):
     c.add_argument("spec")
     c.add_argument("ticket")
     c.add_argument("--approved", action="store_true")
+    c.add_argument("--replanned", action="store_true")
     c = sub.add_parser("gate")
     c.add_argument("spec")
     c.add_argument("checkpoint")
@@ -955,7 +1006,7 @@ def main(argv):
     elif args.cmd == "checks":
         cmd_checks(run, args.ticket)
     elif args.cmd == "merge":
-        cmd_merge(run, args.ticket, args.approved)
+        cmd_merge(run, args.ticket, args.approved, args.replanned)
     elif args.cmd == "gate":
         run.load()
         print(gate(run, args.checkpoint, args.what))
