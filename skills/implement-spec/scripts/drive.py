@@ -111,6 +111,24 @@ def fail(msg, code=1):
     sys.exit(code)
 
 
+def mark_session(session, state_path):
+    """Write the session's run marker, which the run-guard hook reads: this session has joined a run."""
+    if not session:
+        return
+    folder = os.path.join(os.environ.get("CLAUDE_HOME") or os.path.expanduser("~/.claude"), "run-sessions")
+    path = os.path.join(folder, f"{session}.json")
+    try:
+        with open(path) as f:
+            marker = json.load(f)
+    except (OSError, ValueError):
+        marker = {}
+    marker["run"] = os.path.realpath(state_path)
+    os.makedirs(folder, exist_ok=True)
+    with open(path + ".tmp", "w") as f:
+        json.dump(marker, f)
+    os.replace(path + ".tmp", path)
+
+
 def git(*args, cwd, check=True):
     r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
     if check and r.returncode:
@@ -153,6 +171,7 @@ class Run:
         session = os.environ.get("CLAUDE_CODE_SESSION_ID")
         if session and session not in self.state["sessions"]:
             self.state["sessions"].append(session)
+        mark_session(session, self.state_path)
         return self.state
 
     def save(self):
@@ -428,6 +447,7 @@ def cmd_start(run, tickets_file, base, branch, boot=None):
                  "sessions": [s for s in [os.environ.get("CLAUDE_CODE_SESSION_ID")] if s], "firstMerge": None,
                  "notes": [], "passedTrees": [t for t in [clean_tree(wt)] if t and not boot], "bootstrap": boot}
     run.save()
+    mark_session(os.environ.get("CLAUDE_CODE_SESSION_ID"), run.state_path)
     start_friction_log(run, run.state["sessions"])
     print(f"run {run.spec}: integration branch {branch} from {base} at {base_commit[:7]}, worktree {wt}")
     if boot:

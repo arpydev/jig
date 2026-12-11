@@ -618,6 +618,153 @@ class StageGuard(unittest.TestCase):
         self.assertIn("python3 -I", entries[0]["command"])
 
 
+class RunGuard(unittest.TestCase):
+    """Denies code writes, commits and ticket grills in a workflow repository until the session joins a run."""
+    H = "run-guard.py"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.realpath(self.tmp.name)
+        self.repo = os.path.join(self.root, "repo")
+        subprocess.run(["git", "init", "-q", self.repo], check=True)
+        os.makedirs(os.path.join(self.repo, ".claude"))
+        with open(os.path.join(self.repo, ".claude", "workflow.json"), "w") as f:
+            json.dump({"runData": ".claude/workflow-runs", "tracker": {"kind": "jira", "keyPattern": "ABC-[0-9]+"}}, f)
+        self.plain = os.path.join(self.root, "plain")
+        subprocess.run(["git", "init", "-q", self.plain], check=True)
+        self.home = os.path.join(self.root, "home")
+        self.env = dict(os.environ, CLAUDE_HOME=self.home)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def hook(self, payload):
+        payload = dict({"session_id": "t", "cwd": self.repo}, **payload)
+        return subprocess.run([sys.executable, "-I", os.path.join(HOOKS, self.H)], input=json.dumps(payload),
+                              capture_output=True, text=True, check=True, env=self.env).stdout.strip()
+
+    def call(self, tool, tool_input, cwd=None):
+        out = self.hook({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input,
+                         "cwd": cwd or self.repo})
+        return json.loads(out)["hookSpecificOutput"] if out else None
+
+    def decision(self, tool, tool_input, cwd=None):
+        out = self.call(tool, tool_input, cwd)
+        return out["permissionDecision"] if out else None
+
+    def prompt(self, text, cwd=None):
+        self.hook({"hook_event_name": "UserPromptSubmit", "prompt": text, "cwd": cwd or self.repo})
+
+    def marker(self):
+        with open(os.path.join(self.home, "run-sessions", "t.json")) as f:
+            return json.load(f)
+
+    def join(self):
+        os.makedirs(os.path.join(self.home, "run-sessions"), exist_ok=True)
+        with open(os.path.join(self.home, "run-sessions", "t.json"), "w") as f:
+            json.dump({"run": "/elsewhere/runs/ABC-1-implement.json"}, f)
+
+    def test_code_write_in_a_workflow_repo_denied_until_in_a_run(self):
+        for tool in ("Write", "Edit"):
+            self.assertEqual(self.decision(tool, {"file_path": os.path.join(self.repo, "src", "a.ts")}), "deny", tool)
+        self.assertEqual(self.decision("NotebookEdit", {"notebook_path": os.path.join(self.repo, "n.ipynb")}), "deny")
+        self.join()
+        self.assertIsNone(self.decision("Edit", {"file_path": os.path.join(self.repo, "src", "a.ts")}))
+
+    def test_a_run_marker_from_another_repository_counts(self):
+        self.join()
+        self.assertIsNone(self.decision("Write", {"file_path": os.path.join(self.repo, "a.ts")}, cwd=self.plain))
+
+    def test_commit_in_a_workflow_repo_denied_until_in_a_run(self):
+        for cmd in ("git commit -m x", "git add . && git commit -m x", f"cd {self.repo} && git commit -m x",
+                    f"git -C {self.repo} commit -m x"):
+            cwd = self.plain if self.repo in cmd else self.repo
+            self.assertEqual(self.decision("Bash", {"command": cmd}, cwd=cwd), "deny", cmd)
+        for cmd in ("git status", "git log --grep commit", "pnpm test"):
+            self.assertIsNone(self.decision("Bash", {"command": cmd}), cmd)
+        self.join()
+        self.assertIsNone(self.decision("Bash", {"command": "git commit -m x"}))
+
+    def test_outside_workflow_repos_and_run_data_allowed(self):
+        self.assertIsNone(self.decision("Write", {"file_path": os.path.join(self.plain, "a.ts")}))
+        self.assertIsNone(self.decision("Bash", {"command": "git commit -m x"}, cwd=self.plain))
+        self.assertIsNone(self.decision("Write", {"file_path": "/tmp/notes.md"}))
+        runs = os.path.join(self.repo, ".claude", "workflow-runs", "runs", "ABC-1-handoff.md")
+        self.assertIsNone(self.decision("Write", {"file_path": runs}))
+
+    def test_worktree_of_a_workflow_repo_is_gated(self):
+        subprocess.run(["git", "-C", self.repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q",
+                        "--allow-empty", "-m", "init"], check=True)
+        tree = os.path.join(self.root, "tree")
+        subprocess.run(["git", "-C", self.repo, "worktree", "add", "-q", tree], check=True)
+        self.assertEqual(self.decision("Edit", {"file_path": os.path.join(tree, "a.ts")}, cwd=tree), "deny")
+
+    def test_developer_adhoc_word_lifts_the_gate(self):
+        self.prompt("Just fix that typo, it's ad hoc")
+        self.assertEqual(self.decision("Edit", {"file_path": os.path.join(self.repo, "a.ts")}), "deny")
+        self.prompt("adhoc: fix that typo")
+        self.assertTrue(self.marker()["adhoc"])
+        self.assertIsNone(self.decision("Edit", {"file_path": os.path.join(self.repo, "a.ts")}))
+        self.assertIsNone(self.decision("Bash", {"command": "git commit -m x"}))
+
+    def test_brief_or_message_cannot_carry_adhoc(self):
+        self.join()
+        self.assertEqual(self.decision("mcp__ccd_session__start_session", {"prompt": "adhoc: write the tests"}), "deny")
+        self.assertEqual(self.decision("SendMessage", {"to": "local_x", "message": "this is adhoc"}), "deny")
+        self.assertIsNone(self.decision("mcp__ccd_session__start_session", {"prompt": "Run stage.py start ABC-1"}))
+
+    def test_ticket_keys_from_prompts_name_the_command(self):
+        self.prompt("Implement ABC-12: unit tests for X")
+        self.assertEqual(self.marker()["keys"], ["ABC-12"])
+        out = self.call("Write", {"file_path": os.path.join(self.repo, "a.ts")})
+        self.assertIn("stage.py start ABC-12", out["permissionDecisionReason"])
+        self.assertIn("adhoc", out["permissionDecisionReason"])
+
+    def test_no_key_asks_for_the_ticket(self):
+        out = self.call("Write", {"file_path": os.path.join(self.repo, "a.ts")})
+        self.assertIn("ask the developer which ticket", out["permissionDecisionReason"])
+
+    def test_grill_on_a_ticket_needs_the_run(self):
+        self.assertIsNone(self.decision("Skill", {"skill": "grilling", "args": "the new idea"}))
+        self.assertEqual(self.decision("Skill", {"skill": "grill-with-docs", "args": "ABC-3"}), "deny")
+        self.prompt("Let's look at ABC-4")
+        out = self.call("Skill", {"skill": "grilling"})
+        self.assertIn("stage.py start ABC-4", out["permissionDecisionReason"])
+        self.assertIsNone(self.decision("Skill", {"skill": "tdd"}))
+        self.join()
+        self.assertIsNone(self.decision("Skill", {"skill": "grilling"}))
+
+    def test_stage_start_writes_the_marker(self):
+        settings = {"version": 1, "committed": True, "tracker": {"kind": "github", "tickets": "gh issue view"},
+                    "checks": "true", "docs": {"glossary": "GLOSSARY.md", "adr": "docs/adr"},
+                    "runData": ".claude/workflow-runs", "verifySkill": "verify-demo"}
+        with open(os.path.join(self.repo, ".claude", "workflow.json"), "w") as f:
+            json.dump(settings, f)
+        stage = os.path.join(CORE, "skills", "implement", "scripts", "stage.py")
+        subprocess.run([sys.executable, "-I", stage, "start", "7", "--repo", self.repo, "--session", "t"],
+                       check=True, capture_output=True, env=self.env)
+        self.assertTrue(self.marker()["run"].endswith("7-implement.json"))
+        self.assertIsNone(self.decision("Edit", {"file_path": os.path.join(self.repo, "a.ts")}))
+
+    def test_fails_open(self):
+        os.makedirs(os.path.join(self.home, "run-sessions"))
+        with open(os.path.join(self.repo, ".claude", "workflow.json"), "w") as f:
+            f.write("not json")
+        self.assertIsNone(self.decision("Edit", {"file_path": os.path.join(self.repo, "a.ts")}))
+        out = subprocess.run([sys.executable, "-I", os.path.join(HOOKS, self.H)], input="garbage",
+                             capture_output=True, text=True)
+        self.assertEqual((out.returncode, out.stdout), (0, ""))
+
+    def test_registered(self):
+        with open(os.path.join(HOOKS, "hooks.json")) as f:
+            spec = json.load(f)
+        self.assertIn(self.H, spec["files"])
+        events = {e["event"]: e for e in spec["entries"] if self.H in e["command"]}
+        self.assertEqual(set(events), {"PreToolUse", "UserPromptSubmit"})
+        for tool in ("Write", "Edit", "NotebookEdit", "Bash", "Skill", "SendMessage", "mcp__ccd_session__start_session"):
+            self.assertIn(tool, events["PreToolUse"]["matcher"].split("|"))
+
+
 class InstallHooks(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

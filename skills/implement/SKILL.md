@@ -39,7 +39,7 @@ Commit and push only when the developer asks. A push, and any write to the track
 
 Each stage runs in its own fresh session, so no session's context grows too large: A is grill and plan, B is build, C is deploy and verify, D is review and retro. `S` is `python3 ~/.claude/skills/implement/scripts/stage.py`, run from the repository.
 
-- **Every session, first:** `S start <ticket>`. In a resumed run, read only what it names.
+- **Every session, first:** `S start <ticket>`. In a resumed run, read only what it names. Until a session has joined a run, the `run-guard` hook denies code changes, commits and a grill on a ticket in a workflow repository; the developer typing `adhoc` lifts it for ad hoc work.
 - **At each checkpoint the developer approves:** `S advance <ticket> <next phase>`. Within a stage, or looping back, carry on. Moving forward into a new stage ends this session, so write the handoff from [references/handoff.md](references/handoff.md) first: `advance` refuses until it passes for the new phase, so a blocked write shows while this session can still act. Then offer a fresh session (never a fork) with the brief `advance` prints. From then on the `stage-guard` hook blocks every other tool in this session.
 - `S stay <ticket>` keeps this session for the rest of the run. Run it only when the developer says, in their own words, to stay.
 - Treat a `context-guard` nudge as a stage end: finish the step, write the handoff, `S advance` and offer the fresh session.

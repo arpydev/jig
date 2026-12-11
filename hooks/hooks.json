@@ -10,6 +10,7 @@
     "outbound-checks/brevity.py",
     "docs-guard.py",
     "stage-guard.py",
+    "run-guard.py",
     "update-check.py"
   ],
   "entries": [
@@ -52,6 +53,17 @@
     {
       "event": "PreToolUse",
       "command": "python3 -I {hooks}/stage-guard.py",
+      "timeout": 10
+    },
+    {
+      "event": "PreToolUse",
+      "matcher": "Write|Edit|NotebookEdit|Bash|Skill|SendMessage|mcp__ccd_session__start_session|mcp__ccd_session_mgmt__send_message",
+      "command": "python3 -I {hooks}/run-guard.py",
+      "timeout": 10
+    },
+    {
+      "event": "UserPromptSubmit",
+      "command": "python3 -I {hooks}/run-guard.py",
       "timeout": 10
     },
     {
