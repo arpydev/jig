@@ -1,7 +1,7 @@
 {result}
 
 <details>
-<summary>Diagram: the code before and after, merged</summary>
+<summary>Diagram</summary>
 
 {mermaid}
 
