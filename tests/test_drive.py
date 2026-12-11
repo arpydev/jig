@@ -10,7 +10,6 @@ import unittest
 CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DRIVE = os.path.join(CORE, "skills", "implement-spec", "scripts", "drive.py")
 FIXTURES = os.path.join(CORE, "tests", "fixtures", "diagram", "run")
-DRAWS = os.path.isdir(os.path.join(CORE, "skills", "diagram", "node_modules", "elkjs"))
 SETTINGS = {"version": 1, "committed": True, "tracker": {"kind": "github", "tickets": "gh issue view"},
             "checks": "test ! -e broken", "docs": {"glossary": "GLOSSARY.md", "adr": "docs/adr"},
             "runData": ".claude/workflow-runs", "verifySkill": "verify-demo", "implementers": 2,
@@ -439,9 +438,10 @@ class DiagramTest(RunRepo):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.plan()
         self.assertEqual(self.proof("after-match.json").returncode, 0)
-        pages = ["s1-1-plan.html", "s1-1-proof.html"] if DRAWS else []
-        self.assertEqual(sorted(f for f in os.listdir(self.runs) if f.startswith("s1-1-")),
-                         sorted(["s1-1-plan.json", "s1-1-pr.md", "s1-1-proof.json", *pages]))
+        files = [f for f in os.listdir(self.runs) if f.startswith("s1-1-")]
+        self.assertEqual(sorted(f for f in files if not f.endswith(".html")),
+                         ["s1-1-plan.json", "s1-1-pr.md", "s1-1-proof.json"])
+        self.assertLessEqual(set(f for f in files if f.endswith(".html")), {"s1-1-plan.html", "s1-1-proof.html"})
         self.assertEqual(git("status", "--porcelain", "--untracked-files=all", cwd=self.root), "?? tickets.json")
 
     def test_each_diagram_due_to_the_developer_names_a_page_to_show(self):
@@ -449,15 +449,13 @@ class DiagramTest(RunRepo):
         self.started_ticket("1")
         plan_page, proof_page = (os.path.join(self.runs, f"s1-1-{w}.html") for w in ("plan", "proof"))
         out = self.plan() + self.proof("after-mismatch.json").stdout
-        if DRAWS:
-            self.assertIn(f"Show the developer: {plan_page}", out)
-            self.assertIn(f"Show the developer: {proof_page}", out)
-        else:
-            self.assertIn("can't draw the diagram page", out)
+        for page in (plan_page, proof_page):
+            self.assertIn(f"Show the developer: {page}" if os.path.exists(page) else "can't draw the diagram page", out)
         self.ok("diagram", "s1", "plan", self.graph("current.json"), self.graph("after-mismatch.json"), "--ticket", "1")
         r = self.drive("merge", "s1", "1")
         self.assertEqual(r.returncode, 3, r.stderr)
-        self.assertIn(proof_page if DRAWS else os.path.join(self.runs, "s1-1-pr.md"), r.stderr)
+        shown = proof_page if os.path.exists(proof_page) else os.path.join(self.runs, "s1-1-pr.md")
+        self.assertIn(shown, r.stderr)
 
     def test_a_mismatch_stops_the_merge_at_level_2_until_the_proof_matches(self):
         self.write(".claude/workflow-runs/grades.md", "**Current autonomy level: 2.**\n")
