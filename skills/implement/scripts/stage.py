@@ -144,7 +144,22 @@ def ended(state, session):
     return session in state["ended_sessions"] and session not in state["stay"]
 
 
-def cmd_start(run, session):
+def upstream_drift(repo):
+    """One line when the branch differs from its upstream (an unpushed amend, say); None otherwise."""
+    def git(*args):
+        r = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
+        return r.stdout.strip() if r.returncode == 0 else None
+    counts = git("rev-list", "--left-right", "--count", "@{u}...HEAD")
+    if not counts:
+        return None
+    behind, ahead = (int(n) for n in counts.split())
+    if not (ahead or behind):
+        return None
+    return (f"Branch {git('rev-parse', '--abbrev-ref', 'HEAD')} is {ahead} ahead and {behind} behind "
+            f"{git('rev-parse', '--abbrev-ref', '@{u}')}: read both before trusting a brief about what the branch holds.")
+
+
+def cmd_start(run, session, repo):
     os.makedirs(run.runs, exist_ok=True)
     if os.path.exists(run.state_path):
         state = run.load()
@@ -165,6 +180,9 @@ def cmd_start(run, session):
     print(f"{run.spec}: {phase} phase (stage {state['stage']}). Read now: {READ[phase]}")
     if phase != "grill":
         print(f"Also read {run.handoff} and {run.log_path}; they replace the earlier sessions.")
+    drift = upstream_drift(repo)
+    if drift:
+        print(drift)
 
 
 def drive():
@@ -372,7 +390,7 @@ def main(argv):
         fail("no session id: CLAUDE_CODE_SESSION_ID is unset; pass --session <id>")
     run = Run(a.repo, a.ticket)
     if a.command == "start":
-        cmd_start(run, a.session)
+        cmd_start(run, a.session, a.repo)
     elif a.command == "knowledge":
         cmd_knowledge(run, a.session, a.repo, a.rest)
     elif a.command == "advance":

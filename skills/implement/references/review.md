@@ -6,7 +6,7 @@ Call the Skill tool with `review-change`: the fixed point is the branch base, th
 
 ## Acceptance criteria
 
-Re-read the whole ticket, and anything agreed in the grill. For each acceptance criterion, name what implements it and what proves it (verify evidence or a test). Draft new wording for any ticket sentence the build no longer matches.
+Re-read the whole ticket, and anything agreed in the grill. For each acceptance criterion, name what implements it and what proves it (verify evidence or a test). Draft new wording for any ticket sentence the build no longer matches, and list every wording draft from earlier phases that is still unposted. Ask whether to post each before the PR step: a draft left in chat leaves the ticket describing work the PR doesn't do.
 
 ## Checks
 

@@ -25,5 +25,5 @@ For each changed file, ask:
 ## Tests
 
 - A behaviour the change adds or relies on that no test would catch if it broke.
-- A tautological test: an assertion that recomputes the expected value the way the code does, or a test that would still pass if the behaviour it names were broken. Break the behaviour in your head and check the test would go red.
+- A tautological test: an assertion that recomputes the expected value the way the code does, or a test that would still pass if the behaviour it names were broken. Break the behaviour in your head and check the test would go red. Label each "this test goes red if X breaks" claim **ran** (shown failing) or **reasoned**: a reasoned claim is a lead for triage, not proof, because a test can pass for a different reason than the one it names.
 - A test, file or code path the change adds that nothing in the spec or ticket needs.

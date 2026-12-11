@@ -126,6 +126,18 @@ class StartTest(StageBase):
         self.assertIn("started by retro", text)
         self.assertIn("Sessions: s0, s1", text)
 
+    def test_start_says_when_the_branch_differs_from_its_upstream(self):
+        env = dict(ENV, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+
+        def git(*args):
+            subprocess.run(["git", "-C", self.root, *args], check=True, capture_output=True, env=env)
+        git("commit", "-q", "--allow-empty", "-m", "work")
+        git("branch", "pushed")
+        git("branch", "--set-upstream-to=pushed")
+        self.assertNotIn("ahead", self.ok("start", "7"))
+        git("commit", "-q", "--amend", "--allow-empty", "-m", "work, amended")
+        self.assertIn("1 ahead and 1 behind pushed", self.ok("start", "7"))
+
     def test_start_refuses_in_a_session_whose_stage_ended(self):
         self.begin()
         self.handover("build")
