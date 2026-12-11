@@ -32,6 +32,9 @@ and keeps the paths in the state. For paths no area covers it prints how to prop
 Advancing to deploy or later is refused while <ticket>-plan.json exists without a matching
 <ticket>-proof.json, checked the way implement-spec's drive.py checks it.
 
+`start` also writes the session's run marker (<claude home>/run-sessions/<session>.json), which the
+run-guard hook reads: until a session has one, it can't change code or commit in a workflow repository.
+
 Files, all in <runData>/runs/: <ticket>-implement.json (the state), <ticket>.md (the friction
 log, retro's template) and <ticket>-handoff.md (the handoff, template in ../references/handoff.md).
 """
@@ -156,6 +159,7 @@ def cmd_start(run, session):
         state["sessions"].append(session)
     note_phase(state, session)
     run.save(state)
+    drive().mark_session(session, run.state_path)
     note_session(run, session)
     phase = state["phase"]
     print(f"{run.spec}: {phase} phase (stage {state['stage']}). Read now: {READ[phase]}")
@@ -163,13 +167,18 @@ def cmd_start(run, session):
         print(f"Also read {run.handoff} and {run.log_path}; they replace the earlier sessions.")
 
 
+def drive():
+    """implement-spec's drive.py as a module, for the checks and helpers the two runs share."""
+    spec = importlib.util.spec_from_file_location("implement_spec_drive", DRIVE)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def diagram_problem(run):
     """drive.py's check that the proof diagram matches the plan diagram; None when fine."""
-    spec = importlib.util.spec_from_file_location("implement_spec_drive", DRIVE)
-    drive = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(drive)
     try:
-        return drive.diagram_problem(run, None)
+        return drive().diagram_problem(run, None)
     except OSError as e:
         return f"the diagram scripts need Node: {e}"
 
