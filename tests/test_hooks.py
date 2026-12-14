@@ -633,10 +633,9 @@ class RunGuard(unittest.TestCase):
         self.plain = os.path.join(self.root, "plain")
         subprocess.run(["git", "init", "-q", self.plain], check=True)
         self.home = os.path.join(self.root, "home")
-        # The hook's temp folder is a subfolder, so worktrees elsewhere under self.root stay gated.
-        self.scratch = os.path.join(self.root, "scratch")
-        os.makedirs(self.scratch)
-        self.env = dict(os.environ, CLAUDE_HOME=self.home, TMPDIR=self.scratch)
+        self.hook_temp = os.path.join(self.root, "hook-temp")
+        os.makedirs(self.hook_temp)
+        self.env = dict(os.environ, CLAUDE_HOME=self.home, TMPDIR=self.hook_temp)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -705,7 +704,7 @@ class RunGuard(unittest.TestCase):
     def test_worktree_under_the_temp_folder_is_a_scratch_copy(self):
         subprocess.run(["git", "-C", self.repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q",
                         "--allow-empty", "-m", "init"], check=True)
-        tree = os.path.join(self.scratch, "review", "tree")
+        tree = os.path.join(self.hook_temp, "review", "tree")
         subprocess.run(["git", "-C", self.repo, "worktree", "add", "-q", "--detach", tree], check=True)
         self.assertIsNone(self.decision("Edit", {"file_path": os.path.join(tree, "src", "a.ts")}, cwd=tree))
         self.assertEqual(self.decision("Bash", {"command": "git commit -m x"}, cwd=tree), "deny")

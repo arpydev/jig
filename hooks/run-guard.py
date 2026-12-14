@@ -90,9 +90,7 @@ def main_checkout(path):
         folder = parent
 
 
-def scratch_worktree(path):
-    """True when path sits in a linked worktree under the system temp folder: a throwaway copy (a review
-    checkout, say) that is never committed from, so probing edits there change no real code."""
+def in_temp_folder_worktree(path):
     temp = os.path.realpath(tempfile.gettempdir())
     folder = os.path.realpath(path)
     while folder.startswith(temp + os.sep):
@@ -201,7 +199,7 @@ def on_tool(data, session):
             return
         data_dir = run_data(root, s)
         real = os.path.realpath(path)
-        if data_dir and (real == data_dir or real.startswith(data_dir + os.sep)) or scratch_worktree(path):
+        if data_dir and (real == data_dir or real.startswith(data_dir + os.sep)) or in_temp_folder_worktree(path):
             return
         deny(join_reason("a code change", keys))
     elif tool == "Bash":
