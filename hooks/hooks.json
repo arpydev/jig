@@ -9,6 +9,7 @@
     "outbound-checks/public-push.py",
     "outbound-checks/brevity.py",
     "docs-guard.py",
+    "comment-guard.py",
     "stage-guard.py",
     "run-guard.py",
     "update-check.py"
@@ -48,6 +49,12 @@
       "event": "PreToolUse",
       "matcher": "Write|Edit",
       "command": "python3 -I {hooks}/docs-guard.py",
+      "timeout": 10
+    },
+    {
+      "event": "PreToolUse",
+      "matcher": "Write|Edit",
+      "command": "python3 -I {hooks}/comment-guard.py",
       "timeout": 10
     },
     {

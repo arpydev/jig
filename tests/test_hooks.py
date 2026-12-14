@@ -422,6 +422,46 @@ class Zsh(unittest.TestCase):
         self.assertEqual((out.returncode, out.stdout.strip()), (0, ""))
 
 
+class CommentGuard(unittest.TestCase):
+    H = "comment-guard.py"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.realpath(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, name, content):
+        return run(self.H, "Write", {"file_path": os.path.join(self.root, name), "content": content})
+
+    def edit(self, old, new):
+        return run(self.H, "Edit", {"file_path": os.path.join(self.root, "a.ts"), "old_string": old, "new_string": new})
+
+    def test_new_comment_in_any_repository_denied(self):
+        self.assertEqual(self.write("a.ts", "// note\nconst a = 1;\n"), "deny")
+        self.assertEqual(self.write("a.py", "a = 1  # note\n"), "deny")
+        self.assertEqual(self.write("a.tsx", "/* note */\nconst a = 1;\n"), "deny")
+        self.assertIsNone(self.write("a.ts", "const a = 'http://x';\n"))
+
+    def test_non_code_and_tool_directives_allowed(self):
+        self.assertIsNone(self.write("a.md", "# Heading\n"))
+        self.assertIsNone(self.write("a.ts", "// @ts-expect-error\nconst a = 1;\n"))
+        self.assertIsNone(self.write("a.py", "#!/usr/bin/env python3\na = 1\n"))
+
+    def test_edit_keeping_or_removing_a_comment_allowed(self):
+        self.assertIsNone(self.edit("// keep\nconst a = 1;", "// keep\nconst a = 2;"))
+        self.assertIsNone(self.edit("// gone\nconst a = 1;", "const a = 1;"))
+        self.assertEqual(self.edit("const a = 1;", "// new\nconst a = 1;"), "deny")
+
+    def test_overwrite_keeping_existing_comments_allowed(self):
+        path = os.path.join(self.root, "a.ts")
+        with open(path, "w") as fh:
+            fh.write("// old\nconst a = 1;\n")
+        self.assertIsNone(self.write("a.ts", "// old\nconst a = 2;\n"))
+        self.assertEqual(self.write("a.ts", "// old\n// new\nconst a = 2;\n"), "deny")
+
+
 class Inline(unittest.TestCase):
     def guard(self, cmd):
         return subprocess.run([sys.executable, os.path.join(HOOKS, "inline-guard.py")], capture_output=True,
