@@ -26,6 +26,9 @@ class Upstream(unittest.TestCase):
             shutil.copy2(os.path.join(CORE, f), self.upstream)
         for d in ("scripts", "hooks"):
             shutil.copytree(os.path.join(CORE, d), os.path.join(self.upstream, d))
+        shutil.copytree(os.path.join(CORE, "skills", "setup-workflow", "scripts"),
+                        os.path.join(self.upstream, "skills", "setup-workflow", "scripts"),
+                        ignore=shutil.ignore_patterns("__pycache__"))
         self.git(self.upstream, "init", "-q", "-b", "main")
         self.release(self.upstream, "v0.1.0", add="a")
         self.release(self.upstream, "v0.2.0", add="b")
@@ -59,11 +62,20 @@ class Upstream(unittest.TestCase):
         return subprocess.run([os.path.join(self.core, "update.sh"), *args], env=self.env,
                               capture_output=True, text=True)
 
-    def check(self):
+    def check(self, cwd=None):
         env = dict(self.env, JIG_CORE=self.core)
         out = subprocess.run([sys.executable, "-I", os.path.join(CORE, "hooks", "update-check.py")],
-                             input="{}", env=env, capture_output=True, text=True, check=True).stdout.strip()
+                             input=json.dumps({"cwd": cwd} if cwd else {}), env=env, capture_output=True,
+                             text=True, check=True).stdout.strip()
         return json.loads(out)["systemMessage"] if out else None
+
+    def install(self):
+        packs = []
+        if os.path.exists(os.path.join(self.home, "workflow-packs")):
+            with open(os.path.join(self.home, "workflow-packs")) as f:
+                packs = [a for p in f.read().split() for a in ("--pack", p)]
+        subprocess.run([os.path.join(self.core, "install.sh"), *packs], env=self.env,
+                       capture_output=True, text=True, check=True)
 
     def tag(self):
         return self.git(self.core, "describe", "--tags", "--exact-match")
@@ -150,6 +162,10 @@ class Update(Upstream):
 
 
 class Check(Upstream):
+    def setUp(self):
+        super().setUp()
+        self.install()
+
     def test_prompts_when_a_newer_release_is_out(self):
         msg = self.check()
         self.assertIn("Jig v0.2.0 is out (you have v0.1.0)", msg)
@@ -157,6 +173,7 @@ class Check(Upstream):
 
     def test_silent_on_the_latest_release(self):
         self.git(self.core, "-c", "advice.detachedHead=false", "checkout", "-q", "v0.2.0")
+        self.install()
         self.assertIsNone(self.check())
 
     def test_silent_for_the_owner(self):
@@ -182,6 +199,88 @@ class Check(Upstream):
         self.git(self.upstream, "tag", "v0.3.0-rc1")
         self.git(self.upstream, "tag", "nightly")
         self.assertIn("Jig v0.2.0 is out", self.check())
+
+
+class Sync(Upstream):
+    """The owner's session start links what was added to the core, a pack or a repository's projectSkills."""
+
+    def setUp(self):
+        super().setUp()
+        self.own(True)
+        self.install()
+
+    def add_skill(self, root, name):
+        os.makedirs(os.path.join(root, "skills", name))
+        with open(os.path.join(root, "skills", name, "SKILL.md"), "w") as f:
+            f.write(f"---\nname: {name}\n---\n")
+
+    def settings(self):
+        with open(os.path.join(self.home, "settings.json")) as f:
+            return json.load(f)
+
+    def test_silent_when_in_sync(self):
+        self.assertIsNone(self.check())
+
+    def test_links_a_new_core_skill_without_an_install(self):
+        self.add_skill(self.core, "c")
+        self.assertEqual(self.check(), "Jig install synced: linked c.")
+        self.assertTrue(os.path.islink(self.skill_link("c")))
+        self.assertIsNone(self.check())
+
+    def test_links_and_registers_a_new_hook(self):
+        with open(os.path.join(self.core, "hooks", "new-guard.py"), "w") as f:
+            f.write("import sys\nsys.exit(0)\n")
+        path = os.path.join(self.core, "hooks", "hooks.json")
+        with open(path) as f:
+            spec = json.load(f)
+        spec["files"].append("new-guard.py")
+        spec["entries"].append({"event": "PreToolUse", "matcher": "Bash", "command": "python3 {hooks}/new-guard.py"})
+        with open(path, "w") as f:
+            json.dump(spec, f)
+        msg = self.check()
+        self.assertIn("linked new-guard.py", msg)
+        self.assertIn("registered 1 hook entry", msg)
+        self.assertTrue(os.path.islink(os.path.join(self.home, "hooks", "new-guard.py")))
+        commands = [h["command"] for g in self.settings()["hooks"]["PreToolUse"] for h in g["hooks"]]
+        self.assertIn(f"python3 {self.home}/hooks/new-guard.py", commands)
+
+    def test_links_a_new_pack_skill(self):
+        pack = os.path.join(self.tmp, "pack")
+        self.add_skill(pack, "pa")
+        with open(os.path.join(self.home, "workflow-packs"), "w") as f:
+            f.write(f"{pack}\n")
+        self.install()
+        self.add_skill(pack, "pb")
+        self.assertEqual(self.check(), "Jig install synced: linked pb.")
+
+    def test_names_conflicts_and_leaves_them_alone(self):
+        os.makedirs(os.path.join(self.home, "skills", "c"))
+        self.add_skill(self.core, "c")
+        self.add_skill(self.core, "d")
+        msg = self.check()
+        self.assertIn("linked d", msg)
+        self.assertIn("1 conflict(s) left alone", msg)
+        self.assertFalse(os.path.islink(self.skill_link("c")))
+
+    def test_links_the_session_repository_project_skills(self):
+        pack = os.path.join(self.tmp, "pack")
+        self.add_skill(pack, "ps")
+        repo = os.path.join(self.tmp, "repo")
+        os.makedirs(os.path.join(repo, ".claude"))
+        self.git(repo, "init", "-q")
+        with open(os.path.join(repo, ".claude", "workflow.json"), "w") as f:
+            json.dump({"committed": False, "projectSkills": [os.path.join(pack, "skills", "ps")]}, f)
+        self.assertEqual(self.check(cwd=repo), "Jig: linked project skills ps.")
+        self.assertTrue(os.path.islink(os.path.join(repo, ".claude", "skills", "ps")))
+        with open(os.path.join(repo, ".git", "info", "exclude")) as f:
+            self.assertIn("/.claude/skills/ps", f.read())
+        self.assertIsNone(self.check(cwd=repo))
+
+    def test_silent_in_a_repository_without_settings(self):
+        repo = os.path.join(self.tmp, "plain")
+        os.makedirs(repo)
+        self.git(repo, "init", "-q")
+        self.assertIsNone(self.check(cwd=repo))
 
 
 if __name__ == "__main__":
