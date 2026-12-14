@@ -43,6 +43,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/setup-workflow/scripts/detect.py` | What can be proven about this repository (remote, scripts, glossary, routes)? |
 | `skills/setup-workflow/scripts/settings.py` | What do this repository's workflow settings say, and are they valid? |
 | `skills/setup-workflow/scripts/ratchet.py` | Has any lint rule's breach count gone up? |
+| `skills/setup-workflow/scripts/checks.py` | Do this repository's checks pass? Records the passing tree, which git-guard needs before a push |
 | `skills/setup-workflow/scripts/parallel_tests.py` | Does every test module pass, run in parallel processes? |
 | `skills/setup-workflow/scripts/verify_skeleton.py` | What should a new verify skill start from? |
 | `skills/implement-spec/scripts/drive.py` | What is the next mechanical step of a spec-to-PR run? |

@@ -4,6 +4,10 @@
 Deny:
 - `git push --force` / `-f` / `+refspec` without --force-with-lease (rebase is the default; preferences.md).
 - `gh pr update-branch`: it pushes to the author's branch and dismisses approvals.
+- `git push` in a workflow repository (one with `checks` in .claude/workflow.json) when HEAD's tree
+  isn't the last tree setup-workflow's checks.py (or implement-spec's checks step) recorded as passing.
+  The checks take minutes, longer than a hook may run, so this compares the record rather than
+  running them. Deleting a remote branch is exempt.
 
 A pack can add its own git rules in a hook of its own.
 
@@ -13,10 +17,15 @@ Ask:
 
 Never breaks a session: any error means it allows the call silently.
 """
+import importlib.util
 import json
 import os
 import re
 import sys
+
+CHECKS = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))),
+                      "skills", "setup-workflow", "scripts", "checks.py")
+RUN_CHECKS = "python3 ~/.claude/skills/setup-workflow/scripts/checks.py"
 
 GIT = r"^git(?:\s+(?:-C|-c)\s+\S+|\s+--[\w-]+(?:=\S+)?)*\s+"
 PUSH = re.compile(GIT + r"push\b(.*)$")
@@ -32,14 +41,45 @@ def segments(command):
             yield part
 
 
+def load_checks():
+    spec = importlib.util.spec_from_file_location("checks", CHECKS)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def untested_push(seg, folder):
+    for flag in re.finditer(r"-C\s+(\S+)", seg.split(" push", 1)[0]):
+        folder = os.path.join(folder, os.path.expanduser(flag.group(1).strip("'\"")))
+    if re.search(r"\s(--delete|-d|--dry-run|-n)\b|\s:\S", seg):
+        return None
+    checks = load_checks()
+    s = checks.settings(folder)
+    if not s or not s.get("checks"):
+        return None
+    head = checks.head_tree(folder)
+    if head and head != checks.passed_tree(folder):
+        return (f"HEAD's tree {head[:7]} hasn't passed this repository's checks. Run `{RUN_CHECKS}` in "
+                "the repository (it runs the `checks` setting and records the tree), commit anything it "
+                "makes you change, then push.")
+    return None
+
+
 def decide(command, cwd):
+    folder = cwd
     for seg in segments(command):
+        cd = re.match(r"^cd\s+(\S+)$", seg)
+        if cd:
+            folder = os.path.join(folder, os.path.expanduser(cd.group(1).strip("'\"")))
         push = PUSH.match(seg)
         if push:
             args = push.group(1)
             forced = re.search(r"(^|\s)(--force(?![-\w])|-f\b|-\w*f\w*\b)", args) or re.search(r"\s\+\S", args)
             if forced and "--force-with-lease" not in args:
                 return "deny", "Use --force-with-lease, never a plain force push."
+            untested = untested_push(seg, folder)
+            if untested:
+                return "deny", untested
         if re.match(r"^gh\s+pr\s+update-branch\b", seg):
             return "deny", "gh pr update-branch pushes to the author's branch and dismisses approvals. Flag the conflict to the author instead."
         if MERGE_MAIN.match(seg):

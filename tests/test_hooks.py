@@ -403,6 +403,75 @@ class Git(unittest.TestCase):
         self.assertIsNone(bash(self.H, "git rebase origin/main"))
 
 
+class PushNeedsPassingChecks(unittest.TestCase):
+    H = "git-guard.py"
+    CHECKS_PY = os.path.join(CORE, "skills", "setup-workflow", "scripts", "checks.py")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = os.path.realpath(self.tmp.name)
+        self.git("init", "-q")
+        self.settings("true")
+        self.commit("a.txt", "one")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", self.repo, "-c", "user.email=t@t", "-c", "user.name=t", *args],
+                       check=True, capture_output=True)
+
+    def settings(self, checks):
+        os.makedirs(os.path.join(self.repo, ".claude"), exist_ok=True)
+        with open(os.path.join(self.repo, ".claude", "workflow.json"), "w") as f:
+            json.dump({"checks": checks}, f)
+
+    def commit(self, name, text):
+        with open(os.path.join(self.repo, name), "w") as f:
+            f.write(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", name)
+
+    def run_checks(self):
+        return subprocess.run([sys.executable, self.CHECKS_PY, self.repo], capture_output=True, text=True).returncode
+
+    def push(self, cmd="git push origin main"):
+        return bash(self.H, cmd, cwd=self.repo)
+
+    def test_push_denied_until_the_checks_pass_on_head(self):
+        self.assertEqual(self.push(), "deny")
+        self.assertEqual(self.run_checks(), 0)
+        self.assertIsNone(self.push())
+        self.assertIsNone(self.push("git push --force-with-lease origin main"))
+        self.assertIsNone(bash(self.H, f"git -C {self.repo} push", cwd="/tmp"))
+        self.assertIsNone(bash(self.H, f"cd {self.repo} && git push", cwd="/tmp"))
+
+    def test_a_new_commit_needs_the_checks_again(self):
+        self.run_checks()
+        self.commit("b.txt", "two")
+        self.assertEqual(self.push(), "deny")
+
+    def test_checks_run_before_committing_cover_the_commit(self):
+        with open(os.path.join(self.repo, "b.txt"), "w") as f:
+            f.write("two")
+        self.run_checks()
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "b")
+        self.assertIsNone(self.push())
+
+    def test_failing_checks_record_nothing(self):
+        self.settings("false")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "failing checks")
+        self.assertEqual(self.run_checks(), 1)
+        self.assertEqual(self.push(), "deny")
+
+    def test_branch_deletion_and_repositories_without_checks_allowed(self):
+        self.assertIsNone(self.push("git push origin --delete old"))
+        os.remove(os.path.join(self.repo, ".claude", "workflow.json"))
+        self.assertIsNone(self.push())
+
+
 class Zsh(unittest.TestCase):
     def guard(self, cmd, shell="/bin/zsh"):
         return subprocess.run([sys.executable, os.path.join(HOOKS, "zsh-guard.py")], capture_output=True, text=True,

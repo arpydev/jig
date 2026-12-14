@@ -73,6 +73,7 @@ its proof diagram matches, at every autonomy level.
 """
 import argparse
 import datetime
+import importlib.util
 import json
 import os
 import re
@@ -593,13 +594,29 @@ def clean_tree(cwd):
     return git("rev-parse", "HEAD^{tree}", cwd=cwd).stdout.strip()
 
 
+def checks_module():
+    spec = importlib.util.spec_from_file_location("checks", os.path.join(os.path.dirname(SETTINGS), "checks.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def record_passed_tree(cwd, tree):
+    try:
+        checks_module().record(cwd, tree)
+    except OSError:
+        pass
+
+
 def run_checks(run, cwd, where):
     """Run the checks; a clean tree that already passed in this run is skipped (log is then None).
     Returns (ok, log, tail, exit code)."""
     tree = clean_tree(cwd)
     passed = run.state.setdefault("passedTrees", []) if run.state else []
     if tree and tree in passed:
+        record_passed_tree(cwd, tree)
         return True, None, [f"checks skipped: tree {tree[:7]} already passed them in this run"], 0
+    tested = tree or checks_module().working_tree(cwd)
     cmd = run.setting("checks")
     r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True)
     os.makedirs(run.runs, exist_ok=True)
@@ -609,6 +626,8 @@ def run_checks(run, cwd, where):
     tail = (r.stdout + r.stderr).rstrip().splitlines()[-TAIL:]
     if r.returncode == 0 and tree and run.state:
         passed.append(tree)
+    if r.returncode == 0:
+        record_passed_tree(cwd, tested)
     return r.returncode == 0, log, tail, r.returncode
 
 
