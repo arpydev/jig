@@ -37,6 +37,7 @@ Group the work by kind:
 - **Behaviour**: endpoints, status rules, events, scheduled jobs.
 - **Screens**: pages, lists, forms, changes to existing pages.
 - **Integrations**: other teams' services, outside parties, downstream systems.
+- **Measurement**: how we'll know it worked (the measure, where it is read, its value today) and how we'll know it breaks (errors reported, alerts on scheduled jobs and queues). When the data for the measure isn't captured yet, capturing it is work: put it in an early ticket so there is a baseline before launch. A fix may need only "the error stops".
 
 Splitting by user journey (list, then details, then form, then the form's outcomes) puts every page behind the page that links to it, so the tickets end up in one long chain.
 
@@ -109,7 +110,7 @@ Show the plan before the drafts. Keep it readable: lead with what the work will 
 - **Why**: the user story or decision it serves, in one line
 - **Likely to touch**: the feature folders, tables and shared components it will change, each area with its folder
 
-Then the dependency graph: what can start after the foundations, the longest chain, and any dependency kept on purpose with its reason. Then anything that needs another team, an outside party or a spike. Put questions last, with a recommendation each.
+Then the dependency graph: what can start after the foundations, the longest chain, and any dependency kept on purpose with its reason. Then how success is measured: the measure, where it is read, and which ticket captures its data. Then anything that needs another team, an outside party or a spike. Put questions last, with a recommendation each.
 
 Ask the user:
 
@@ -209,3 +210,4 @@ Taken 2026-11-23 from github.com/mattpocock/skills at commit abeeaf9 (`skills/en
 | 2026-11-25 | "Likely to touch" names each area's folder | `drive.py` matches touches as paths, so areas alone ran every ticket alone | Local only |
 | 2026-11-26 | GitHub publishing runs `scripts/publish.py` | Publishing by hand rebuilt the same steps each run and skipped GitHub's own blocked-by links | Local only |
 | 2026-12-02 | Step 11 hands the build to a fresh session (`/implement-spec` or `implement`) | A build run in the grilling session re-read the grill and drafts on every reply | Local only |
+| 2026-12-14 | "Measurement" kind in step 3, and the plan shows how success is measured | A shipped feature had no planned way to show it was used or worth building | Propose upstream |
