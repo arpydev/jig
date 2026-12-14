@@ -6,7 +6,8 @@ that has joined a run: `stage.py start <ticket>` (implement, one ticket) or `dri
 a spec). Both write the session's marker, <claude home>/run-sessions/<session>.json, and the marker,
 not the target repository's run data, is what counts, so a run that crosses repositories is never
 stuck. Until a session has one, it denies:
-- Write, Edit and NotebookEdit to a file inside such a repository (its run data excepted);
+- Write, Edit and NotebookEdit to a file inside such a repository (its run data, and linked worktrees
+  under the system temp folder such as review checkouts, excepted);
 - `git commit` in such a repository;
 - loading the `grilling` or `grill-with-docs` skill about a ticket (a key matching tracker.keyPattern
   in the developer's prompts or the skill's args), since a grill on a ticket is stage A of its run.
@@ -22,6 +23,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 
 STAGE = "python3 ~/.claude/skills/implement/scripts/stage.py"
 DRIVE = "python3 ~/.claude/skills/implement-spec/scripts/drive.py"
@@ -86,6 +88,18 @@ def main_checkout(path):
         if parent == folder:
             return None
         folder = parent
+
+
+def scratch_worktree(path):
+    """True when path sits in a linked worktree under the system temp folder: a throwaway copy (a review
+    checkout, say) that is never committed from, so probing edits there change no real code."""
+    temp = os.path.realpath(tempfile.gettempdir())
+    folder = os.path.realpath(path)
+    while folder.startswith(temp + os.sep):
+        if os.path.exists(os.path.join(folder, ".git")):
+            return os.path.isfile(os.path.join(folder, ".git"))
+        folder = os.path.dirname(folder)
+    return False
 
 
 def settings(path):
@@ -187,7 +201,7 @@ def on_tool(data, session):
             return
         data_dir = run_data(root, s)
         real = os.path.realpath(path)
-        if data_dir and (real == data_dir or real.startswith(data_dir + os.sep)):
+        if data_dir and (real == data_dir or real.startswith(data_dir + os.sep)) or scratch_worktree(path):
             return
         deny(join_reason("a code change", keys))
     elif tool == "Bash":
