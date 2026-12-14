@@ -62,8 +62,8 @@ class Upstream(unittest.TestCase):
         return subprocess.run([os.path.join(self.core, "update.sh"), *args], env=self.env,
                               capture_output=True, text=True)
 
-    def check(self, cwd=None):
-        env = dict(self.env, JIG_CORE=self.core)
+    def check(self, cwd=None, core=None):
+        env = dict(self.env, JIG_CORE=core or self.core)
         out = subprocess.run([sys.executable, "-I", os.path.join(CORE, "hooks", "update-check.py")],
                              input=json.dumps({"cwd": cwd} if cwd else {}), env=env, capture_output=True,
                              text=True, check=True).stdout.strip()
@@ -252,6 +252,11 @@ class Sync(Upstream):
         self.install()
         self.add_skill(pack, "pb")
         self.assertEqual(self.check(), "Jig install synced: linked pb.")
+
+    def test_a_core_reached_through_another_path_is_in_sync(self):
+        alias = os.path.join(self.tmp, "alias")
+        os.symlink(self.core, alias)
+        self.assertIsNone(self.check(core=alias))
 
     def test_names_conflicts_and_leaves_them_alone(self):
         os.makedirs(os.path.join(self.home, "skills", "c"))
