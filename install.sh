@@ -42,7 +42,7 @@ conflicts=0
 hook_files=()
 link() {
   local src="$1" dest="$2"
-  if [ -L "$dest" ] && [ "$(readlink "$dest")" = "$src" ]; then
+  if [ -L "$dest" ] && { [ "$(readlink "$dest")" = "$src" ] || [ "$dest" -ef "$src" ]; }; then
     echo "ok        $dest"
   elif [ -L "$dest" ] && [ ! -e "$dest" ]; then
     if [ "$dry" = 1 ]; then

@@ -992,6 +992,15 @@ class InstallHooks(unittest.TestCase):
                 if "{hooks}/" in e["command"]:
                     self.assertIn(e["command"].split("{hooks}/")[1].split()[0], data["files"], e["command"])
 
+    def test_every_shipped_hook_file_is_listed_for_install(self):
+        with open(os.path.join(HOOKS, "hooks.json")) as f:
+            listed = set(json.load(f)["files"])
+        for folder, dirs, files in os.walk(HOOKS):
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            for name in files:
+                if name.endswith(".py"):
+                    self.assertIn(os.path.relpath(os.path.join(folder, name), HOOKS), listed, name)
+
 
 if __name__ == "__main__":
     unittest.main()
