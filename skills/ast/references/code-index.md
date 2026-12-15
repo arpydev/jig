@@ -44,4 +44,4 @@ One file per repository, `~/.claude/code-index/<main checkout path>.json`, share
 
 A change that only alters types (a return type, a property type) leaves the exports the same, so the files importing it are not reparsed and their resolved calls and types can be stale. Edit the importer, or delete the store to rebuild it.
 
-Each TypeScript or JavaScript file resolves through its nearest `tsconfig.json`; the compiler is the one `ast_tool.py find typescript` returns.
+Each TypeScript or JavaScript file resolves through its nearest `tsconfig.json`; the compiler is the one `python3 ~/.claude/skills/ast/scripts/ast_tool.py find typescript` returns.

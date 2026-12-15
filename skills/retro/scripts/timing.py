@@ -2,7 +2,7 @@
 """Show where a run's time went: each tool call timed from its transcripts, by agent, script, phase and lane.
 
 Usage:
-  python3 -I timing.py <runData> <run> <session.jsonl> [<session.jsonl> ...]   # one run, oldest first
+  python3 -I timing.py <runData> <run> <session id or .jsonl> [...]   # one run, oldest first
 
 Each call is timed from its tool_use to its tool_result. A background Bash or Agent call runs to its last
 task notification in any of the run's sessions, is marked background and isn't added to the time of the agent
@@ -692,11 +692,9 @@ def render(run, found, line, lines):
 
 def main(argv):
     if len(argv) < 3:
-        sys.exit("Usage: timing.py <runData> <run> <session.jsonl> [<session.jsonl> ...]")
+        sys.exit("Usage: timing.py <runData> <run> <session id or .jsonl> [...]")
     run_data, run, paths = os.path.expanduser(argv[0]), argv[1], argv[2:]
-    missing = [p for p in paths if not os.path.isfile(p)]
-    if missing:
-        sys.exit(f"No such transcript: {', '.join(missing)}")
+    paths = lookups.resolve_transcripts(paths)
     found = analyse(paths)
     line = line_for(run, found, skill_of(run_data, run))
     lines = record(os.path.join(run_data, "timing.jsonl"), line)

@@ -35,4 +35,4 @@ When the script exists, set the row's status in `<runData>/lookups.md` to `Scrip
 
 ## Every fifth retro: unused scripts
 
-Run `lookups.py --scripts-only` over the sessions of the last five runs. A script that ran in none of them is a candidate for removal. Either its step no longer needs it, or the step doesn't point at it. Show the candidate in the pruning pass like any other cut.
+Run `lookups.py --scripts-only` over the sessions (ids or transcript paths) of the last five runs. A script that ran in none of them is a candidate for removal. Either its step no longer needs it, or the step doesn't point at it. Show the candidate in the pruning pass like any other cut.

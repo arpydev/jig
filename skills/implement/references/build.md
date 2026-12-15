@@ -10,7 +10,7 @@ Stash only with a named message (`git stash push -u -m "<name>"`), apply it by t
 
 Build one layer at a time, in the order the plan lists (for example domain, then infrastructure, then interface). Call the Skill tool with `tdd` where possible, at the seams the plan agreed.
 
-Run typechecking regularly, single test files regularly, and the full test suite once at the end. The project's checks are `settings.py get checks`.
+Run typechecking regularly, single test files regularly, and the full test suite once at the end. The project's checks are `python3 ~/.claude/skills/setup-workflow/scripts/settings.py get checks`.
 
 After each layer, run its checks, fix what breaks and report what changed. If an existing test breaks because of the change (a module-load mock, say), fix it minimally and say so. Then run `gate layer`: `wait` stops for the developer, `go` carries on to the next layer and reports after it.
 

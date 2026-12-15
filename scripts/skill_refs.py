@@ -13,6 +13,10 @@ one line per problem:
 - a pack's `steps/<file>.md` missing from the pack;
 - a skill loaded by name (the Skill tool with `x`, load the `x`, the `x` skill) that no core or
   pack skill provides and no --known names (project skills kept elsewhere, plugin skills).
+- a backticked command (with arguments, or run with python3) naming a core or pack script by its
+  bare name (`stack-map --handler x`, `settings.py get checks`)
+  in a file that never gives that script's path, in skills and in a pack's step files: an agent
+  reading that file alone can't run it, so it searches the disk.
 Placeholders (anything with `<`, `*` or `{`) are skipped. Exit 1 when anything is printed.
 """
 import argparse
@@ -35,6 +39,37 @@ SKILL_NAME = [
     re.compile(r"\b[Ll]oads? (?:the )?`([a-z][a-z0-9:-]*)`"),
     re.compile(r"`([a-z][a-z0-9:-]*)` skill\b"),
 ]
+
+
+TICKED_SPAN = re.compile(r"`([^`\n]+)`")
+COMMAND = re.compile(r"(python3 (?:-I )?)?([A-Za-z0-9_.-]+)(\s.*)?$")
+
+
+def script_homes(roots):
+    homes = {}
+    for root in roots:
+        skills = os.path.join(root, "skills")
+        folders = [os.path.join(root, "scripts")]
+        if os.path.isdir(skills):
+            folders += [os.path.join(skills, s, "scripts") for s in sorted(os.listdir(skills))]
+        for folder in folders:
+            if not os.path.isdir(folder):
+                continue
+            for n in sorted(os.listdir(folder)):
+                p = os.path.join(folder, n)
+                if os.path.isfile(p) and not n.startswith(("test_", "_", ".")):
+                    homes.setdefault(n, os.path.relpath(p, root))
+    return homes
+
+
+def bare_scripts(text, homes):
+    for span in TICKED_SPAN.finditer(text):
+        m = COMMAND.match(span.group(1))
+        if not m:
+            continue
+        name, is_command = m.group(2), bool(m.group(1) or m.group(3))
+        if is_command and name in homes and f"/{name}" not in text:
+            yield span.start(), f"`{name}` is named without its path ({homes[name]})"
 
 
 def placeholder(path):
@@ -77,7 +112,15 @@ def check(packs=(), known=()):
             else:
                 user_wide.setdefault(name, path)
     names = set(owned) | set(known)
+    homes = script_homes([CORE, *packs])
     problems = []
+    for pack in packs:
+        steps = os.path.join(pack, "steps")
+        for n in sorted(os.listdir(steps)) if os.path.isdir(steps) else []:
+            if n.endswith(".md"):
+                text = open(os.path.join(steps, n), encoding="utf-8").read()
+                for at, msg in bare_scripts(text, homes):
+                    problems.append((os.path.join("steps", n), text.count("\n", 0, at) + 1, msg))
     for name, (skill_dir, pack) in sorted(owned.items()):
         for f in md_files(skill_dir):
             text = open(f, encoding="utf-8").read()
@@ -128,6 +171,8 @@ def check(packs=(), known=()):
                 for m in STEP_FILE.finditer(text):
                     if not os.path.exists(os.path.join(pack, "steps", m.group(1))):
                         bad(m.start(), f"no step file `steps/{m.group(1)}`")
+            for at, msg in bare_scripts(text, homes):
+                bad(at, msg)
             for pattern in SKILL_NAME:
                 for m in pattern.finditer(text):
                     if m.group(1) not in names:
