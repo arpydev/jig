@@ -2,7 +2,7 @@
 
 The handoff carries a run from one stage's session to the next. It replaces the conversation, so keep what the next stage needs, not how you got there. Write it to `<runData>/runs/<ticket>-handoff.md`, overwriting the last one, so it stays short.
 
-Write it before `stage.py advance` (or `reopen`) ends the session: both refuse until it passes. `stage.py check` takes the headings from the template below, and requires the next phase on the first line, a size under 6 KB and, at a stage end, a file newer than the last stage's handoff.
+Write it before `python3 ~/.claude/skills/implement/scripts/stage.py advance` (or `reopen`) ends the session: both refuse until it passes. `stage.py check` takes the headings from the template below, and requires the next phase on the first line, a size under 6 KB and, at a stage end, a file newer than the last stage's handoff.
 
 ```markdown
 # <ticket> handoff: next is <phase>

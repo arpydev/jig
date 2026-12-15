@@ -2,7 +2,7 @@
 """Where a run's tokens went: one row per session and subagent, labelled by phase, written into the friction log.
 
 Usage:
-  python3 -I cost.py <runData> <run> <session.jsonl> [<session.jsonl> ...]   # the same sessions as timing.py
+  python3 -I cost.py <runData> <run> <session id or .jsonl> [...]   # the same sessions as timing.py
 
 Each session is labelled with the phases it ran, from <runData>/runs/<run>-implement.json (stage.py keeps them).
 A session the state doesn't list is "other" (a side or follow-up session); a run with no state, or a session it
@@ -135,11 +135,9 @@ def write(run_data, run, section):
 
 def main(argv):
     if len(argv) < 3:
-        sys.exit("Usage: cost.py <runData> <run> <session.jsonl> [<session.jsonl> ...]")
+        sys.exit("Usage: cost.py <runData> <run> <session id or .jsonl> [...]")
     run_data, run, paths = os.path.expanduser(argv[0]), argv[1], argv[2:]
-    missing = [p for p in paths if not os.path.isfile(p)]
-    if missing:
-        sys.exit(f"No such transcript: {', '.join(missing)}")
+    paths = timing.lookups.resolve_transcripts(paths)
     section = table(rows(run_data, run, paths), guard_threshold())
     print(section + f"\nWritten to {write(run_data, run, section)}")
 

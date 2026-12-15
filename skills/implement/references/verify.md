@@ -1,6 +1,6 @@
 # Verify
 
-The goal is evidence per acceptance criterion from the running system, plus an honest list of what wasn't tested. Read the project's verify skill (`settings.py get verifySkill`) first: it says where each feature is reached and its quirks.
+The goal is evidence per acceptance criterion from the running system, plus an honest list of what wasn't tested. Read the project's verify skill (`python3 ~/.claude/skills/setup-workflow/scripts/settings.py get verifySkill`) first: it says where each feature is reached and its quirks.
 
 Verify in the developer's own environment. A deploy anywhere else belongs to the deploy phase and its `gate outward`.
 

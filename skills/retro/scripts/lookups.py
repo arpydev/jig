@@ -2,9 +2,9 @@
 """List the exploration and actions a run did, so the retro can count repeated ones and turn them into scripts.
 
 Usage:
-  python3 -I lookups.py <session.jsonl> [<session.jsonl> ...]                # one run, oldest first
-  python3 -I lookups.py --scripts-only <session.jsonl> [<session.jsonl> ...]  # script runs only
-  python3 -I lookups.py --record <runData> <run> [--baseline] <session.jsonl> [...]
+  python3 -I lookups.py <session id or .jsonl> [...]                # one run, oldest first
+  python3 -I lookups.py --scripts-only <session id or .jsonl> [...]  # script runs only
+  python3 -I lookups.py --record <runData> <run> [--baseline] <session id or .jsonl> [...]
   python3 -I lookups.py --checked <runData>
 
 Prints the run's totals, how many times each workflow script ran, then an Exploration list and
@@ -45,7 +45,7 @@ import shlex
 import sys
 from collections import Counter
 from datetime import datetime, timezone
-from glob import glob
+from glob import escape, glob
 
 INPUT_CHARS = 160
 DEVELOPER_CHARS = 80
@@ -471,6 +471,29 @@ def report(paths, scripts_only=False, scripts=None):
     return "\n".join(out)
 
 
+def resolve_transcripts(args):
+    """Each argument as a transcript path: an existing file as is, a bare session id as the one
+    `<projects>/*/<id>.jsonl` (projects is $CLAUDE_PROJECTS_DIR or ~/.claude/projects). Exits on no match or several."""
+    projects = os.environ.get("CLAUDE_PROJECTS_DIR") or os.path.expanduser("~/.claude/projects")
+    resolved, missing = [], []
+    for arg in args:
+        if os.path.isfile(arg):
+            resolved.append(arg)
+        elif "/" in arg or os.sep in arg or arg.endswith(".jsonl"):
+            missing.append(arg)
+        else:
+            found = sorted(glob(os.path.join(escape(projects), "*", escape(arg) + ".jsonl")))
+            if len(found) > 1:
+                sys.exit(f"Session id {arg} matches {len(found)} transcripts: {', '.join(found)}")
+            if found:
+                resolved.append(found[0])
+            else:
+                missing.append(arg)
+    if missing:
+        sys.exit(f"No such transcript: {', '.join(missing)}")
+    return resolved
+
+
 def main(argv):
     if argv[:1] == ["--checked"] and len(argv) == 2:
         print(trial.checked(os.path.expanduser(argv[1])))
@@ -479,19 +502,15 @@ def main(argv):
         baseline = "--baseline" in argv
         rest = [a for a in argv[1:] if a != "--baseline"]
         if len(rest) < 3:
-            sys.exit("Usage: lookups.py --record <runData> <run> [--baseline] <session.jsonl> [...]")
-        missing = [p for p in rest[2:] if not os.path.isfile(p)]
-        if missing:
-            sys.exit(f"No such transcript: {', '.join(missing)}")
-        print(trial.record(os.path.expanduser(rest[0]), rest[1], lambda: explore(rest[2:])["cost"], baseline))
+            sys.exit("Usage: lookups.py --record <runData> <run> [--baseline] <session id or .jsonl> [...]")
+        paths = resolve_transcripts(rest[2:])
+        print(trial.record(os.path.expanduser(rest[0]), rest[1], lambda: explore(paths)["cost"], baseline))
         return
     scripts_only = "--scripts-only" in argv
     paths = [a for a in argv if a != "--scripts-only"]
     if not paths:
-        sys.exit("Usage: lookups.py [--scripts-only] <session.jsonl> [<session.jsonl> ...]")
-    missing = [p for p in paths if not os.path.isfile(p)]
-    if missing:
-        sys.exit(f"No such transcript: {', '.join(missing)}")
+        sys.exit("Usage: lookups.py [--scripts-only] <session id or .jsonl> [...]")
+    paths = resolve_transcripts(paths)
     print(report(paths, scripts_only))
 
 

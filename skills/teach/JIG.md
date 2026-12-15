@@ -31,6 +31,6 @@ The usual mission is to get real work done with Jig in the user's own repositori
 
 ## Practice
 
-The tight feedback loop is Jig's own scripts, run on one of the user's repositories or a throwaway one: `settings.py check`, `settings.py steps <step>`, `ledger.py level` and the rest the guide names. Ask the user to predict the output, then run it.
+The tight feedback loop is Jig's own scripts, run on one of the user's repositories or a throwaway one: `python3 ~/.claude/skills/setup-workflow/scripts/settings.py check`, `settings.py steps <step>`, `python3 ~/.claude/skills/grade-run/scripts/ledger.py level` and the rest the guide names. Ask the user to predict the output, then run it.
 
 Scenario quizzes work well for the flow: describe a situation (an idea with open questions, a settled spec, a merged change) and ask which skill comes next, which step addition loads, or which checkpoint waits at a given autonomy level. Check each answer against the doc and give the file and heading.

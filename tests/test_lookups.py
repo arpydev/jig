@@ -148,6 +148,36 @@ class LookupsTest(unittest.TestCase):
         path = self.transcript(call("a", "Bash", {"command": f"{pack}/scripts/issue-tool assign X-1 someone"}))
         self.assertIn("Script runs: issue-tool x1", lookups.report([path], scripts_only=True))
 
+    def projects(self, *layout):
+        root = tempfile.mkdtemp()
+        for folder, sid in layout:
+            os.makedirs(os.path.join(root, folder), exist_ok=True)
+            open(os.path.join(root, folder, sid + ".jsonl"), "w").close()
+        os.environ["CLAUDE_PROJECTS_DIR"] = root
+        self.addCleanup(os.environ.pop, "CLAUDE_PROJECTS_DIR")
+        return root
+
+    def test_resolve_passes_an_existing_path_through(self):
+        path = self.transcript(developer("hi"))
+        self.projects()
+        self.assertEqual(lookups.resolve_transcripts([path]), [path])
+
+    def test_resolve_turns_a_session_id_into_its_transcript(self):
+        root = self.projects(("proj-a", "abc-123"), ("proj-b", "other"))
+        self.assertEqual(lookups.resolve_transcripts(["abc-123"]), [os.path.join(root, "proj-a", "abc-123.jsonl")])
+
+    def test_resolve_unknown_id_fails_loudly(self):
+        self.projects(("proj-a", "abc-123"))
+        with self.assertRaises(SystemExit) as raised:
+            lookups.resolve_transcripts(["nope-999"])
+        self.assertIn("No such transcript: nope-999", str(raised.exception))
+
+    def test_resolve_ambiguous_id_fails_loudly(self):
+        self.projects(("proj-a", "abc-123"), ("proj-b", "abc-123"))
+        with self.assertRaises(SystemExit) as raised:
+            lookups.resolve_transcripts(["abc-123"])
+        self.assertIn("abc-123 matches 2 transcripts", str(raised.exception))
+
     def test_missing_transcript_fails_loudly(self):
         run = subprocess.run([sys.executable, "-I", os.path.join(HERE, "lookups.py"), "/no/such.jsonl"],
                              capture_output=True, text=True)

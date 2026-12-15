@@ -597,6 +597,20 @@ class SkillRefsTest(unittest.TestCase):
         self.assertIn("project skill", lines[0])
         self.assertIn("<this skill's folder>/scripts/stage.py", lines[0])
 
+    def test_bare_script_name_is_reported_unless_the_file_gives_its_path(self):
+        self.write("scripts/stack-map", "")
+        self.write("skills/deliver/SKILL.md", "Run `stack-map --handler x` and `python3 -I settings.py get runData`.")
+        self.write("skills/deliver/references/ok.md",
+                   "Run `<pack>/scripts/stack-map` (called `stack-map` below), then `stack-map --handler x`.")
+        self.write("skills/deliver/references/mention.md", "`stack-map` answers which stack owns a handler.")
+        self.write("steps/verify-demo.md", "Run `stack-map --handler x`.")
+        r = self.refs()
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(sorted(line.split(":")[0] for line in r.stdout.splitlines()),
+                         ["skills/deliver/SKILL.md", "skills/deliver/SKILL.md", "steps/verify-demo.md"], r.stdout)
+        self.assertIn("(scripts/stack-map)", r.stdout)
+        self.assertIn("(skills/setup-workflow/scripts/settings.py)", r.stdout)
+
     def test_known_skill_is_accepted(self):
         self.write("skills/deliver/SKILL.md", "Load `plain-writing`.")
         self.assertEqual(self.refs().returncode, 1)

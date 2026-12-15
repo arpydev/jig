@@ -127,7 +127,7 @@ class CodeIndexTrialTest(unittest.TestCase):
     def test_retro_run_cost_step_runs_timing_on_the_same_sessions(self):
         with open(os.path.join(ROOT, "skills", "retro", "SKILL.md"), encoding="utf-8") as f:
             text = f.read()
-        self.assertIn("scripts/timing.py <runData> <run> <sessions…>", text)
+        self.assertIn("scripts/timing.py <runData> <run> <session ids or transcript paths…>", text)
         self.assertIn("<runData>/runs/<run>-timing.html", text)
         self.assertIn("Slower than usual", text)
 

@@ -12,7 +12,7 @@ Scripts prove what they can. Ask the developer only what they can't.
 2. Draft the settings from the facts, in the format in [references/settings.md](references/settings.md):
    - `tracker`: `github` when `githubRepo` is set; otherwise ask.
    - `worktreeSetup`: what a fresh worktree needs before it builds (installing packages, copying ignored files such as `.env.local` from `$MAIN`, the main checkout), starting from the `packageManager` `detect.py` reports; leave it out when nothing is needed.
-   - `checks`: the `check` package script if there is one, run with the package manager; otherwise ask. In a new repository with no check command yet, ask what it will be and record that: the first ticket creates it, and implement-spec starts that run with `drive.py start --bootstrap`.
+   - `checks`: the `check` package script if there is one, run with the package manager; otherwise ask. In a new repository with no check command yet, ask what it will be and record that: the first ticket creates it, and implement-spec starts that run with `python3 ~/.claude/skills/implement-spec/scripts/drive.py start --bootstrap`.
    - `docs`: the found glossary and ADR folder; otherwise `GLOSSARY.md` and `docs/adr`.
    - `verifySkill`: the found `verify-*` skill; otherwise `verify-<repository name>`.
 3. Ask in one message, each with a recommendation:

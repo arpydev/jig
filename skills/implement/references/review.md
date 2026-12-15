@@ -10,7 +10,7 @@ Re-read the whole ticket, and anything agreed in the grill. For each acceptance 
 
 ## Checks
 
-Fix only what the developer agrees to, then run the project's full checks (`settings.py get checks`), the variants CI runs rather than the fixers.
+Fix only what the developer agrees to, then run the project's full checks (`python3 ~/.claude/skills/setup-workflow/scripts/settings.py get checks`), the variants CI runs rather than the fixers.
 
 ## Before the PR
 
