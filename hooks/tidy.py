@@ -4,7 +4,8 @@
 Per repository it lists the main checkout if it is off the default branch, prunable worktrees, and
 worktrees and branches that are clean and either merged into the default branch, have a gone upstream,
 or have a merged or closed PR whose head is the branch's head. It never touches a dirty worktree, a
-branch with an open PR, or an unmerged branch with no PR. The default branch is origin/HEAD, else main.
+branch with an open PR, or an unmerged branch with no PR. The default branch is origin/HEAD, else the
+local main, else master.
 Where gh can't answer (no gh, a Bitbucket remote), the git signals alone decide.
 
   tidy.py [repo...] [--root DIR]    list; --root scans git repos up to two levels under DIR
@@ -54,7 +55,12 @@ def worktrees(repo):
 
 def default_branch(repo):
     ref = git(repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
-    return ref.rsplit("/", 1)[-1] if ref else "main"
+    if ref:
+        return ref.rsplit("/", 1)[-1]
+    for name in ("main", "master"):
+        if git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
+            return name
+    return "main"
 
 
 def base_ref(repo, default):

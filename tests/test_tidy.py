@@ -194,6 +194,15 @@ class ListAndApply(TidyBase):
         self.env["JIG_CODE_ROOT"] = code
         self.assertIn(other, self.tidy(cwd=self.root))
 
+    def test_a_master_repo_without_a_remote_uses_master(self):
+        local = os.path.join(self.root, "local")
+        self.git("init", "-q", "-b", "master", local, cwd=self.root)
+        self.git("commit", "-q", "--allow-empty", "-m", "init", cwd=local)
+        self.git("branch", "claude/done", cwd=local)
+        out = self.tidy(local, cwd=self.root)
+        self.assertIn("branch claude/done: merged", out)
+        self.assertNotIn("main checkout", out)
+
     def test_a_repo_given_by_its_worktree_is_tidied_from_its_main_checkout(self):
         self.branch("claude/a", merged=True)
         self.branch("claude/b")

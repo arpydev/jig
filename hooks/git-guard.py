@@ -53,7 +53,12 @@ def main_checkout(folder):
 
 def default_branch(folder):
     out = git_lines(folder, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
-    return out[0].rsplit("/", 1)[-1] if out and out[0] else "main"
+    if out and out[0]:
+        return out[0].rsplit("/", 1)[-1]
+    for name in ("main", "master"):
+        if git_lines(folder, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
+            return name
+    return "main"
 
 
 def branch_in_main_checkout(seg, folder):
