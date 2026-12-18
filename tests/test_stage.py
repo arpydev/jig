@@ -53,7 +53,8 @@ class StageBase(unittest.TestCase):
         self.home = os.path.join(self.root, "home")
         os.makedirs(self.home)
         self.env = dict(ENV, CLAUDE_HOME=self.home, WORKFLOW_CORE=os.path.join(self.root, "no-core"),
-                        KNOWLEDGE_DIR=os.path.join(self.root, "knowledge"))
+                        KNOWLEDGE_DIR=os.path.join(self.root, "knowledge"),
+                        JIG_RUNS_ROOT=os.path.join(self.root, "jig-runs"))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -104,6 +105,14 @@ class StartTest(StageBase):
         self.assertIn("Sessions: s1", log)
         self.assertIn("Skill: implement", log)
         self.assertIn("## Friction log", log)
+
+    def test_start_prints_the_unfinished_jobs(self):
+        jobs = os.path.join(CORE, "hooks", "jobs.py")
+        subprocess.run([sys.executable, "-I", jobs, "add", "Land the audit", "--next", "merge it"],
+                       check=True, capture_output=True, env=self.env)
+        out = self.ok("start", "7")
+        self.assertIn("Land the audit", out)
+        self.assertIn("run 7 at its grill phase", out)
 
     def test_start_in_a_new_session_resumes_and_points_at_the_handoff(self):
         self.begin()
@@ -352,12 +361,64 @@ class CheckTest(StageBase):
             self.assertIn(heading, template)
 
 
+class RetroNeedsPrTest(StageBase):
+    """The retro runs after sign-off: advancing to it needs an open PR, or --no-pr with a reason."""
+
+    def setUp(self):
+        super().setUp()
+        self.bin = os.path.join(self.root, "bin")
+        os.makedirs(self.bin)
+        self.log = os.path.join(self.root, "overrides.jsonl")
+        self.env.update(PATH=self.bin + os.pathsep + self.env["PATH"], JIG_OVERRIDES_LOG=self.log)
+        self.begin()
+        self.ok("stay", "7")
+        self.ok("advance", "7", "review")
+
+    def fake_gh(self, state):
+        path = os.path.join(self.bin, "gh")
+        with open(path, "w") as f:
+            f.write(f"#!/bin/sh\necho {state}\n" if state else "#!/bin/sh\necho 'no pull requests found' >&2\nexit 1\n")
+        os.chmod(path, 0o755)
+
+    def test_no_pr_refuses_and_names_the_flag(self):
+        self.fake_gh(None)
+        self.assertIn("--no-pr", self.refused("advance", "7", "retro"))
+        self.assertEqual(self.state()["phase"], "review")
+
+    def test_an_open_or_merged_pr_advances(self):
+        for state in ("OPEN", "MERGED"):
+            self.fake_gh(state)
+            self.ok("advance", "7", "retro")
+            self.ok("advance", "7", "review")
+
+    def test_a_closed_pr_refuses(self):
+        self.fake_gh("CLOSED")
+        self.assertIn("CLOSED", self.refused("advance", "7", "retro"))
+
+    def test_no_pr_with_a_reason_advances_and_logs_it(self):
+        self.fake_gh(None)
+        self.ok("advance", "7", "retro", "--no-pr", "docs-only change, no PR")
+        with open(self.log) as f:
+            entry = json.loads(f.readline())
+        self.assertEqual((entry["guard"], entry["rule"], entry["reason"]),
+                         ("stage.py", "retro-needs-pr", "docs-only change, no PR"))
+
+    def test_reason_flags_need_a_reason_and_the_right_command(self):
+        self.assertIn("needs the reason", self.refused("advance", "7", "retro", "--no-pr", " "))
+        self.assertIn("go with", self.refused("finish", "7", "--no-pr", "x"))
+
+
 class FinishTest(StageBase):
+    def setUp(self):
+        super().setUp()
+        self.log = os.path.join(self.root, "overrides.jsonl")
+        self.env["JIG_OVERRIDES_LOG"] = self.log
+
     def at_retro(self):
         self.begin()
         self.ok("stay", "7")
         self.ok("advance", "7", "build")
-        self.ok("advance", "7", "retro")
+        self.ok("advance", "7", "retro", "--no-pr", "test run")
 
     def repo(self, name):
         path = os.path.join(self.root, name)
@@ -402,6 +463,54 @@ class FinishTest(StageBase):
         self.assertNotIn("finished", self.state())
         git("update-ref", "refs/remotes/origin/main", "main")
         self.assertIn("finished", self.ok("finish", "7"))
+
+    def pack_with_branch(self, branch):
+        pack, git = self.repo("pack")
+        git("checkout", "-q", "-b", branch)
+        git("commit", "-q", "--allow-empty", "-m", "fix")
+        git("checkout", "-q", "main")
+        with open(os.path.join(self.home, "workflow-packs"), "w") as f:
+            f.write(pack + "\n")
+        return pack, git
+
+    def test_a_retro_branch_open_before_the_run_started_does_not_block(self):
+        self.pack_with_branch("claude/retro-other")
+        self.at_retro()
+        self.assertIn("finished", self.ok("finish", "7"))
+
+    def test_main_ahead_before_the_run_blocks_only_if_it_grew(self):
+        core, git = self.repo("core")
+        git("update-ref", "refs/remotes/origin/main", "main")
+        git("commit", "-q", "--allow-empty", "-m", "older unpushed fix")
+        self.env["WORKFLOW_CORE"] = core
+        self.at_retro()
+        git("commit", "-q", "--allow-empty", "-m", "this run's fix")
+        self.assertIn("(1 when the run started)", self.refused("finish", "7"))
+        git("reset", "-q", "--hard", "HEAD~1")
+        self.assertIn("finished", self.ok("finish", "7"))
+
+    def test_a_run_without_a_snapshot_checks_branches_named_after_its_ticket(self):
+        self.at_retro()
+        state = self.state()
+        del state["retro_baseline"]
+        with open(os.path.join(self.runs, "7-implement.json"), "w") as f:
+            json.dump(state, f)
+        _, git = self.pack_with_branch("claude/retro-other")
+        git("checkout", "-q", "-b", "claude/retro-7-fix")
+        git("commit", "-q", "--allow-empty", "-m", "fix")
+        git("checkout", "-q", "main")
+        err = self.refused("finish", "7")
+        self.assertIn("claude/retro-7-fix", err)
+        self.assertNotIn("claude/retro-other", err)
+
+    def test_accept_unmerged_finishes_and_logs(self):
+        self.at_retro()
+        self.pack_with_branch("claude/retro-9")
+        self.assertIn("--accept-unmerged", self.refused("finish", "7"))
+        self.assertIn("finished", self.ok("finish", "7", "--accept-unmerged", "branch abandoned, ticket raised"))
+        with open(self.log) as f:
+            rules = [json.loads(line)["rule"] for line in f]
+        self.assertIn("retro-fixes-merged", rules)
 
     def test_finish_refuses_before_the_retro(self):
         self.begin()

@@ -19,7 +19,7 @@ Gather facts so the questions are about decisions, not things you could look up:
 
 - The ticket, if there is one: summary, description, every AC, comments. Fetch it once through the project's scripts where they exist, and its parent. The agreed version goes into the handoff file, and later stages work from that, re-fetching only to check for changes.
 - Parent epic, blockers and linked tickets. Fetch a blocker when it changes what "done" means, e.g. a table or schedule the ticket reads. Check whether the blocker's code is merged, in an open PR, or nowhere.
-- The code the ticket touches, and existing config flags, read from the commit (`git show HEAD:<file>`) when the developer keeps local overrides in the working tree.
+- The code the ticket touches, and existing config flags.
 - Any pack context loaded at session start, and the repo's `AGENTS.md` / `CLAUDE.md` for standing rules.
 - Work in flight around the ticket: list open PRs and in-progress tickets that touch the same files (`gh pr list`, the sibling subtasks). If the remaining work mostly overlaps a teammate's, raise it before round 1, because picking a different ticket is cheaper than three-way conflicts. Before recommending a stack on another branch, list what this ticket needs from it (symbols, routes, data shapes) and check whether main already has each one. Stack only for what main lacks; a data shape can usually be seeded instead.
 
@@ -74,22 +74,17 @@ Word each question in terms of what the user or agent does and sees, then give t
 Keep each recommendation to one choice. If an answer doesn't map to exactly one option (a "yes" to a recommendation with parts, or a rule stated without its scope), restate it in the user's terms and confirm before asking the next round. A recommendation with parts gets misread or answered ambiguously.
 
 Each round the developer answers reshapes the tree: settled decisions push the frontier outwards and unblock the questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.
-
-Expect the developer to change the ticket as you go ("ignore the blocker, we'll seed the data", "use the most frequent, not the first"). Log each change as ticket drift, because the ticket wording will need updating later.
-
 ## Questions that usually matter
 
-- **ACs that conflict** with what the developer says, or with existing patterns. Note every change: the ticket will need rewording.
+- **ACs that conflict** with what the developer says, or with existing patterns.
 - **Where each AC comes from:** for a subtask, trace each AC back to its parent story or the epic. An AC with no source is a question for the developer, not a rule. Quote the source line when you cite it. Examples in an epic often turn into rules in a subtask.
 - **Data the ticket prescribes:** a new field, status, index or table named in the ticket or epic. Check whether an existing one already holds the fact, and recommend reusing it. Epics planned outside the code have specified parallel status fields and indexes nothing read.
 - **Ordering rules** for multiples (first, most frequent, latest?) and tie-breaks.
-- **Real values:** when the change compares, parses or formats data (names, SKUs, doses, dates), look at real dev values before asking and use their awkward cases (decimals, shared prefixes, empty values) in the questions and the tests. Dev data shows formats, not which states real flows reach, because it is seeded to exercise statuses; ask the developer, or trace the code that writes it.
 - **Time**: UTC vs UK time, "N weeks after" what timestamp, clock changes.
 - **Failure behaviour**: must the main flow carry on if this part fails?
 - **Retries**: can this step run twice (Step Functions retries, re-sent events)? What stops duplicates?
 - **Success measure**: for new behaviour, how will we know it worked, and how will we know it breaks? Name the measure, where it is read and its value today. If the data isn't captured yet, say so: capturing it is an AC or a ticket, not an afterthought.
 - **Fallbacks**: a fallback to a default value is a decision. Say what the default decides and who would notice it kicking in, and let the developer choose.
-- **Callers**: list every caller of the logic being changed (entry points, retries, schedules, queues), so none is missed.
 
 ## Done
 

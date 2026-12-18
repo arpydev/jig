@@ -15,6 +15,12 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import override
+except Exception:
+    override = None
+
 SETTINGS = os.path.join(".claude", "workflow.json")
 
 
@@ -70,11 +76,12 @@ def main():
         return
     raw = (data.get("tool_input") or {}).get("file_path", "")
     reason = decide(os.path.realpath(os.path.expanduser(raw)))
-    if reason:
+    if reason and not (override and override.lifted(data, "docs-guard", "docs-outside-repo")):
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
-            "permissionDecisionReason": f"docs-guard: {reason}",
+            "permissionDecisionReason": f"docs-guard: {reason}"
+            + (override.note("docs-guard", "docs-outside-repo") if override else ""),
         }}))
 
 

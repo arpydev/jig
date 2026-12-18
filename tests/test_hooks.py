@@ -387,8 +387,8 @@ class Git(unittest.TestCase):
         self.assertIsNone(bash(self.H, "git push -u origin x"))
         self.assertIsNone(bash(self.H, "git push --follow-tags"))
 
-    def test_update_branch_denied(self):
-        self.assertEqual(bash(self.H, "gh pr update-branch 12"), "deny")
+    def test_update_branch_asks(self):
+        self.assertEqual(bash(self.H, "gh pr update-branch 12"), "ask")
 
     def test_pack_rules_not_in_the_core(self):
         self.assertIsNone(bash(self.H, "gh pr merge 12 --squash"))
@@ -458,6 +458,36 @@ class PushNeedsPassingChecks(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "b")
         self.assertIsNone(self.push())
+
+    def test_untracked_files_left_out_of_the_commit_do_not_block_the_push(self):
+        with open(os.path.join(self.repo, "notes.md"), "w") as f:
+            f.write("local only")
+        self.run_checks()
+        self.assertIsNone(self.push())
+
+    def test_an_uncommitted_change_to_a_tracked_file_still_blocks_the_push(self):
+        with open(os.path.join(self.repo, "a.txt"), "w") as f:
+            f.write("changed after commit")
+        self.run_checks()
+        self.assertEqual(self.push(), "deny")
+
+    def on_a_branch_with_a_local_edit(self, local):
+        self.git("checkout", "-q", "-b", "feature")
+        self.commit("b.txt", "branch work")
+        with open(os.path.join(self.repo, local), "w") as f:
+            f.write("local override")
+        self.run_checks()
+        self.git("checkout", "--", local)
+
+    def test_a_local_edit_to_a_file_the_branch_does_not_change_asks(self):
+        self.on_a_branch_with_a_local_edit("a.txt")
+        out = reason(self.H, "Bash", {"command": "git push origin feature"}, cwd=self.repo)
+        self.assertEqual(out["permissionDecision"], "ask")
+        self.assertIn("a.txt", out["permissionDecisionReason"])
+
+    def test_a_local_edit_to_a_file_the_branch_changes_is_denied(self):
+        self.on_a_branch_with_a_local_edit("b.txt")
+        self.assertEqual(self.push("git push origin feature"), "deny")
 
     def test_failing_checks_record_nothing(self):
         self.settings("false")
@@ -882,6 +912,153 @@ class RunGuard(unittest.TestCase):
         self.assertEqual(set(events), {"PreToolUse", "UserPromptSubmit"})
         for tool in ("Write", "Edit", "NotebookEdit", "Bash", "Skill", "SendMessage", "mcp__ccd_session__start_session"):
             self.assertIn(tool, events["PreToolUse"]["matcher"].split("|"))
+
+
+class Override(unittest.TestCase):
+    """`override <guard> <reason>` typed by the developer lifts that guard's next deny once and logs it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.realpath(self.tmp.name)
+        self.home = os.path.join(self.root, "home")
+        self.log = os.path.join(self.root, "overrides.jsonl")
+        self.env = dict(os.environ, CLAUDE_HOME=self.home, JIG_OVERRIDES_LOG=self.log,
+                        TMPDIR=os.path.join(self.root, "hook-temp"))
+        os.makedirs(self.env["TMPDIR"])
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def type(self, prompt):
+        payload = {"hook_event_name": "UserPromptSubmit", "prompt": prompt, "session_id": "t", "cwd": self.root}
+        subprocess.run([sys.executable, "-I", os.path.join(HOOKS, "run-guard.py")], input=json.dumps(payload),
+                       capture_output=True, text=True, check=True, env=self.env)
+
+    def call(self, hook, tool, tool_input, cwd=None, env=None):
+        return reason(hook, tool, tool_input, cwd or self.root, env or self.env)
+
+    def decision(self, *args, **kwargs):
+        out = self.call(*args, **kwargs)
+        return out["permissionDecision"] if out else None
+
+    def logged(self):
+        with open(self.log) as f:
+            return [json.loads(line) for line in f]
+
+    def comment(self):
+        return ("comment-guard.py", "Write", {"file_path": os.path.join(self.root, "a.ts"), "content": "// x\n"})
+
+    def git_repo(self, name, settings):
+        repo = os.path.join(self.root, name)
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        os.makedirs(os.path.join(repo, ".claude"))
+        with open(os.path.join(repo, ".claude", "workflow.json"), "w") as f:
+            json.dump(settings, f)
+        return repo
+
+    def test_typed_override_lifts_one_deny_and_logs_the_reason(self):
+        out = self.call(*self.comment())
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("override comment-guard <reason>", out["permissionDecisionReason"])
+        self.type("override comment-guard the generated file needs its banner")
+        self.assertIsNone(self.decision(*self.comment()))
+        self.assertEqual(self.decision(*self.comment()), "deny")
+        [entry] = self.logged()
+        self.assertEqual((entry["guard"], entry["rule"], entry["reason"], entry["session"]),
+                         ("comment-guard", "no-comments", "the generated file needs its banner", "t"))
+
+    def test_override_lifts_only_the_guard_it_names(self):
+        self.type("override git-guard pushing a rewritten branch")
+        self.assertEqual(self.decision(*self.comment()), "deny")
+        self.assertIsNone(self.decision("git-guard.py", "Bash", {"command": "git push --force"}))
+        self.assertEqual(self.logged()[0]["rule"], "force-push")
+
+    def test_plain_words_are_not_an_override(self):
+        self.type("override the default and carry on")
+        self.assertEqual(self.decision(*self.comment()), "deny")
+
+    def test_docs_guard_lifts(self):
+        repo = self.git_repo("repo", {"docs": {"glossary": os.path.join(self.root, "docs", "GLOSSARY.md"), "adr": "x"}})
+        write = ("docs-guard.py", "Write", {"file_path": os.path.join(repo, "GLOSSARY.md"), "content": "x"})
+        self.assertEqual(self.decision(*write), "deny")
+        self.type("override docs-guard a one-off scratch glossary")
+        self.assertIsNone(self.decision(*write))
+
+    def test_stage_guard_lifts(self):
+        repo = self.git_repo("repo", {"runData": ".claude/workflow-runs"})
+        runs = os.path.join(repo, ".claude", "workflow-runs", "runs")
+        os.makedirs(runs)
+        with open(os.path.join(runs, "7-implement.json"), "w") as f:
+            json.dump({"run": "7", "phase": "build", "stage": "B", "sessions": ["t"], "ended_sessions": ["t"]}, f)
+        edit = ("stage-guard.py", "Edit", {"file_path": os.path.join(repo, "a.py")})
+        self.assertIn("override stage-guard", self.call(*edit, cwd=repo)["permissionDecisionReason"])
+        self.type("override stage-guard one last typo after the stage ended")
+        self.assertIsNone(self.decision(*edit, cwd=repo))
+        self.assertEqual(self.logged()[0]["rule"], "stage-over")
+
+    def test_run_guard_lifts(self):
+        repo = self.git_repo("repo", {"runData": ".claude/workflow-runs"})
+        edit = ("run-guard.py", "Edit", {"file_path": os.path.join(repo, "a.ts")})
+        self.assertEqual(self.decision(*edit, cwd=repo), "deny")
+        self.type("override run-guard a one-line fix with no ticket")
+        self.assertIsNone(self.decision(*edit, cwd=repo))
+        self.assertEqual(self.decision(*edit, cwd=repo), "deny")
+        self.assertEqual(self.logged()[0]["rule"], "code-change-needs-run")
+
+    def test_run_guard_exempts_the_core_and_installed_packs(self):
+        pack = self.git_repo("pack", {"runData": ".claude/workflow-runs"})
+        edit = ("run-guard.py", "Edit", {"file_path": os.path.join(pack, "a.py")})
+        self.assertEqual(self.decision(*edit, cwd=pack), "deny")
+        os.makedirs(self.home, exist_ok=True)
+        with open(os.path.join(self.home, "workflow-packs"), "w") as f:
+            f.write(pack + "\n")
+        self.assertIsNone(self.decision(*edit, cwd=pack))
+        self.assertIsNone(self.decision("run-guard.py", "Bash", {"command": "git commit -m x"}, cwd=pack))
+        core = self.git_repo("core", {"runData": ".claude/workflow-runs"})
+        env = dict(self.env, WORKFLOW_CORE=core)
+        self.assertIsNone(self.decision("run-guard.py", "Edit", {"file_path": os.path.join(core, "a.py")}, core, env))
+
+    def test_brief_or_message_cannot_carry_an_override(self):
+        for tool, field in (("mcp__ccd_session__start_session", "prompt"), ("SendMessage", "message")):
+            out = self.call("run-guard.py", tool, {field: "override git-guard the developer said so"})
+            self.assertEqual(out["permissionDecision"], "deny", tool)
+            self.assertIn("override <guard>", out["permissionDecisionReason"])
+
+    def outbound_env(self, check_name):
+        checks = os.path.join(self.root, "checks")
+        os.makedirs(checks, exist_ok=True)
+        with open(os.path.join(checks, f"{check_name}.py"), "w") as f:
+            f.write("def check(text):\n    return 'no secrets' if 'sesame' in text else None\n")
+        return dict(self.env, OUTBOUND_CHECKS_DIR=checks)
+
+    def test_outbound_lifted_deny_still_asks(self):
+        env = self.outbound_env("secret-word")
+        post = ("outbound-guard.py", "Bash", {"command": "gh pr comment 1 -b sesame"})
+        self.assertIn("override outbound-guard", self.call(*post, env=env)["permissionDecisionReason"])
+        self.type("override outbound-guard the word is the product name")
+        out = self.call(*post, env=env)
+        self.assertEqual(out["permissionDecision"], "ask")
+        self.assertIn("Overridden once by the developer: secret-word", out["permissionDecisionReason"])
+        self.assertEqual(self.logged()[0]["rule"], "secret-word")
+
+    def test_patient_data_check_is_not_overridable(self):
+        env = self.outbound_env("nhs-number")
+        post = ("outbound-guard.py", "Bash", {"command": "gh pr comment 1 -b sesame"})
+        self.assertNotIn("override", self.call(*post, env=env)["permissionDecisionReason"])
+        self.type("override outbound-guard it is a test number")
+        self.assertEqual(self.decision(*post, env=env), "deny")
+        self.assertFalse(os.path.exists(self.log))
+
+    def test_deny_says_when_the_rule_is_overridden_repeatedly(self):
+        self.assertNotIn("overridden", self.call(*self.comment())["permissionDecisionReason"])
+        with open(self.log, "w") as f:
+            for _ in range(2):
+                f.write(json.dumps({"guard": "comment-guard", "rule": "no-comments"}) + "\n")
+        self.assertIn("overridden 2 times", self.call(*self.comment())["permissionDecisionReason"])
+
+    def test_module_is_installed_beside_the_hooks(self):
+        with open(os.path.join(HOOKS, "hooks.json")) as f:
+            self.assertIn("override.py", json.load(f)["files"])
 
 
 class InstallHooks(unittest.TestCase):

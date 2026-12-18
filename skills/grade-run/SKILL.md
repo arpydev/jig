@@ -9,7 +9,7 @@ A separate agent grades how well Claude did on a run. The grades build a record 
 
 There are two modes, and one rubric with a line for each where they differ:
 
-- **Interactive**: one ticket delivered with the developer approving each checkpoint (a pack's delivery skill). Grade every run that reached final review. The unit is the run.
+- **Interactive**: one ticket delivered with the developer approving each checkpoint (a pack's delivery skill). Grade every run that changed code. The unit is the run. The grade is set before PR review and QA, so it is provisional until the escaped-defect check of a later run (below) finalises it.
 - **Spec to PR**: implementer subagents work tickets alone (`implement-spec`). Grade every ticket. The unit is one ticket.
 
 Scripts (paths relative to this skill's folder):
@@ -113,7 +113,7 @@ At the start of each graded retro, or before grading a spec's tickets, look at t
 - if it is medium or high, set that run's C1 to 0 and regrade it;
 - if the grader's report didn't mention it, mark "grader missed" in the Notes column.
 
-Escaped defects are the only ground truth the grader can be checked against. A run of "grader missed" notes means the rubric or prompt is too soft, and that comes up in the retro.
+A run's grade is final once a check has looked at it after its PR merged. Escaped defects are the only ground truth the grader can be checked against. A run of "grader missed" notes means the rubric or prompt is too soft, and that comes up in the retro.
 
 ## Calibrate before trusting the grade
 

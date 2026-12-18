@@ -3,7 +3,6 @@
 
 Deny:
 - `git push --force` / `-f` / `+refspec` without --force-with-lease (rebase is the default; preferences.md).
-- `gh pr update-branch`: it pushes to the author's branch and dismisses approvals.
 - `git push` in a workflow repository (one with `checks` in .claude/workflow.json) when HEAD's tree
   isn't the last tree setup-workflow's checks.py (or implement-spec's checks step) recorded as passing.
   The checks take minutes, longer than a hook may run, so this compares the record rather than
@@ -14,6 +13,8 @@ A pack can add its own git rules in a hook of its own.
 Ask:
 - `git merge main` / `origin/main` and `git pull` without --rebase/--ff-only: rebase is the
   default; a merge is the fallback the developer agrees to, with a reason.
+- `gh pr update-branch`: it pushes to the author's branch and dismisses approvals, so only when
+  the developer asked for it (say, to make a PR's CI test it against the current main).
 
 Never breaks a session: any error means it allows the call silently.
 """
@@ -21,7 +22,14 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import override
+except Exception:
+    override = None
 
 CHECKS = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))),
                       "skills", "setup-workflow", "scripts", "checks.py")
@@ -58,11 +66,37 @@ def untested_push(seg, folder):
     if not s or not s.get("checks"):
         return None
     head = checks.head_tree(folder)
-    if head and head != checks.passed_tree(folder):
-        return (f"HEAD's tree {head[:7]} hasn't passed this repository's checks. Run `{RUN_CHECKS}` in "
-                "the repository (it runs the `checks` setting and records the tree), commit anything it "
-                "makes you change, then push.")
-    return None
+    passed = checks.passed_tree(folder)
+    if not head or head == passed:
+        return None
+    differing = tree_diff(folder, passed, head) if passed else None
+    changed = branch_paths(folder)
+    if differing and changed and not set(differing) & set(changed):
+        return ("ask", f"HEAD's tree {head[:7]} differs from the tree that passed the checks only in files this "
+                f"branch doesn't change ({', '.join(differing[:8])}), such as local files left out of the commit. "
+                "Approve if those don't affect what is pushed.")
+    return ("deny", f"HEAD's tree {head[:7]} hasn't passed this repository's checks. Run `{RUN_CHECKS}` in "
+            "the repository (it runs the `checks` setting and records the tree), commit anything it "
+            "makes you change, then push.")
+
+
+def git_lines(folder, *args):
+    r = subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True)
+    return r.stdout.split("\n") if r.returncode == 0 else None
+
+
+def tree_diff(folder, a, b):
+    out = git_lines(folder, "diff", "--name-only", a, b)
+    return [p for p in out if p] if out is not None else None
+
+
+def branch_paths(folder):
+    """Files the branch changes against the main branch it came from."""
+    for base in ("origin/main", "main", "origin/master", "master"):
+        out = git_lines(folder, "diff", "--name-only", f"{base}...HEAD")
+        if out is not None:
+            return [p for p in out if p]
+    return []
 
 
 def decide(command, cwd):
@@ -76,12 +110,12 @@ def decide(command, cwd):
             args = push.group(1)
             forced = re.search(r"(^|\s)(--force(?![-\w])|-f\b|-\w*f\w*\b)", args) or re.search(r"\s\+\S", args)
             if forced and "--force-with-lease" not in args:
-                return "deny", "Use --force-with-lease, never a plain force push."
+                return "deny", "Use --force-with-lease, never a plain force push.", "force-push"
             untested = untested_push(seg, folder)
             if untested:
-                return "deny", untested
+                return (*untested, "untested-push")
         if re.match(r"^gh\s+pr\s+update-branch\b", seg):
-            return "deny", "gh pr update-branch pushes to the author's branch and dismisses approvals. Flag the conflict to the author instead."
+            return "ask", "gh pr update-branch pushes to the author's branch and dismisses approvals. Approve only if the developer asked for it; otherwise flag it to the author."
         if MERGE_MAIN.match(seg):
             return "ask", "Rebase onto origin/main is the default. Approve a merge only if a rebase isn't practical."
         pull = PULL.match(seg)
@@ -96,7 +130,11 @@ def main():
     result = decide(command, data.get("cwd") or os.getcwd())
     if not result:
         return
-    decision, reason = result
+    decision, reason = result[:2]
+    if decision == "deny" and override:
+        if override.lifted(data, "git-guard", result[2]):
+            return
+        reason += override.note("git-guard", result[2])
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",
         "permissionDecision": decision,

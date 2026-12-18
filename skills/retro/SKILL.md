@@ -21,6 +21,7 @@ At the start of the run, create `<runData>/runs/<run>.md` (create the folder if 
 - **Stall**: something blocked progress, such as an expired login, a missing permission, a hook that blocked a call, a shell error or a tool that fought back.
 - **Missed by the checklist**: something the skill's steps should have caught but didn't.
 - **Added by the developer**: something the developer asked for that the skill didn't cover.
+- **Rule bent**: a skill rule, guard or script was bypassed or worked around (an `override`, a reason flag, doing the right thing against the rule's wording). Bending a rule is evidence against the rule, not against the run.
 
 One line each: the step, what happened and what it cost. No personal data, no credentials and nothing the project's rules keep out of files.
 
@@ -40,6 +41,8 @@ For every run, whether or not it changed code, **count the lookups** with `refer
 While the code index trial runs, also record the run's cost: `python3 -I ~/.claude/skills/retro/scripts/lookups.py --record <runData> <run> <session ids or transcript paths…>` adds its row to `<runData>/code-index.md` (safe to rerun). When it prints `code index check due` or that the trial ended, show the developer `<runData>/code-index.md`, then run `lookups.py --checked <runData>`. Log as friction (**Missed by the checklist**) any exploration the code index could have answered: where code is defined, called, imported or exported, or where a type is used.
 
 On every run, also see where its time and tokens went: `python3 -I ~/.claude/skills/retro/scripts/timing.py <runData> <run> <session ids or transcript paths…>`, with the same sessions as `lookups.py`. It writes the page `<runData>/runs/<run>-timing.html`, adds the run's line to `<runData>/timing.jsonl` and prints a summary; the page and the summary cover tokens as well as time. Point the developer to the page. Each script under "Slower than usual" is a retro candidate, and so is the biggest token spender and each total under "More tokens than usual". Then `python3 -I ~/.claude/skills/retro/scripts/cost.py <runData> <run> <session ids or transcript paths…>` writes the per-session and per-phase token table into `<runData>/runs/<run>.md`; each flag it prints is a retro candidate.
+
+On every run, run `python3 -I ~/.claude/skills/retro/scripts/overrides.py report` and `python3 -I ~/.claude/hooks/jobs.py check`. Each rule `overrides.py` marks "change or cut", and each **Rule bent** entry, is a candidate whose fix changes or cuts that rule. Raise each job `jobs.py` flags with the developer, and add this run's unfinished work as a job (`jobs.py add`).
 
 ## Every fifth retro: step back
 
@@ -63,7 +66,7 @@ Read the friction log and the session, then present candidates to the developer,
 3. **Where the fix belongs**. Work down this list and pick the first that fits. Anything code or a live system can prove belongs in the environment, not in a written rule: a rule can be skimmed and goes stale, but a script or check gets it right every time. Build the lever: do a step by hand the first time, then script it, and make the script safe to rerun. Encode lessons in structure, not in prose.
    - **A script**: the answer can be worked out from code or live systems, so a script works it out on demand and returns a small result. It goes in the skill's `scripts/` folder, follows the rules in `references/lookups.md`, and gets a line in its repository's Scripts index.
    - **An automated check or hook**: a mechanical mistake a lint rule, test, CI job or hook could catch. A lint rule goes in through the ratchet: `python3 ~/.claude/skills/setup-workflow/scripts/ratchet.py add <rule> --command '<command>' --reason '<why>'` in the project, so the breaches that already exist become its baseline and the count can only go down.
-   - **This skill**: the workflow was missing a step, check or warning.
+   - **This skill**: the workflow was missing a step, check or warning. A new prose rule needs one of two things: the friction was seen at least twice (`learnings/`), or the developer stated it as a standing rule in their own words. Put the reason in the rule's line, and say why no script or check fits.
    - **The repo's `AGENTS.md` or shared skills**: a rule every agent in that repo should follow. Name the gap; don't edit or draft it.
    - **A pack's context file**: a standing fact about the pack's projects that nothing can prove, such as a team agreement or a decision with its reason. Give a temporary fact a date to remove it by ("Until late December 2026, then remove"). A fact the whole team shares goes to the team's docs instead, by a pull request the developer approves.
    - **`preferences.md`**: how the developer likes to work in any project.
@@ -72,7 +75,7 @@ Read the friction log and the session, then present candidates to the developer,
 
 Three good changes beat ten weak ones. Word each change as a general principle with its reason, not a rule tied to one ticket's classes, files or messages.
 
-If the developer has already asked you to fix the friction, that approves fixing it. Still show what you changed.
+If the developer has already asked you to fix the friction, that approves fixing this instance, not adding a rule for it; a rule still needs its own approval. Still show what you changed.
 
 ## Changes to the core
 

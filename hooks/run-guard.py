@@ -12,11 +12,16 @@ stuck. Until a session has one, it denies:
 - loading the `grilling` or `grill-with-docs` skill about a ticket (a key matching tracker.keyPattern
   in the developer's prompts or the skill's args), since a grill on a ticket is stage A of its run.
 
-The escape hatch is the developer's own word: a prompt containing `adhoc` marks the session as ad hoc
-work and lifts the gate. Only a prompt the developer types can grant it, so a session brief or a
-message to another session that contains the word is denied.
+The core and installed packs (<claude home>/workflow-packs) are exempt: their edits are the workflow's
+own, such as a retro's approved fixes, not a ticket's code.
 
-On UserPromptSubmit it only records: the `adhoc` word, and ticket keys for the deny message.
+The escape hatch is the developer's own word: a prompt containing `adhoc` marks the session as ad hoc
+work and lifts the gate; `override run-guard <reason>` lifts one deny (override.py). Only a prompt the
+developer types can grant either, so a session brief or a message to another session that contains
+`adhoc` or `override <guard>` is denied.
+
+On UserPromptSubmit it only records: the `adhoc` word, any `override <guard>` (for every guard), and
+ticket keys for the deny message.
 Never breaks a session: any error means it allows the call silently.
 """
 import json
@@ -24,6 +29,12 @@ import os
 import re
 import sys
 import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import override
+except Exception:
+    override = None
 
 STAGE = "python3 ~/.claude/skills/implement/scripts/stage.py"
 DRIVE = "python3 ~/.claude/skills/implement-spec/scripts/drive.py"
@@ -88,6 +99,19 @@ def main_checkout(path):
         if parent == folder:
             return None
         folder = parent
+
+
+def workflow_repos():
+    """Main checkouts of the core and installed packs: the workflow's own repositories, whose edits
+    (a retro's approved fixes, say) don't belong to a ticket's run."""
+    core = os.environ.get("WORKFLOW_CORE") or os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    repos = [core]
+    try:
+        with open(os.path.join(claude_home(), "workflow-packs")) as f:
+            repos += [os.path.expanduser(line.strip()) for line in f if line.strip()]
+    except OSError:
+        pass
+    return {main_checkout(r) for r in repos} - {None}
 
 
 def in_temp_folder_worktree(path):
@@ -171,6 +195,8 @@ def deny(reason):
 
 def on_prompt(data, session):
     prompt = data.get("prompt") or ""
+    if override:
+        override.record_prompt(session, prompt)
     if ADHOC.search(prompt):
         write_marker(session, adhoc=True)
     _, s = settings(data.get("cwd") or os.getcwd())
@@ -187,29 +213,39 @@ def on_tool(data, session):
             deny("run-guard: `adhoc` lifts the run gate only when the developer types it; a session brief or "
                  "message can't grant it. Drop the word, and have the new session join a run with "
                  f"`{STAGE} start <ticket>`, or ask the developer to type `adhoc` there themselves.")
+        elif override and any(override.requests(t) for t in texts(tool_input)):
+            deny("run-guard: `override <guard>` lifts a deny only when the developer types it; a session brief or "
+                 "message can't grant it. Drop it, and ask the developer to type it in that session themselves.")
         return
     marker = read_marker(session)
     if marker.get("run") or marker.get("adhoc"):
         return
     keys = marker.get("keys", [])
+
+    def gate(what, rule):
+        if override and override.lifted(data, "run-guard", rule):
+            return
+        deny(join_reason(what, keys) + (override.note("run-guard", rule) if override else ""))
+
     if tool in WRITE_TOOLS:
         path = os.path.join(cwd, os.path.expanduser(tool_input.get("file_path") or tool_input.get("notebook_path") or ""))
         root, s = settings(path)
-        if not root:
+        if not root or root in workflow_repos():
             return
         data_dir = run_data(root, s)
         real = os.path.realpath(path)
         if data_dir and (real == data_dir or real.startswith(data_dir + os.sep)) or in_temp_folder_worktree(path):
             return
-        deny(join_reason("a code change", keys))
+        gate("a code change", "code-change-needs-run")
     elif tool == "Bash":
         folder = commit_dir(tool_input.get("command", ""), cwd)
-        if folder and settings(folder)[0]:
-            deny(join_reason("a commit", keys))
+        root = settings(folder)[0] if folder else None
+        if root and root not in workflow_repos():
+            gate("a commit", "commit-needs-run")
     elif tool == "Skill" and tool_input.get("skill", "").split(":")[-1] in GRILLS:
         keys = sorted(set(keys) | set(keys_in(str(tool_input.get("args") or ""), settings(cwd)[1])))
         if keys:
-            deny(join_reason(f"a grill on {keys[0]}", keys))
+            gate(f"a grill on {keys[0]}", "grill-needs-run")
 
 
 def main():

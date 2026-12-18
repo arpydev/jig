@@ -292,6 +292,29 @@ class RetroLeversTest(RunRepo):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.assertEqual(self.state()["branch"], "claude/s1")
 
+    def test_accept_base_failure_starts_on_a_failing_base_and_logs_the_reason(self):
+        self.write("broken", "x\n", commit=True)
+        self.assertIn("--accept-base-failure", self.drive("start", "s1", "--tickets", self.tickets,
+                                                          "--base", "main").stderr)
+        overrides = os.path.join(self.root, "overrides.jsonl")
+        r = subprocess.run([sys.executable, DRIVE, "start", "s1", "--tickets", self.tickets, "--base", "main",
+                            "--accept-base-failure", "flaky lint on main, fixed elsewhere", "--repo", self.root],
+                           capture_output=True, text=True, env=dict(ENV, JIG_OVERRIDES_LOG=overrides))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.state()["passedTrees"], [], "a failing base is never recorded as passed")
+        with open(os.path.join(self.runs, "s1-decisions.md")) as f:
+            self.assertIn("flaky lint on main", f.read())
+        with open(overrides) as f:
+            entry = json.loads(f.readline())
+        self.assertEqual((entry["guard"], entry["rule"]), ("drive.py", "base-must-pass"))
+        self.assertEqual(entry["reason"], "flaky lint on main, fixed elsewhere")
+
+    def test_accept_base_failure_and_bootstrap_are_refused_together(self):
+        r = self.drive("start", "s1", "--tickets", self.tickets, "--base", "main", "--bootstrap", "1",
+                       "--accept-base-failure", "x")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("don't go together", r.stderr)
+
     def test_a_red_run_must_fail_and_report_warns_without_one_before_the_code(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.ok("worktree", "s1", "1")

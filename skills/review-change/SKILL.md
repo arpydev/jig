@@ -13,8 +13,6 @@ Three-axis review of the diff between `HEAD` and a fixed point the caller suppli
 
 All three axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings. Start every sub-agent with a fresh context window. A reviewer who watched the build tends to confirm its decisions; a fresh one questions them.
 
-The issue tracker should have been provided to you. If not, tell the user to run `/setup-workflow`.
-
 Settings come from `python3 ~/.claude/skills/setup-workflow/scripts/settings.py` (called `settings.py` below). Without project settings, `steps` prints nothing and `model` prints the core default, so this skill also works without them.
 
 ## Process
@@ -107,7 +105,7 @@ The caller triages, not the reviewers. Check every finding yourself, and confirm
 
 Then two more checks:
 
-- **AC-to-proof table:** one row per acceptance criterion: the code that meets it and the test or output that proves it. Draft new wording for any ticket text the change made stale (dropped approaches, changed behaviour). Draft only; never post it.
+- **AC-to-proof table:** one row per acceptance criterion: the code that meets it and the test or output that proves it. Draft new wording for any ticket text the change made stale (dropped approaches, changed behaviour). Draft only: posting is the caller's outward step.
 - **Fixes made after the review:** re-break each new or changed guard, as in the break table in `../implement-spec/references/tests.md`, and show it fail without the fix.
 
 ## Why separate axes

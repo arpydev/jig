@@ -23,6 +23,12 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import override
+except Exception:
+    override = None
+
 STAGE = "~/.claude/skills/implement/scripts/stage.py"
 START_SESSION = "mcp__ccd_session__start_session"
 SEND_TOOLS = {"SendMessage", "mcp__ccd_session_mgmt__send_message"}
@@ -146,7 +152,7 @@ def main():
     if member:
         rule = run_rule(tool, tool_input, member)
         if rule:
-            deny(rule)
+            gate(data, rule, "work-stays-in-stages")
             return
     found = ended_run(runs, session)
     if not found:
@@ -161,7 +167,13 @@ def main():
         f"the fresh session with the brief it prints. If the developer says to stay in this session, run "
         f"`stage.py stay {ticket}`; never run it on your own."
     )
-    deny(reason)
+    gate(data, reason, "stage-over")
+
+
+def gate(data, reason, rule):
+    if override and override.lifted(data, "stage-guard", rule):
+        return
+    deny(reason + (override.note("stage-guard", rule) if override else ""))
 
 
 def deny(reason):

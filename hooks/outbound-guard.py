@@ -23,6 +23,12 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import override
+except Exception:
+    override = None
+
 ATLASSIAN_WRITES = re.compile(
     r"^mcp__.*atlassian.*__("
     r"createJiraIssue|editJiraIssue|addCommentToJiraIssue|addOrEditJiraIssueComment|"
@@ -54,18 +60,18 @@ def segments(command: str):
             yield part
 
 
-def decide(tool: str, tool_input: dict, cwd: str = ""):
+def decide(tool: str, tool_input: dict, cwd: str = "", data=None):
     """Return (decision, reason) or None."""
     if ATLASSIAN_WRITES.match(tool):
         text = json.dumps(tool_input, ensure_ascii=False)
-        return outbound_text_check(text, cwd, f"External write ({tool.split('__')[-1]}). Approve only if this is the wording you agreed.")
+        return outbound_text_check(text, cwd, f"External write ({tool.split('__')[-1]}). Approve only if this is the wording you agreed.", data)
     if tool == "Bash":
         command = tool_input.get("command", "")
         writes = BASH_WRITES + pack_writes()
         for seg in segments(command):
             for pattern, label in writes:
                 if pattern.search(seg):
-                    return outbound_text_check(command, cwd, f"External write ({label}). Approve only if you asked for this.")
+                    return outbound_text_check(command, cwd, f"External write ({label}). Approve only if you asked for this.", data)
     return None
 
 
@@ -87,9 +93,15 @@ def pack_writes():
     return out
 
 
-def outbound_text_check(text: str, cwd: str, ask_reason: str):
-    """Deny on the first check's reason; otherwise ask, with every check's warnings added."""
+def check_name(module):
+    return module.__name__.replace("_", "-")
+
+
+def outbound_text_check(text: str, cwd: str, ask_reason: str, data=None):
+    """Deny on the first check's reason, unless the developer typed `override outbound-guard`; otherwise ask,
+    with every check's warnings added. A lifted deny still asks, since the write still goes out."""
     modules = list(checks())
+    lifted = []
     for module in modules:
         check = getattr(module, "check", None)
         if not check:
@@ -99,19 +111,23 @@ def outbound_text_check(text: str, cwd: str, ask_reason: str):
         except Exception:
             continue
         if reason:
-            return ("deny", reason)
+            name = check_name(module)
+            if override and data is not None and override.lifted(data, "outbound-guard", name):
+                lifted.append(f"Overridden once by the developer: {name} ({reason}).")
+                continue
+            return ("deny", reason + (override.note("outbound-guard", name) if override else ""))
     warnings = []
     for module in modules:
         try:
             warnings += getattr(module, "warn", lambda *_: [])(text, cwd) or []
         except Exception:
             pass
-    return ("ask", " ".join([ask_reason, *warnings]))
+    return ("ask", " ".join([ask_reason, *lifted, *warnings]))
 
 
 def main():
     data = json.load(sys.stdin)
-    result = decide(data.get("tool_name", ""), data.get("tool_input") or {}, data.get("cwd") or os.getcwd())
+    result = decide(data.get("tool_name", ""), data.get("tool_input") or {}, data.get("cwd") or os.getcwd(), data)
     if not result:
         return
     decision, reason = result

@@ -20,8 +20,6 @@ For each changed file, ask:
 - Does the request write to more than one place? List every way each write can fail, including lookups inside services it calls. Order the writes so any failure leaves a state the user can retry, and log whatever a failure leaves behind. Don't accept "rare" without tracing it.
 - Is every free-text input capped well below the store's limits?
 - Does a fix depend on how the user arrived (history, the previous page, a click handler)? Check every way of arriving (new tab, bookmark, sign-in redirect, modifier-click) and every role on each.
-- Input-device and rate edge cases: does a fixed step or a handler run away on a fast or high-resolution input, such as a trackpad?
-
 ## Tests
 
 - A behaviour the change adds or relies on that no test would catch if it broke.

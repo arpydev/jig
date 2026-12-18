@@ -20,11 +20,19 @@ phase (a loop) never ends a session. A scope change found after a later stage (n
 review fix) uses `reopen`: it also needs the handoff first and ends this session, so the change re-runs build, verify, review and retro
 in fresh sessions with their own checks, instead of being built from an old or side session.
 
-`finish` is refused before the retro phase, and while a `claude/retro-*` branch (local or origin) in
-the core or an installed pack (<claude home>/workflow-packs; CLAUDE_HOME and WORKFLOW_CORE override)
-is not merged into that repository's origin/main (or main without a remote), or while such a
-repository's local main is ahead of origin/main: a retro's fixes only count once they ship. Without a
-remote, a commit on main is merged.
+`finish` is refused before the retro phase, and while a `claude/retro-*` branch (local or origin) that
+this run created in the core or an installed pack (<claude home>/workflow-packs; CLAUDE_HOME and
+WORKFLOW_CORE override) is not merged into that repository's origin/main (or main without a remote), or
+while such a repository's local main has grown further ahead of origin/main during the run: a retro's
+fixes only count once they ship. Without a remote, a commit on main is merged. The first `start`
+snapshots the retro branches already open and each main's lead, so another run's open branch never
+blocks this one; a run started before the snapshot existed checks only branches whose name holds the
+ticket. `--accept-unmerged "<reason>"` finishes anyway and logs the reason.
+
+Advancing to retro is refused unless the branch has an open (or merged) pull request (`gh pr view`), so
+the retro runs after sign-off; `--no-pr "<reason>"` advances anyway. `--skip-diagram "<reason>"` gets
+past a diagram check that can't run (no Node, say). Each reason flag is logged to the overrides log
+(core hooks/override.py), which the retro's overrides.py reports.
 
 Leaving the grill is refused until `knowledge` has run: it runs knowledge.py status for the paths, prints it,
 and keeps the paths in the state. For paths no area covers it prints how to propose and record an area.
@@ -34,6 +42,7 @@ Advancing to deploy or later is refused while <ticket>-plan.json exists without 
 
 `start` also writes the session's run marker (<claude home>/run-sessions/<session>.json), which the
 run-guard hook reads: until a session has one, it can't change code or commit in a workflow repository.
+It also prints `jobs.py check` (core hooks/jobs.py), the developer's unfinished jobs; that never blocks.
 
 Files, all in <runData>/runs/: <ticket>-implement.json (the state), <ticket>.md (the friction
 log, retro's template) and <ticket>-handoff.md (the handoff, template in ../references/handoff.md).
@@ -72,6 +81,16 @@ HANDOFF_MAX_BYTES = 6000
 def fail(msg):
     print(f"stage.py: {msg}", file=sys.stderr)
     sys.exit(1)
+
+
+def log_override(rule, reason, session, command):
+    """Append a reason flag's use to the overrides log; a missing module never blocks the run."""
+    sys.path.insert(0, os.path.join(os.path.dirname(SKILLS), "hooks"))
+    try:
+        import override
+        override.log("stage.py", rule, command, reason, session)
+    except Exception as e:
+        print(f"stage.py: couldn't log the override ({e}); tell the developer.", file=sys.stderr)
 
 
 def setting(repo, *args):
@@ -166,7 +185,8 @@ def cmd_start(run, session, repo):
         if ended(state, session):
             fail("this session's stage is over; carry on in a fresh session")
     else:
-        state = {"run": run.spec, "phase": "grill", "stage": "A", "sessions": [], "ended_sessions": [], "stay": []}
+        state = {"run": run.spec, "phase": "grill", "stage": "A", "sessions": [], "ended_sessions": [], "stay": [],
+                 "retro_baseline": retro_snapshot()}
     if state.get("finished"):
         print(f"{run.spec}: finished on {state['finished']}; nothing left to run.")
         return
@@ -183,6 +203,14 @@ def cmd_start(run, session, repo):
     drift = upstream_drift(repo)
     if drift:
         print(drift)
+    jobs = os.path.join(os.path.dirname(SKILLS), "hooks", "jobs.py")
+    try:
+        r = subprocess.run([sys.executable, "-I", jobs, "check", "--repo", repo],
+                           capture_output=True, text=True, timeout=20)
+        if r.stdout.strip() and r.stdout.strip() != "No unfinished jobs.":
+            print(r.stdout.strip())
+    except Exception:
+        pass
 
 
 def drive():
@@ -218,7 +246,12 @@ def cmd_knowledge(run, session, repo, paths):
               f"--paths {','.join(new)} --evidence \"<what the grill showed>\"`.")
 
 
-def cmd_advance(run, session, phase):
+def pr_state(repo):
+    r = subprocess.run(["gh", "pr", "view", "--json", "state", "-q", ".state"], cwd=repo, capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else None
+
+
+def cmd_advance(run, session, phase, repo, reasons):
     state = run.load()
     if ended(state, session):
         fail("this session's stage is over; write the handoff, run `stage.py check`, and offer a fresh session")
@@ -226,8 +259,21 @@ def cmd_advance(run, session, phase):
         fail(f"can't leave the grill before the knowledge check: run `stage.py knowledge {run.spec} <paths the work touches>`")
     if PHASES.index(phase) >= PHASES.index("deploy"):
         problem = diagram_problem(run)
-        if problem:
-            fail(f"can't advance to {phase}: {problem}")
+        if problem and reasons.get("skip_diagram"):
+            log_override("skip-diagram", reasons["skip_diagram"], session, f"advance {run.spec} {phase}: {problem}")
+        elif problem:
+            fail(f"can't advance to {phase}: {problem}\nIf the check itself can't run here, rerun with "
+                 "--skip-diagram \"<reason>\" (logged).")
+    if phase == "retro" and state["phase"] != "retro":
+        pr = pr_state(repo)
+        if pr in ("OPEN", "MERGED"):
+            pass
+        elif reasons.get("no_pr"):
+            log_override("retro-needs-pr", reasons["no_pr"], session, f"advance {run.spec} retro")
+        else:
+            fail(f"the retro runs after sign-off, and this branch has no open pull request ({pr or 'none found'}). "
+                 "Open the PR first (`gate outward`), or, when the run has no PR (the developer said so), rerun "
+                 "with --no-pr \"<reason>\" (logged).")
     old, new = state["stage"], STAGE_OF[phase]
     ends = new > old and session not in state["stay"]
     if ends:
@@ -270,8 +316,10 @@ def retro_repos():
     return [core, *packs]
 
 
-def unmerged_retro_branches():
-    out = []
+def retro_snapshot():
+    """Per core or pack repository: its unmerged retro branches, the main they're measured against, and
+    how far local main is ahead of origin/main."""
+    snap = {}
     for repo in retro_repos():
         git = ["git", "-C", repo]
         if subprocess.run([*git, "rev-parse", "--git-dir"], capture_output=True).returncode:
@@ -281,26 +329,48 @@ def unmerged_retro_branches():
         r = subprocess.run([*git, "for-each-ref", "--format=%(refname:short)", "--no-merged", main,
                             "refs/heads/claude/retro-*", "refs/remotes/origin/claude/retro-*"],
                            capture_output=True, text=True)
-        out += [f"{repo}: {b} (not in {main})" for b in r.stdout.split()]
+        ahead = 0
         if has_origin:
-            ahead = subprocess.run([*git, "rev-list", "--count", "origin/main..main"],
+            count = subprocess.run([*git, "rev-list", "--count", "origin/main..main"],
                                    capture_output=True, text=True).stdout.strip()
-            if ahead and ahead != "0":
-                out.append(f"{repo}: main is {ahead} commit(s) ahead of origin/main")
+            ahead = int(count) if count.isdigit() else 0
+        snap[repo] = {"main": main, "branches": r.stdout.split(), "ahead": ahead}
+    return snap
+
+
+def unmerged_retro_branches(state):
+    """What this run's retro left unmerged: branches it created and main's growth, measured against the
+    snapshot from its first start. A run with no snapshot checks only branches named after its ticket."""
+    baseline = state.get("retro_baseline")
+    ticket = state["run"].lower()
+    out = []
+    for repo, now in retro_snapshot().items():
+        before = (baseline or {}).get(repo, {"branches": [], "ahead": 0})
+        for b in now["branches"]:
+            new = b not in before["branches"] if baseline is not None else ticket in b.lower()
+            if new:
+                out.append(f"{repo}: {b} (not in {now['main']})")
+        if baseline is not None and now["ahead"] > before["ahead"]:
+            out.append(f"{repo}: main is {now['ahead']} commit(s) ahead of origin/main "
+                       f"({before['ahead']} when the run started)")
     return out
 
 
-def cmd_finish(run, session):
+def cmd_finish(run, session, reasons):
     state = run.load()
     if ended(state, session):
         fail("this session's stage is over; carry on in a fresh session")
     if state["phase"] != "retro":
         fail(f"finish closes the retro; the run is at {state['phase']}")
-    branches = unmerged_retro_branches()
-    if branches:
+    branches = unmerged_retro_branches(state)
+    if branches and reasons.get("accept_unmerged"):
+        log_override("retro-fixes-merged", reasons["accept_unmerged"], session,
+                     f"finish {run.spec}: " + "; ".join(branches))
+    elif branches:
         fail("a retro's fixes are not merged, so the run can't close. Fetch, then merge each branch "
              "(or delete it if its work landed another way), get local main's commits merged into origin/main "
-             "through a pull request, and move a lesson to applied/ only once merged:\n- "
+             "through a pull request, and move a lesson to applied/ only once merged. If the developer says to "
+             "close the run anyway, rerun with --accept-unmerged \"<reason>\" (logged):\n- "
              + "\n- ".join(branches))
     state["finished"] = date.today().isoformat()
     run.save(state)
@@ -374,7 +444,17 @@ def main(argv):
     p.add_argument("rest", nargs="*", metavar="phase|path")
     p.add_argument("--session", default=os.environ.get("CLAUDE_CODE_SESSION_ID"))
     p.add_argument("--repo", default=os.getcwd())
+    p.add_argument("--no-pr", metavar="REASON", help="advance to retro without a pull request (logged)")
+    p.add_argument("--skip-diagram", metavar="REASON", help="advance past a diagram check that can't run (logged)")
+    p.add_argument("--accept-unmerged", metavar="REASON", help="finish with this run's retro fixes unmerged (logged)")
     a = p.parse_args(argv)
+    reasons = {k: v for k, v in (("no_pr", a.no_pr), ("skip_diagram", a.skip_diagram),
+                                 ("accept_unmerged", a.accept_unmerged)) if v is not None}
+    if any(not v.strip() for v in reasons.values()):
+        fail("a reason flag needs the reason itself")
+    allowed = {"advance": {"no_pr", "skip_diagram"}, "finish": {"accept_unmerged"}}.get(a.command, set())
+    if set(reasons) - allowed:
+        fail("--no-pr and --skip-diagram go with advance, --accept-unmerged with finish")
     if not re.fullmatch(r"[A-Za-z0-9._-]+", a.ticket) or a.ticket.startswith("."):
         fail(f"'{a.ticket}' is not a run name: use letters, digits, dot, dash or underscore")
     if a.command in ("advance", "reopen"):
@@ -394,11 +474,11 @@ def main(argv):
     elif a.command == "knowledge":
         cmd_knowledge(run, a.session, a.repo, a.rest)
     elif a.command == "advance":
-        cmd_advance(run, a.session, a.phase)
+        cmd_advance(run, a.session, a.phase, a.repo, reasons)
     elif a.command == "reopen":
         cmd_reopen(run, a.session, a.phase)
     elif a.command == "finish":
-        cmd_finish(run, a.session)
+        cmd_finish(run, a.session, reasons)
     elif a.command == "check":
         cmd_check(run)
     else:

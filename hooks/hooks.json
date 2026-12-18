@@ -1,5 +1,6 @@
 {
   "files": [
+    "override.py",
     "context-guard.py",
     "zsh-guard.py",
     "inline-guard.py",
@@ -12,7 +13,8 @@
     "comment-guard.py",
     "stage-guard.py",
     "run-guard.py",
-    "update-check.py"
+    "update-check.py",
+    "jobs.py"
   ],
   "entries": [
     {
@@ -92,6 +94,11 @@
       "event": "SessionStart",
       "command": "python3 -I {hooks}/update-check.py",
       "timeout": 10
+    },
+    {
+      "event": "SessionStart",
+      "command": "python3 -I {hooks}/jobs.py remind",
+      "timeout": 15
     }
   ]
 }
