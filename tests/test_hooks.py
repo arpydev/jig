@@ -387,8 +387,8 @@ class Git(unittest.TestCase):
         self.assertIsNone(bash(self.H, "git push -u origin x"))
         self.assertIsNone(bash(self.H, "git push --follow-tags"))
 
-    def test_update_branch_denied(self):
-        self.assertEqual(bash(self.H, "gh pr update-branch 12"), "deny")
+    def test_update_branch_asks(self):
+        self.assertEqual(bash(self.H, "gh pr update-branch 12"), "ask")
 
     def test_pack_rules_not_in_the_core(self):
         self.assertIsNone(bash(self.H, "gh pr merge 12 --squash"))

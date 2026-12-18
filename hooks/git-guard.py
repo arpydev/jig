@@ -3,7 +3,6 @@
 
 Deny:
 - `git push --force` / `-f` / `+refspec` without --force-with-lease (rebase is the default; preferences.md).
-- `gh pr update-branch`: it pushes to the author's branch and dismisses approvals.
 - `git push` in a workflow repository (one with `checks` in .claude/workflow.json) when HEAD's tree
   isn't the last tree setup-workflow's checks.py (or implement-spec's checks step) recorded as passing.
   The checks take minutes, longer than a hook may run, so this compares the record rather than
@@ -14,6 +13,8 @@ A pack can add its own git rules in a hook of its own.
 Ask:
 - `git merge main` / `origin/main` and `git pull` without --rebase/--ff-only: rebase is the
   default; a merge is the fallback the developer agrees to, with a reason.
+- `gh pr update-branch`: it pushes to the author's branch and dismisses approvals, so only when
+  the developer asked for it (say, to make a PR's CI test it against the current main).
 
 Never breaks a session: any error means it allows the call silently.
 """
@@ -81,7 +82,7 @@ def decide(command, cwd):
             if untested:
                 return "deny", untested
         if re.match(r"^gh\s+pr\s+update-branch\b", seg):
-            return "deny", "gh pr update-branch pushes to the author's branch and dismisses approvals. Flag the conflict to the author instead."
+            return "ask", "gh pr update-branch pushes to the author's branch and dismisses approvals. Approve only if the developer asked for it; otherwise flag it to the author."
         if MERGE_MAIN.match(seg):
             return "ask", "Rebase onto origin/main is the default. Approve a merge only if a rebase isn't practical."
         pull = PULL.match(seg)
