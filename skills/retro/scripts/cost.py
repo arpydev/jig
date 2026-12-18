@@ -5,6 +5,7 @@ Usage:
   python3 -I cost.py <runData> <run> <session id or .jsonl> [...]   # the same sessions as timing.py
 
 Each session is labelled with the phases it ran, from <runData>/runs/<run>-implement.json (stage.py keeps them).
+A `<session>=<phase>` argument labels that session itself, for a run with no state file.
 A session the state doesn't list is "other" (a side or follow-up session); a run with no state, or a session it
 lists without phases, is "unlabelled". Each subagent (<session-id>/subagents/*.jsonl) has its own row under its
 session and counts towards that session's phase. Tokens are read the way timing.py reads them: once per message
@@ -62,13 +63,14 @@ def session_id(path):
     return os.path.basename(path)[: -len(".jsonl")]
 
 
-def rows(run_data, run, paths):
+def rows(run_data, run, paths, given=None):
     """[row] in the order given, each session followed by its subagents."""
     labels = phases_of(run_data, run)
     transcripts = []
     for path in dict.fromkeys(paths):
         sid = session_id(path)
         label = "unlabelled" if labels is None else labels.get(sid, "other")
+        label = (given or {}).get(sid, label)
         transcripts.append((path, sid[:8], label, True))
         for sub in sorted(glob(os.path.join(os.path.splitext(path)[0], "subagents", "*.jsonl"))):
             transcripts.append((sub, session_id(sub)[:14], label, False))
@@ -136,9 +138,11 @@ def write(run_data, run, section):
 def main(argv):
     if len(argv) < 3:
         sys.exit("Usage: cost.py <runData> <run> <session id or .jsonl> [...]")
-    run_data, run, paths = os.path.expanduser(argv[0]), argv[1], argv[2:]
-    paths = timing.lookups.resolve_transcripts(paths)
-    section = table(rows(run_data, run, paths), guard_threshold())
+    run_data, run, args = os.path.expanduser(argv[0]), argv[1], argv[2:]
+    named = [a.rsplit("=", 1) if "=" in a else [a, None] for a in args]
+    paths = timing.lookups.resolve_transcripts([n[0] for n in named])
+    given = {session_id(p): n[1] for p, n in zip(paths, named) if n[1]}
+    section = table(rows(run_data, run, paths, given), guard_threshold())
     print(section + f"\nWritten to {write(run_data, run, section)}")
 
 

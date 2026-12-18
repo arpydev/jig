@@ -502,6 +502,25 @@ class PushNeedsPassingChecks(unittest.TestCase):
         self.assertIsNone(self.push())
 
 
+class ContextGuard(unittest.TestCase):
+    def nudge(self, tokens):
+        with tempfile.TemporaryDirectory() as home:
+            transcript = os.path.join(home, "t.jsonl")
+            with open(transcript, "w") as f:
+                f.write(json.dumps({"type": "assistant", "message": {"usage": {"input_tokens": tokens}}}) + "\n")
+            payload = json.dumps({"transcript_path": transcript, "session_id": "s", "hook_event_name": "PostToolUse"})
+            return subprocess.run([sys.executable, "-I", os.path.join(HOOKS, "context-guard.py")], input=payload,
+                                  capture_output=True, text=True, env=dict(os.environ, HOME=home)).stdout.strip()
+
+    def test_silent_just_under_120k(self):
+        self.assertEqual(self.nudge(119_999), "")
+
+    def test_nudges_at_120k_and_names_the_turn_count(self):
+        out = json.loads(self.nudge(120_000))["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("120k", out)
+        self.assertIn("40 to 50 turns", out)
+
+
 class Zsh(unittest.TestCase):
     def guard(self, cmd, shell="/bin/zsh"):
         return subprocess.run([sys.executable, os.path.join(HOOKS, "zsh-guard.py")], capture_output=True, text=True,

@@ -75,6 +75,13 @@ class CostTest(unittest.TestCase):
         a, _ = self.two_sessions()
         self.assertEqual({r["phase"] for r in cost.rows(self.run_data, "7", [a])}, {"unlabelled"})
 
+    def test_a_session_argument_with_a_phase_labels_that_session(self):
+        a, b = self.two_sessions()
+        out = self.run_cost(a + "=build", b)
+        self.assertIn("| aaaaaaaa | build |", out)
+        self.assertIn("| agent-sub1 | build |", out.replace("↳ ", ""))
+        self.assertIn("| bbbbbbbb | unlabelled |", out)
+
     def test_phase_shares_and_the_over_40_percent_flag(self):
         a, b = self.two_sessions()
         self.state(["aaaaaaaa-1"], {"aaaaaaaa-1": ["grill"]})
