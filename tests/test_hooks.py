@@ -459,6 +459,18 @@ class PushNeedsPassingChecks(unittest.TestCase):
         self.git("commit", "-q", "-m", "b")
         self.assertIsNone(self.push())
 
+    def test_untracked_files_left_out_of_the_commit_do_not_block_the_push(self):
+        with open(os.path.join(self.repo, "notes.md"), "w") as f:
+            f.write("local only")
+        self.run_checks()
+        self.assertIsNone(self.push())
+
+    def test_an_uncommitted_change_to_a_tracked_file_still_blocks_the_push(self):
+        with open(os.path.join(self.repo, "a.txt"), "w") as f:
+            f.write("changed after commit")
+        self.run_checks()
+        self.assertEqual(self.push(), "deny")
+
     def test_failing_checks_record_nothing(self):
         self.settings("false")
         self.git("add", "-A")
