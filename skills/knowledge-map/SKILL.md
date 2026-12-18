@@ -43,4 +43,4 @@ Evidence is something the developer showed, not something they agreed to:
 - caught Claude being wrong about it
 - built or changed it and then explained it back (building alone is not evidence)
 
-"Looks good" or approving a summary is not evidence. When the developer shows evidence, propose one line: the area, the level it supports, the date and what they showed. Record it only when they say yes; the developer moves the level, and may move it down too. Keep each line about the developer's own understanding: no one else's name or words, and no customer or patient data.
+A correct explain-back answer, or an area explained in the developer's own words, supports **can explain**: propose that level, not **followed it**, because recording it lower makes the next run ask the same question again. "Looks good" or approving a summary is not evidence. When the developer shows evidence, propose one line: the area, the level it supports, the date and what they showed. Record it only when they say yes; the developer moves the level, and may move it down too. Keep each line about the developer's own understanding: no one else's name or words, and no customer or patient data.
