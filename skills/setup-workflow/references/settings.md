@@ -24,6 +24,7 @@ Each repository has one `.claude/workflow.json` in its main checkout. Core skill
 | `committed` | `false` in a team repository: `settings.py exclude` hides this file and the verify skill with `.git/info/exclude`, and the core never stages them. |
 | `tracker` | Where issues live for `to-tickets` and `implement-spec`: `github`; `gitlab`; `local` with `dir`; `jira` with `site` and `keyPattern` (such as `ABC-[0-9]+`); or `other` for any tracker described in `docs/agents/issue-tracker.md`. `tickets` says how to fetch a spec's tickets with their blockers: a command or an instruction, agreed at setup for the tracker in use. `implement-spec` needs it. |
 | `checks` | The one command that runs the project's checks. |
+| `signedOff` | Optional. A command, given the run key, that exits 0 once the run's ticket is signed off (say, in review on the tracker). `stage.py` runs it before the retro and refuses with its output otherwise. |
 | `implementers` | Optional, default 1. How many implementer subagents `drive.py` lets run at once. |
 | `worktreeSetup` | Optional. The command `drive.py` runs in each new worktree; `$MAIN` is the main checkout. |
 | `workerAgent` | Optional, default `worker`. The agent a skill starts for one narrow, well-briefed task. `check` fails when no agent of that name is installed. |

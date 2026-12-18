@@ -21,13 +21,13 @@ Each phase starts with `settings.py steps <phase>`: read each file it prints and
 
 | Phase | Work | Read | Checkpoint |
 |---|---|---|---|
-| grill | Call the Skill tool with `grilling` on the ticket; its knowledge check is `S knowledge <ticket> <paths>`, and `S advance` refuses to leave the grill without it. Once the developer confirms the shared understanding, run `settings.py steps spec` and apply its additions before the plan. | | `gate grill`: always waits for the developer to confirm the understanding |
+| grill | Call the Skill tool with `grilling` on the ticket; find a component's callers, renderers and covering tests with the code index (the `ast` skill) before grepping; its knowledge check is `S knowledge <ticket> <paths>`, and `S advance` refuses to leave the grill without it. Once the developer confirms the shared understanding, run `settings.py steps spec` and apply its additions before the plan. | | `gate grill`: always waits for the developer to confirm the understanding |
 | plan | Write the plan and its diagram. | [references/plan.md](references/plan.md) | `gate plan`: always waits; only an explicit "go ahead" approves it, a question doesn't |
 | build | Build layer by layer, test-first. | [references/build.md](references/build.md) | `gate layer` after each layer; the proof diagram matches before verify |
 | deploy | Deploy as the step additions say, to the developer's own environment. Any other environment is `gate outward` first. | | Say what you will deploy and where before deploying; `gate outward` outside the developer's own environment |
 | verify | Prove each acceptance criterion in the developer's own environment. | [references/verify.md](references/verify.md) | `gate layer`: evidence per acceptance criterion reported, with what wasn't tested |
 | review | Fresh review, then the checks before the PR. | [references/review.md](references/review.md) | Always waits: the developer picks which findings to fix now; opening the PR is `gate outward` |
-| retro | Runs last, after sign-off: `S advance <ticket> retro` refuses until the branch has an open PR. Finish the `retro` skill's steps for the run, then `S finish <ticket>`, which refuses while a retro branch this run created in the core or a pack is unmerged. Each refusal names its reason flag; use one only when the developer says so. | | Always waits: each proposed change shown; apply only approved ones |
+| retro | Runs last, after sign-off: `S advance <ticket> retro` refuses until the branch has an open PR and, when the project sets `signedOff`, the ticket is signed off. Finish the `retro` skill's steps for the run, then `S finish <ticket>`, which refuses while a retro branch this run created in the core or a pack is unmerged. Each refusal names its reason flag; use one only when the developer says so. | | Always waits: each proposed change shown; apply only approved ones |
 
 A phase with no step additions and nothing to do (deploy in a repo with nothing to deploy) is skipped with one line saying so.
 

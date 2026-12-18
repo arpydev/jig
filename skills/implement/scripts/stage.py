@@ -30,7 +30,9 @@ blocks this one; a run started before the snapshot existed checks only branches 
 ticket. `--accept-unmerged "<reason>"` finishes anyway and logs the reason.
 
 Advancing to retro is refused unless the branch has an open (or merged) pull request (`gh pr view`), so
-the retro runs after sign-off; `--no-pr "<reason>"` advances anyway. `--skip-diagram "<reason>"` gets
+the retro runs after sign-off; `--no-pr "<reason>"` advances anyway. When the project sets `signedOff`
+(a command given the run key), it must also exit 0; `--not-signed-off "<reason>"` advances anyway.
+`--skip-diagram "<reason>"` gets
 past a diagram check that can't run (no Node, say). Each reason flag is logged to the overrides log
 (core hooks/override.py), which the retro's overrides.py reports.
 
@@ -52,6 +54,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from datetime import date
@@ -251,6 +254,19 @@ def pr_state(repo):
     return r.stdout.strip() if r.returncode == 0 else None
 
 
+def not_signed_off(run, repo):
+    """Why the run's ticket isn't signed off, by the project's optional signedOff command; None when it
+    is or no command is set."""
+    r = subprocess.run([sys.executable, SETTINGS, "get", "signedOff", "--repo", repo], capture_output=True, text=True)
+    if r.returncode:
+        return None
+    check = subprocess.run(f"{r.stdout.strip()} {shlex.quote(run.spec)}", shell=True, cwd=repo,
+                           capture_output=True, text=True)
+    if check.returncode == 0:
+        return None
+    return (check.stderr or check.stdout).strip() or f"exit {check.returncode}"
+
+
 def cmd_advance(run, session, phase, repo, reasons):
     state = run.load()
     if ended(state, session):
@@ -274,6 +290,13 @@ def cmd_advance(run, session, phase, repo, reasons):
             fail(f"the retro runs after sign-off, and this branch has no open pull request ({pr or 'none found'}). "
                  "Open the PR first (`gate outward`), or, when the run has no PR (the developer said so), rerun "
                  "with --no-pr \"<reason>\" (logged).")
+        problem = not_signed_off(run, repo)
+        if problem and reasons.get("not_signed_off"):
+            log_override("retro-needs-sign-off", reasons["not_signed_off"], session, f"advance {run.spec} retro: {problem}")
+        elif problem:
+            fail(f"the retro runs after sign-off, and the project's signedOff check says no:\n{problem}\n"
+                 "Finish the ticket's outward steps first, or, when the developer said sign-off comes later, "
+                 "rerun with --not-signed-off \"<reason>\" (logged).")
     old, new = state["stage"], STAGE_OF[phase]
     ends = new > old and session not in state["stay"]
     if ends:
@@ -446,15 +469,17 @@ def main(argv):
     p.add_argument("--repo", default=os.getcwd())
     p.add_argument("--no-pr", metavar="REASON", help="advance to retro without a pull request (logged)")
     p.add_argument("--skip-diagram", metavar="REASON", help="advance past a diagram check that can't run (logged)")
+    p.add_argument("--not-signed-off", metavar="REASON", help="advance to retro before the signedOff check passes (logged)")
     p.add_argument("--accept-unmerged", metavar="REASON", help="finish with this run's retro fixes unmerged (logged)")
     a = p.parse_args(argv)
     reasons = {k: v for k, v in (("no_pr", a.no_pr), ("skip_diagram", a.skip_diagram),
-                                 ("accept_unmerged", a.accept_unmerged)) if v is not None}
+                                 ("accept_unmerged", a.accept_unmerged),
+                                 ("not_signed_off", a.not_signed_off)) if v is not None}
     if any(not v.strip() for v in reasons.values()):
         fail("a reason flag needs the reason itself")
-    allowed = {"advance": {"no_pr", "skip_diagram"}, "finish": {"accept_unmerged"}}.get(a.command, set())
+    allowed = {"advance": {"no_pr", "skip_diagram", "not_signed_off"}, "finish": {"accept_unmerged"}}.get(a.command, set())
     if set(reasons) - allowed:
-        fail("--no-pr and --skip-diagram go with advance, --accept-unmerged with finish")
+        fail("--no-pr, --skip-diagram and --not-signed-off go with advance, --accept-unmerged with finish")
     if not re.fullmatch(r"[A-Za-z0-9._-]+", a.ticket) or a.ticket.startswith("."):
         fail(f"'{a.ticket}' is not a run name: use letters, digits, dot, dash or underscore")
     if a.command in ("advance", "reopen"):

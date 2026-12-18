@@ -19,6 +19,7 @@ For each changed file, ask:
 - Can the write run twice? What happens the second time?
 - Does the request write to more than one place? List every way each write can fail, including lookups inside services it calls. Order the writes so any failure leaves a state the user can retry, and log whatever a failure leaves behind. Don't accept "rare" without tracing it.
 - Is every free-text input capped well below the store's limits?
+- Does the diff change UI? Check each control's accessible name, keyboard reach, where focus goes on open and on close, and reduced motion. The component library leaves these to the caller.
 - Does a fix depend on how the user arrived (history, the previous page, a click handler)? Check every way of arriving (new tab, bookmark, sign-in redirect, modifier-click) and every role on each.
 ## Tests
 

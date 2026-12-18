@@ -15,4 +15,4 @@ Once the last layer's tests pass, draw the proof diagram as [plan.md](plan.md)'s
 
 ## Tests
 
-Every new test catches something real, shown by a break table: follow [implement-spec's tests.md](../../implement-spec/references/tests.md).
+Every new test catches something real, shown by a break table: follow [implement-spec's tests.md](../../implement-spec/references/tests.md). For a UI change that includes the plan's accessibility tests.
