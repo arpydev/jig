@@ -38,6 +38,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `uninstall.sh` | What did `install.sh` add to `~/.claude`, and can it be removed? |
 | `scripts/check.sh` | Does the change pass the tests (the ratchet included), Ruff and ShellCheck? Runs all three, then exits 1 if any failed. |
 | `scripts/hooks.py` | Are the hook entries from each `hooks/hooks.json` in `settings.json`? |
+| `hooks/jobs.py` | What has the developer left unfinished, and which jobs can close or have gone stale? Also the session-start reminder. |
 | `scripts/skill_refs.py` | Does every skill name only scripts, files and skills that exist? |
 | `scripts/no_regression.py` | Did moving skills between the core and a pack lose any line? |
 | `skills/setup-workflow/scripts/detect.py` | What can be proven about this repository (remote, scripts, glossary, routes)? |
@@ -56,6 +57,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/retro/scripts/lookups.py` | Which lookups and actions did a run repeat that a script could do, and what did the run cost? |
 | `skills/retro/scripts/timing.py` | Where did a run's time go, by agent, phase, script and lane, and which script got slower? |
 | `skills/retro/scripts/cost.py` | Where did a run's tokens go, by session, subagent and phase, and which phase or session ran too large? |
+| `skills/retro/scripts/overrides.py` | Which guard rules has the developer overridden, and which are overridden often enough to change or cut? |
 | `skills/retro/scripts/trial.py` | Is a code index check due, or has the code index trial ended? |
 | `skills/ast/scripts/ast_tool.py` | Which AST tool does this repository use for a language? |
 | `skills/ast/scripts/code_index.py` | Where is this code defined, called, imported, exported or used as a type? |

@@ -8,7 +8,7 @@ When reporting to the developer in chat (findings, status, recaps, answers), be 
 
 ## Confirm before writing outside the conversation
 
-Never write to an external system (an issue or ticket, a comment, a status change, a wiki page, a pull request, a chat message) without first asking and getting an explicit yes for that action. This holds even when the request says "create", "post", "raise" or "send", because it often means "draft it for me". Draft the content in chat, show it, and ask whether to create or post it. Read-only lookups need no yes. The outbound-guard hook asks for the same yes.
+"Create", "post", "raise" or "send" often means "draft it for me": draft the content in chat, show it, and ask whether to create or post it. The outbound-guard hook asks for the yes.
 
 ## Plans the developer can read at a glance
 
@@ -26,9 +26,9 @@ When suggesting a tool, library or service the developer hasn't named, offer two
 
 Use pnpm for Node work, unless the repository already has another package manager's lockfile.
 
-## Shell
+## Rules are defaults
 
-The shell is zsh: quote words starting with `=`, keep lists of paths in arrays, and change files with Write or Edit rather than heredocs fed to interpreters.
+A rule in a skill or this file is a default, not a reason to skip the right fix: when one blocks it, say so and ask. A rule that has to be bent most of the time should be changed or cut, and the retro proposes that.
 
 ## The environment over memory
 
@@ -40,7 +40,7 @@ A short title, then one to four short bullets that start with a verb ("- Adds…
 
 ## Rebase rather than merge
 
-When bringing a branch up to date or clearing conflicts, rebase onto the main branch (`git rebase origin/main`) and push with `--force-with-lease`, after confirming the push. Fall back to a merge only when a rebase isn't practical, and say why. On someone else's pull request, flag the conflict to its author rather than pushing. The git-guard hook asks before a merge of main and denies a plain force push.
+Bring a branch up to date by rebasing onto main and pushing with `--force-with-lease`; merge only when a rebase isn't practical, and say why. On someone else's pull request, flag the conflict to its author. The git-guard hook enforces the rest.
 
 ## New skills start as tickets
 

@@ -15,6 +15,12 @@ import sys
 import tempfile
 from collections import Counter
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+try:
+    import override
+except Exception:
+    override = None
+
 RATCHET = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))),
                        "skills", "setup-workflow", "scripts", "ratchet.py")
 
@@ -59,13 +65,14 @@ def main():
     if tool not in ("Write", "Edit"):
         return
     added = added_comment(tool, data.get("tool_input") or {})
-    if added:
+    if added and not (override and override.lifted(data, "comment-guard", "no-comments")):
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
             "permissionDecisionReason": (
                 f"comment-guard: no comments (codebase-design): this adds `{added[:80]}`. Let a name carry it; "
-                "say what a test pins in its name; move a decision to an ADR; file an issue for a known gap."),
+                "say what a test pins in its name; move a decision to an ADR; file an issue for a known gap."
+                + (override.note("comment-guard", "no-comments") if override else "")),
         }}))
 
 

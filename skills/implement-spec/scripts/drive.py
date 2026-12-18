@@ -6,12 +6,16 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
 
   drive.py tickets --check <file>            validate a tickets file (see below)
   drive.py start <spec> --tickets <file> --base <branch> [--branch <name>] [--bootstrap <ticket>]
+                 [--accept-base-failure "<reason>"]
                                              create the integration branch and its worktree; the
                                              base must pass its checks. On a new repository whose
                                              first ticket creates the check command, --bootstrap
                                              skips that check once (logged), blocks every other
                                              ticket on it, and holds worktreeSetup until it merges.
-                                             Refused when the base already passes
+                                             Refused when the base already passes.
+                                             --accept-base-failure starts on a failing base when the
+                                             developer agrees (logged to decisions.md and the
+                                             overrides log); no tree counts as passed until checks pass
   drive.py next <spec>                       the tickets to start now, or what the run waits on
   drive.py worktree <spec> <ticket>          cut the ticket's branch and worktree from the
                                              integration tip and run the worktreeSetup command
@@ -105,6 +109,16 @@ SETUP_FILES = re.compile(r"(^|/)(package\.json|pnpm-workspace\.yaml|tsconfig(\.[
                          r"(vitest|jest|playwright)\.(config|workspace)\.[cm]?[jt]s|"
                          r"pyproject\.toml|pytest\.ini|setup\.cfg|conftest\.py)$")
 FRICTION_STEPS = ("tickets", "review")
+
+
+def log_override(rule, reason, command):
+    """Append a reason flag's use to the overrides log; a missing module never blocks the run."""
+    sys.path.insert(0, os.path.join(os.path.dirname(SKILLS), "hooks"))
+    try:
+        import override
+        override.log("drive.py", rule, command, reason, os.environ.get("CLAUDE_CODE_SESSION_ID"))
+    except Exception as e:
+        print(f"drive.py: couldn't log the override ({e}); tell the developer.", file=sys.stderr)
 
 
 def fail(msg, code=1):
@@ -403,7 +417,9 @@ def ticket_warnings(tickets, root):
     return out
 
 
-def cmd_start(run, tickets_file, base, branch, boot=None):
+def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
+    if boot and accept:
+        fail("--bootstrap and --accept-base-failure don't go together: bootstrap already skips the base check")
     if os.path.exists(run.state_path):
         fail(f"run {run.spec} already started; `drive.py status {run.spec}` shows where it stands")
     tickets = read_tickets(tickets_file)
@@ -428,10 +444,14 @@ def cmd_start(run, tickets_file, base, branch, boot=None):
             git("worktree", "remove", "--force", wt, cwd=run.main)
         fail(f"--bootstrap {boot} refused: the base already passes its checks, so no ticket needs to create "
              f"them. Run `start` without --bootstrap.")
-    if not ok and not boot:
+    if not ok and accept:
+        run.log("started on a base that fails its checks: --accept-base-failure", f"{accept} (base output in {log})")
+        log_override("base-must-pass", accept, f"start {run.spec} --base {base}")
+    elif not ok and not boot:
         fail("\n".join(tail) + f"\n\nthe base fails its checks before any ticket starts; full output in {log}.\n"
              f"No ticket could merge on it. With the developer's agreement, fix it as its own commit in {wt} "
-             f"(on {branch}), then run `start` again."
+             f"(on {branch}), then run `start` again; or, if the developer agrees to start on it, add "
+             f"--accept-base-failure \"<reason>\"."
              + (bootstrap_hint(base, tickets) if base_looks_new(run, base, code) else ""))
     if boot:
         run.log(f"skipped the base checks once: --bootstrap {boot}",
@@ -446,7 +466,7 @@ def cmd_start(run, tickets_file, base, branch, boot=None):
     run.state = {"spec": run.spec, "base": base, "baseCommit": base_commit, "branch": branch, "worktree": wt,
                  "tickets": tickets, "work": [], "steps": {k: {"state": "pending"} for k in STEPS},
                  "sessions": [s for s in [os.environ.get("CLAUDE_CODE_SESSION_ID")] if s], "firstMerge": None,
-                 "notes": [], "passedTrees": [t for t in [clean_tree(wt)] if t and not boot], "bootstrap": boot}
+                 "notes": [], "passedTrees": [t for t in [clean_tree(wt)] if t and ok], "bootstrap": boot}
     run.save()
     mark_session(os.environ.get("CLAUDE_CODE_SESSION_ID"), run.state_path)
     start_friction_log(run, run.state["sessions"])
@@ -955,6 +975,7 @@ def main(argv):
     c.add_argument("--base", required=True)
     c.add_argument("--branch")
     c.add_argument("--bootstrap")
+    c.add_argument("--accept-base-failure")
     for name in ("next", "status", "brief"):
         sub.add_parser(name).add_argument("spec")
     c = sub.add_parser("cleanup")
@@ -1023,7 +1044,7 @@ def main(argv):
         return
     run = Run(repo, args.spec)
     if args.cmd == "start":
-        cmd_start(run, args.tickets, args.base, args.branch, args.bootstrap)
+        cmd_start(run, args.tickets, args.base, args.branch, args.bootstrap, args.accept_base_failure)
     elif args.cmd == "next":
         cmd_next(run)
     elif args.cmd == "brief":
