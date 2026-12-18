@@ -14,7 +14,7 @@ import json
 import os
 import sys
 
-THRESHOLD = 150_000
+THRESHOLD = 120_000
 STEP = 50_000
 TAIL_BYTES = 2_000_000
 STATE_DIR = os.path.expanduser("~/.claude/hooks/state")
@@ -77,7 +77,7 @@ def main():
         f"Context guard: this session's context is about {thousands}k tokens, past the "
         f"{THRESHOLD // 1000}k point where mistakes become more likely. Don't stop mid-step. "
         "At the next natural checkpoint (a phase or layer boundary, a finished ticket, or the end "
-        "of this turn's work), tell the user the context size and offer to continue in a fresh "
+        "of this turn's work, and in any case by about 40 to 50 turns), tell the user the context size and offer to continue in a fresh "
         "session: write a handoff first (the running workflow's own handoff, or the handoff "
         "skill where a repo has one), "
         "then offer the fresh session with a short brief pointing at it. If the user has already "
