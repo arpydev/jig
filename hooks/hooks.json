@@ -14,7 +14,8 @@
     "stage-guard.py",
     "run-guard.py",
     "update-check.py",
-    "jobs.py"
+    "jobs.py",
+    "tidy.py"
   ],
   "entries": [
     {
@@ -98,6 +99,11 @@
     {
       "event": "SessionStart",
       "command": "python3 -I {hooks}/jobs.py remind",
+      "timeout": 15
+    },
+    {
+      "event": "SessionStart",
+      "command": "python3 -I {hooks}/tidy.py remind",
       "timeout": 15
     }
   ]

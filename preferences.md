@@ -46,6 +46,10 @@ A short title, then one to four short bullets that start with a verb ("- Adds…
 
 Bring a branch up to date by rebasing onto main and pushing with `--force-with-lease`; merge only when a rebase isn't practical, and say why. On someone else's pull request, flag the conflict to its author. The git-guard hook enforces the rest.
 
+## Repos rest at main
+
+Every repository's main checkout rests on its default branch, so every run starts from main. Cut a branch in a new worktree, never in the main checkout; branches and worktrees exist only while their work does, and go once merged. `hooks/tidy.py` lists what is stale and removes it with `--apply`; a session-start reminder and git-guard hold the rule.
+
 ## New skills start as tickets
 
 When an idea for a new skill comes up ("let's make a skill for that"), don't write it straight away. Grill the idea, agree a plan, then publish the plan as a ticket in the repository the skill belongs in (the core or a pack), labelled `ready-for-agent`. Skills are built later, a batch of tickets in one session, then released together. A planned backlog shows what is coming and catches overlaps before they are built.

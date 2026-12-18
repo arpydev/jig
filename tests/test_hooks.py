@@ -403,6 +403,37 @@ class Git(unittest.TestCase):
         self.assertIsNone(bash(self.H, "git rebase origin/main"))
 
 
+class BranchInMainCheckout(unittest.TestCase):
+    H = "git-guard.py"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = os.path.join(os.path.realpath(self.tmp.name), "repo")
+        git = ["git", "-c", "user.email=t@t", "-c", "user.name=t"]
+        subprocess.run([*git, "init", "-q", "-b", "main", self.repo], check=True)
+        subprocess.run([*git, "-C", self.repo, "commit", "-q", "--allow-empty", "-m", "init"], check=True)
+        self.worktree = os.path.join(os.path.realpath(self.tmp.name), "wt")
+        subprocess.run([*git, "-C", self.repo, "worktree", "add", "-q", "-b", "claude/wt", self.worktree], check=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_a_new_branch_or_a_switch_in_a_main_checkout_asks(self):
+        for cmd in ("git switch -c claude/x", "git checkout -b claude/x", "git switch claude/wt",
+                    "git switch -C claude/x origin/main"):
+            self.assertEqual(bash(self.H, cmd, cwd=self.repo), "ask", cmd)
+        self.assertEqual(bash(self.H, f"git -C {self.repo} switch -c claude/x", cwd="/tmp"), "ask")
+        self.assertEqual(bash(self.H, f"cd {self.repo} && git checkout -b claude/x", cwd="/tmp"), "ask")
+
+    def test_a_linked_worktree_the_default_branch_and_other_folders_pass(self):
+        self.assertIsNone(bash(self.H, "git switch -c claude/x", cwd=self.worktree))
+        self.assertIsNone(bash(self.H, "git switch main", cwd=self.repo))
+        self.assertIsNone(bash(self.H, "git checkout -- a.txt", cwd=self.repo))
+        self.assertIsNone(bash(self.H, "git switch -c claude/x", cwd="/tmp"))
+        self.assertIsNone(bash(self.H, f"git -C {self.repo} worktree add ../w -b claude/x --no-track origin/main",
+                               cwd="/tmp"))
+
+
 class PushNeedsPassingChecks(unittest.TestCase):
     H = "git-guard.py"
     CHECKS_PY = os.path.join(CORE, "skills", "setup-workflow", "scripts", "checks.py")

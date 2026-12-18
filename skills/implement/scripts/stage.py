@@ -27,7 +27,8 @@ while such a repository's local main has grown further ahead of origin/main duri
 fixes only count once they ship. Without a remote, a commit on main is merged. The first `start`
 snapshots the retro branches already open and each main's lead, so another run's open branch never
 blocks this one; a run started before the snapshot existed checks only branches whose name holds the
-ticket. `--accept-unmerged "<reason>"` finishes anyway and logs the reason.
+ticket. `--accept-unmerged "<reason>"` finishes anyway and logs the reason. Once finished, it prints what
+`tidy.py` (core hooks/tidy.py) would remove from the run's repository; that never blocks.
 
 Advancing to retro is refused unless the branch has an open (or merged) pull request (`gh pr view`), so
 the retro runs after sign-off; `--no-pr "<reason>"` advances anyway. When the project sets `signedOff`
@@ -379,7 +380,7 @@ def unmerged_retro_branches(state):
     return out
 
 
-def cmd_finish(run, session, reasons):
+def cmd_finish(run, session, reasons, repo):
     state = run.load()
     if ended(state, session):
         fail("this session's stage is over; carry on in a fresh session")
@@ -398,6 +399,14 @@ def cmd_finish(run, session, reasons):
     state["finished"] = date.today().isoformat()
     run.save(state)
     print(f"{run.spec}: finished; the retro's fixes are merged.")
+    tidy = os.path.join(os.path.dirname(SKILLS), "hooks", "tidy.py")
+    try:
+        r = subprocess.run([sys.executable, "-I", tidy, repo], capture_output=True, text=True, timeout=60)
+        if r.stdout.strip() and r.stdout.strip() != "Nothing to tidy.":
+            print("Repos rest at their default branch; once the PR merges, run tidy.py --apply to remove:\n"
+                  + r.stdout.strip())
+    except Exception:
+        pass
 
 
 def template_headings():
@@ -503,7 +512,7 @@ def main(argv):
     elif a.command == "reopen":
         cmd_reopen(run, a.session, a.phase)
     elif a.command == "finish":
-        cmd_finish(run, a.session, reasons)
+        cmd_finish(run, a.session, reasons, a.repo)
     elif a.command == "check":
         cmd_check(run)
     else:

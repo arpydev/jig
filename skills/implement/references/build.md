@@ -2,7 +2,7 @@
 
 ## Branch
 
-Cut the branch from the plan's base with `git switch -c <branch> --no-track <base>`. Without `--no-track` the base becomes the upstream, so tools show the branch out of sync and a stray push can land on the base. If a branch already tracks its base, run `git branch --unset-upstream`.
+Cut the branch from the plan's base in a new worktree: `git worktree add <path> -b <branch> --no-track <base>`, then work there. Never switch the main checkout; it rests at the default branch. If the session already runs in its own worktree, `git switch -c <branch> --no-track <base>` there is fine. Without `--no-track` the base becomes the upstream, so tools show the branch out of sync and a stray push can land on the base. If a branch already tracks its base, run `git branch --unset-upstream`.
 ## Layers
 
 Build one layer at a time, in the order the plan lists (for example domain, then infrastructure, then interface). Call the Skill tool with `tdd` where possible, at the seams the plan agreed.
