@@ -18,6 +18,10 @@ A plan says what will change in plain words, one row per change with its reason,
 
 Prefer modular code that is easy to change, and the smallest infrastructure change that works now, with one line on how it would grow. Map every new field, status, table, index or resource to a current read or write, and rule out an existing one first; reuse an existing status before adding a parallel field; leave indexes and attributes until something needs them. The rules are in `codebase-design`'s "Simple and easy to change" section.
 
+## Accessible UI
+
+Make every UI change accessible by default, in any task: give each control an accessible name, keyboard reach, sensible focus on open and close, and reduced motion, and check them yourself rather than trusting the component library. The implement skill's plan, build and verify steps carry the checks.
+
 ## Suggesting tools
 
 When suggesting a tool, library or service the developer hasn't named, offer two to four, each with one line on what it is and its trade-off, and let the developer pick. Never introduce one by name alone.

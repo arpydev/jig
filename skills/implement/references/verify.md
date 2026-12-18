@@ -16,6 +16,13 @@ Verify in the developer's own environment. A deploy anywhere else belongs to the
 - Before trusting zero results from a log search, prove the filter matches a known event. A filter that matches nothing proves nothing.
 - Check dates by arithmetic (created + N days), not by eye.
 
+## Accessibility
+
+For a UI change, check [plan.md](plan.md)'s accessibility checks on the running page, since jsdom misses layout and real focus:
+
+- Tab through the changed view: the order makes sense, focus is visible, focus lands right on open and returns on close.
+- Run axe-core on the changed region in the page: add `https://cdn.jsdelivr.net/npm/axe-core@4.14.1/axe.min.js` as a script, then `await axe.run(<region selector>)`. Report each violation with its rule, impact and element; fix serious and critical ones before review. If the page's CSP blocks the script, say so under Not tested.
+
 ## Report
 
 - A table per scenario: what was submitted, its ID, what was expected, what happened.

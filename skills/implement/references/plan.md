@@ -22,6 +22,17 @@ A request to change one thing ("speed up checkout") is never permission to loose
 
 If the request implies loosening one of them, ask first.
 
+## Accessibility
+
+Every UI change is accessible by default. For each control or view the change adds or alters, the plan gets one row covering the four **accessibility checks**, each with the test that proves it:
+
+- **Name**: an accessible name a screen reader reads (a dialog, icon button or image included).
+- **Keyboard**: every action reachable and usable by keyboard, with a visible focus ring.
+- **Focus**: where focus goes on open and returns on close.
+- **Motion**: animation off under `prefers-reduced-motion`.
+
+The component library leaves these to the caller, so check each one rather than assuming it.
+
 ## Callers of what changes
 
 For each export the change touches (a function, type or schema), list its callers with the code index (the `ast` skill), not grep, including what is derived from it: a schema built with `.extend`, `.merge`, `.pick` or `.omit`, a subtype or a wrapper. Each caller gets a plan row or one line saying it was checked and needs nothing. A derived caller missed here surfaces only in review, as a fix and another deploy.

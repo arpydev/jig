@@ -67,6 +67,14 @@ class SettingsTest(Repo):
         with open(os.path.join(self.root, ".claude", "workflow.json")) as f:
             self.assertEqual(json.load(f), dict(GOOD, ast={"python": "libcst"}))
 
+    def test_sign_off_must_be_a_command(self):
+        self.write(".claude/workflow.json", json.dumps(dict(GOOD, signedOff=" ")))
+        r = self.settings("check")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("signedOff", r.stdout)
+        self.write(".claude/workflow.json", json.dumps(dict(GOOD, signedOff="tracker signed-off")))
+        self.assertEqual(self.settings("check").stdout.strip(), "ok")
+
     def test_driver_settings_are_checked(self):
         bad = dict(GOOD, tracker={"kind": "github", "tickets": " "}, implementers=0, worktreeSetup="")
         self.write(".claude/workflow.json", json.dumps(bad))

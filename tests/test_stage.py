@@ -408,6 +408,58 @@ class RetroNeedsPrTest(StageBase):
         self.assertIn("go with", self.refused("finish", "7", "--no-pr", "x"))
 
 
+class RetroNeedsSignOffTest(StageBase):
+    """With a signedOff command set, advancing to the retro also needs it to exit 0 for the run,
+    or --not-signed-off with a reason."""
+
+    def setUp(self):
+        super().setUp()
+        self.bin = os.path.join(self.root, "bin")
+        os.makedirs(self.bin)
+        self.log = os.path.join(self.root, "overrides.jsonl")
+        self.env.update(PATH=self.bin + os.pathsep + self.env["PATH"], JIG_OVERRIDES_LOG=self.log)
+        self.script("gh", "echo OPEN")
+        self.begin()
+        self.ok("stay", "7")
+        self.ok("advance", "7", "review")
+
+    def script(self, name, body):
+        path = os.path.join(self.bin, name)
+        with open(path, "w") as f:
+            f.write(f"#!/bin/sh\n{body}\n")
+        os.chmod(path, 0o755)
+
+    def sign_off(self, code):
+        """Set signedOff to a command that records the run key it gets and exits <code>."""
+        self.script("signed-off", f'echo "$1" > "{self.root}/asked"\necho "7 is still in progress" >&2\nexit {code}')
+        with open(os.path.join(self.root, ".claude", "workflow.json"), "w") as f:
+            json.dump(dict(SETTINGS, signedOff="signed-off"), f)
+
+    def test_without_the_setting_the_pr_is_enough(self):
+        self.ok("advance", "7", "retro")
+
+    def test_signed_off_advances_and_passes_the_run_key(self):
+        self.sign_off(0)
+        self.ok("advance", "7", "retro")
+        with open(os.path.join(self.root, "asked")) as f:
+            self.assertEqual(f.read().strip(), "7")
+
+    def test_not_signed_off_refuses_with_its_reason_and_the_flag(self):
+        self.sign_off(1)
+        err = self.refused("advance", "7", "retro")
+        self.assertIn("7 is still in progress", err)
+        self.assertIn("--not-signed-off", err)
+        self.assertEqual(self.state()["phase"], "review")
+
+    def test_not_signed_off_with_a_reason_advances_and_logs_it(self):
+        self.sign_off(1)
+        self.ok("advance", "7", "retro", "--not-signed-off", "the developer signs off after the retro")
+        with open(self.log) as f:
+            entry = json.loads(f.readline())
+        self.assertEqual((entry["guard"], entry["rule"], entry["reason"]),
+                         ("stage.py", "retro-needs-sign-off", "the developer signs off after the retro"))
+
+
 class FinishTest(StageBase):
     def setUp(self):
         super().setUp()

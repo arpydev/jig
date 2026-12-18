@@ -118,6 +118,8 @@ def problems(root, s):
         out.append("implementers must be a whole number of 1 or more")
     if "worktreeSetup" in s and not (isinstance(s["worktreeSetup"], str) and s["worktreeSetup"].strip()):
         out.append("worktreeSetup must be the command run in each new worktree")
+    if "signedOff" in s and not (isinstance(s["signedOff"], str) and s["signedOff"].strip()):
+        out.append("signedOff must be the command that exits 0 once a run's ticket is signed off; it gets the run key")
     if "workerAgent" in s:
         name = s["workerAgent"]
         if not (isinstance(name, str) and name.strip()):
