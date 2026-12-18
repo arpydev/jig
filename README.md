@@ -39,6 +39,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `scripts/check.sh` | Does the change pass the tests (the ratchet included), Ruff and ShellCheck? Runs all three, then exits 1 if any failed. |
 | `scripts/hooks.py` | Are the hook entries from each `hooks/hooks.json` in `settings.json`? |
 | `hooks/jobs.py` | What has the developer left unfinished, and which jobs can close or have gone stale? Also the session-start reminder. |
+| `hooks/tidy.py` | Which repositories are off their default branch, and which branches and worktrees are merged or gone and can be removed? `--apply` removes them. Also the session-start reminder. |
 | `scripts/skill_refs.py` | Does every skill name only scripts, files and skills that exist? |
 | `scripts/no_regression.py` | Did moving skills between the core and a pack lose any line? |
 | `skills/setup-workflow/scripts/detect.py` | What can be proven about this repository (remote, scripts, glossary, routes)? |

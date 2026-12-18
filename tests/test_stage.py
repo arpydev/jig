@@ -491,6 +491,16 @@ class FinishTest(StageBase):
         self.assertIn("finished", self.state())
         self.assertIn("nothing left", self.ok("start", "7"))
 
+    def test_finish_prints_what_tidy_would_remove_and_still_finishes(self):
+        self.at_retro()
+        self.env["WORKFLOW_CORE"] = self.repo("core")[0]
+        ident = ["-c", "user.email=t@t", "-c", "user.name=t"]
+        subprocess.run(["git", *ident, "-C", self.root, "commit", "-q", "--allow-empty", "-m", "base"], check=True)
+        subprocess.run(["git", "-C", self.root, "branch", "claude/done"], check=True)
+        out = self.ok("finish", "7")
+        self.assertIn("branch claude/done: merged", out)
+        self.assertIn("finished", self.state())
+
     def test_finish_refuses_while_a_retro_branch_in_the_core_or_a_pack_is_unmerged(self):
         self.at_retro()
         core, _ = self.repo("core")

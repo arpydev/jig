@@ -13,6 +13,8 @@ A pack can add its own git rules in a hook of its own.
 Ask:
 - `git merge main` / `origin/main` and `git pull` without --rebase/--ff-only: rebase is the
   default; a merge is the fallback the developer agrees to, with a reason.
+- `git switch -c` / `git checkout -b` / `git switch <branch>` in a repository's main checkout (not a
+  linked worktree): repos rest at their default branch, and a branch is cut in a new worktree.
 - `gh pr update-branch`: it pushes to the author's branch and dismisses approvals, so only when
   the developer asked for it (say, to make a PR's CI test it against the current main).
 
@@ -39,6 +41,37 @@ GIT = r"^git(?:\s+(?:-C|-c)\s+\S+|\s+--[\w-]+(?:=\S+)?)*\s+"
 PUSH = re.compile(GIT + r"push\b(.*)$")
 MERGE_MAIN = re.compile(GIT + r"merge\b(?!.*--(abort|continue|quit)).*\s(origin/)?(main|master)\b")
 PULL = re.compile(GIT + r"pull\b(.*)$")
+NEW_BRANCH = re.compile(GIT + r"(?:switch\s+(?:.*\s)?-[cC]\b|checkout\s+(?:.*\s)?-[bB]\b)")
+SWITCH = re.compile(GIT + r"switch\s+([^-\s]\S*)\s*$")
+
+
+def main_checkout(folder):
+    """True when folder is a repository's main checkout, not a linked worktree."""
+    out = git_lines(folder, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+    return bool(out and len(out) > 1 and out[0] and out[0] == out[1])
+
+
+def default_branch(folder):
+    out = git_lines(folder, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+    if out and out[0]:
+        return out[0].rsplit("/", 1)[-1]
+    for name in ("main", "master"):
+        if git_lines(folder, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"):
+            return name
+    return "main"
+
+
+def branch_in_main_checkout(seg, folder):
+    for flag in re.finditer(r"-C\s+(\S+)", re.split(r"\s(?:switch|checkout)\s", seg, maxsplit=1)[0]):
+        folder = os.path.join(folder, os.path.expanduser(flag.group(1).strip("'\"")))
+    switch = SWITCH.match(seg)
+    if not NEW_BRANCH.match(seg) and not (switch and switch.group(1) != default_branch(folder)):
+        return None
+    if not main_checkout(folder):
+        return None
+    return ("Repos rest at their default branch: cut a branch in a new worktree (`git worktree add <path> -b "
+            "<branch> --no-track <base>`), not in the main checkout. Approve only if the developer asked "
+            "for it here.")
 
 
 def segments(command):
@@ -118,6 +151,9 @@ def decide(command, cwd):
             return "ask", "gh pr update-branch pushes to the author's branch and dismisses approvals. Approve only if the developer asked for it; otherwise flag it to the author."
         if MERGE_MAIN.match(seg):
             return "ask", "Rebase onto origin/main is the default. Approve a merge only if a rebase isn't practical."
+        branch = branch_in_main_checkout(seg, folder)
+        if branch:
+            return "ask", branch
         pull = PULL.match(seg)
         if pull and not re.search(r"--rebase\b|-r\b|--ff-only\b", pull.group(1)):
             return "ask", "git pull without --rebase or --ff-only can create a merge commit. Approve, or use --rebase."
