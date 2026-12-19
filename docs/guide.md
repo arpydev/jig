@@ -54,6 +54,26 @@ A pack is optional. To add one, run both commands with `--pack <pack folder>`.
 
 Start a new Claude Code session afterwards so the skills load.
 
+### Check the guards
+
+A clean exit from `install.sh` doesn't prove a direct tool call will be stopped. Two checks do, and they prove different things.
+
+**Offline registration check.** Run it after any install, update or hand edit of `settings.json`:
+
+```bash
+python3 scripts/doctor.py
+```
+
+It checks that every entry in the core's and each installed pack's `hooks/hooks.json` is in `~/.claude/settings.json` once, with its matcher and timeout, and that each hook file is linked. Then it replays guarded calls through the commands `settings.json` registers, in disposable projects: a direct edit outside a run (denied), work after a stage handoff (denied), a push before the checks pass (denied), and outward actions (asked), each beside its allowed counterpart. It runs only the hooks, never the calls, so nothing is pushed or posted. Each problem is a `FAIL` line naming the entry, link or call, and the exit code is 1. Rerunning `install.sh` restores a missing, duplicated or changed entry and a missing or broken link. It can't show that Claude Code delivers the events to the hooks.
+
+**Fresh-session smoke test.** This proves delivery. Start a new Claude Code session in a throwaway git repository with a `.claude/workflow.json` (an empty `{}` is enough), then:
+
+1. Run `/hooks` and check the guards are listed under `PreToolUse`.
+2. Ask Claude to edit a file in the repository directly. `run-guard` denies it, since the session has joined no run.
+3. Ask Claude to run `gh pr create --fill`. Claude Code asks for permission; answer no.
+
+If the offline check passes and the smoke test doesn't, the hooks are registered but not delivered: look for a project or managed setting that overrides them.
+
 ### Update
 
 Jig ships as tagged releases (`v1.2.0`). Once a day, the first session you start asks GitHub for the newest tag, and if it is newer than yours, Claude Code shows one line naming the update command. To update:

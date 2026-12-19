@@ -170,6 +170,8 @@ if [ "$dry" = 0 ] && [ "${#sources[@]}" -gt 1 ]; then
   done
 fi
 
+[ "$dry" = 1 ] || echo "Check the guards: python3 $core/scripts/doctor.py"
+
 if [ "$conflicts" -gt 0 ]; then
   echo "$conflicts conflict(s): resolve by hand, then rerun" >&2
   exit 1

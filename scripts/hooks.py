@@ -8,10 +8,11 @@ Each hooks.json (the core's, and one per pack) has "files" (the hook scripts ins
 into <home>/hooks/) and "entries": {event, matcher (optional), command, timeout}. "{hooks}" in a
 command becomes the hooks folder: ~/.claude/hooks for the default home, the full path otherwise.
 
-Safe to rerun. An entry already in settings.json (same event, matcher and command) is left
-alone. Entries it wrote are recorded in <home>/workflow-hooks.json with the hooks.json they came
-from; an entry it wrote that its hooks.json no longer lists is removed. Entries it didn't write
-are never touched, and neither are entries from a hooks.json not named in this run.
+Safe to rerun. An entry already in settings.json (same event, matcher and command) is kept once, with
+its own timeout (a copy is dropped, a changed timeout restored). Entries it wrote are recorded in
+<home>/workflow-hooks.json with the hooks.json they came from; an entry it wrote that its
+hooks.json no longer lists is removed. Entries it didn't write are never touched, and neither are
+entries from a hooks.json not named in this run. scripts/doctor.py checks the result.
 --remove-all removes every entry it wrote, whichever hooks.json it came from (uninstall.sh).
 
 It also adds ~/.jig/runs, the default run data folder, to permissions.additionalDirectories, so a
@@ -109,8 +110,17 @@ def merge(settings, record, sources, entries):
     recorded = {key(r) for r in kept}
     for e in entries:
         group = find_group(settings, e["event"], e["matcher"])
-        if group and any(h.get("command") == e["command"] for h in group.get("hooks", [])):
-            lines.append(f"ok        {e['event']} {e['matcher'] or '(all)'}: {e['command']}")
+        same = [h for h in group.get("hooks", []) if h.get("command") == e["command"]] if group else []
+        if same:
+            where = f"{e['event']} {e['matcher'] or '(all)'}: {e['command']}"
+            fixes = []
+            if len(same) > 1:
+                group["hooks"] = [h for h in group["hooks"] if h.get("command") != e["command"] or h is same[0]]
+                fixes.append(f"dropped {len(same) - 1} copy")
+            if same[0].get("timeout") != e["timeout"]:
+                same[0]["timeout"] = e["timeout"]
+                fixes.append(f"timeout {e['timeout']}")
+            lines.append(f"fixed     {where} ({', '.join(fixes)})" if fixes else f"ok        {where}")
         else:
             if not group:
                 group = {"matcher": e["matcher"], "hooks": []} if e["matcher"] is not None else {"hooks": []}
