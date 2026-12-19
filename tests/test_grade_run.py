@@ -378,5 +378,80 @@ class UnusableEvidenceTest(unittest.TestCase):
             self.assertEqual(f.read(), "")
 
 
+FAKE_GH = """#!/usr/bin/env python3
+import os, sys
+n = sys.argv[sys.argv.index("view") + 1]
+with open(os.path.join(os.environ["FAKE_ISSUES"], n + ".json")) as f:
+    sys.stdout.write(f.read())
+"""
+
+
+class TicketTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.realpath(self.tmp.name)
+        subprocess.run(["git", "init", "-q", self.root], check=True)
+        os.makedirs(os.path.join(self.root, ".claude"))
+        self.settings(SETTINGS)
+        self.bin = os.path.join(self.root, "bin")
+        self.issues = os.path.join(self.root, "issues")
+        os.makedirs(self.bin)
+        os.makedirs(self.issues)
+        gh = os.path.join(self.bin, "gh")
+        with open(gh, "w") as f:
+            f.write(FAKE_GH)
+        os.chmod(gh, 0o755)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def settings(self, s):
+        with open(os.path.join(self.root, ".claude", "workflow.json"), "w") as f:
+            json.dump(s, f)
+
+    def issue(self, n, body, comments=()):
+        with open(os.path.join(self.issues, f"{n}.json"), "w") as f:
+            json.dump({"number": n, "title": f"Title {n}", "body": body, "labels": [{"name": "ready-for-agent"}],
+                       "comments": [{"body": c} for c in comments]}, f)
+
+    def ticket(self, *args):
+        env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ["PATH"], FAKE_ISSUES=self.issues)
+        return subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "ticket.py"), *args, "--repo", self.root],
+                              capture_output=True, text=True, env=env)
+
+    def test_prints_ticket_and_parent_with_body_labels_and_comments(self):
+        self.issue(62, "Ticket body text", ["a comment"])
+        self.issue(50, "Parent spec text")
+        r = self.ticket("62", "--parent", "50")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for want in ["#62 Title 62", "Ticket body text", "ready-for-agent", "a comment",
+                     "#50 Title 50", "Parent spec text"]:
+            self.assertIn(want, r.stdout)
+        self.assertLess(r.stdout.index("Ticket body text"), r.stdout.index("Parent spec text"))
+
+    def test_says_when_there_are_no_comments_and_no_parent(self):
+        self.issue(62, "Ticket body text")
+        r = self.ticket("62")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("comments: none", r.stdout)
+        self.assertIn("parent: none given", r.stdout)
+
+    def test_empty_body_fails_and_prints_nothing(self):
+        self.issue(62, "Ticket body text")
+        self.issue(50, "  \n")
+        r = self.ticket("62", "--parent", "50")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout, "")
+        self.assertIn("#50", r.stderr)
+
+    def test_other_tracker_kind_fails_pointing_at_tracker_tickets(self):
+        self.settings(dict(SETTINGS, tracker={"kind": "jira", "site": "x", "keyPattern": "X-\\d+",
+                                              "tickets": "read it by hand"}))
+        r = self.ticket("X-1")
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(r.stdout, "")
+        self.assertIn("tracker.tickets", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
