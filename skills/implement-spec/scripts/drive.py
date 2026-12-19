@@ -627,34 +627,37 @@ def checks_module():
     return module
 
 
-def record_passed_tree(cwd, tree):
-    try:
-        checks_module().record(cwd, tree)
-    except OSError:
-        pass
-
-
 def run_checks(run, cwd, where):
-    """Run the checks; a clean tree that already passed in this run is skipped (log is then None).
+    """Run the checks; a clean tree that already passed in this run, and hasn't failed since, is skipped
+    (log is then None). With untracked files they also run on the tracked tree alone (checks.certify).
     Returns (ok, log, tail, exit code)."""
+    checks = checks_module()
     tree = clean_tree(cwd)
     passed = run.state.setdefault("passedTrees", []) if run.state else []
-    if tree and tree in passed:
-        record_passed_tree(cwd, tree)
+    if tree and tree in passed and not checks.failed(cwd, tree):
+        checks.record(cwd, tree)
         return True, None, [f"checks skipped: tree {tree[:7]} already passed them in this run"], 0
-    tested = tree or checks_module().working_tree(cwd)
     cmd = run.setting("checks")
-    r = subprocess.run(cmd, shell=True, cwd=cwd, capture_output=True, text=True)
+    outputs = []
+
+    def run_in(folder):
+        r = subprocess.run(cmd, shell=True, cwd=folder, capture_output=True, text=True)
+        outputs.append(f"$ {cmd}\n(in {folder})\n\n{r.stdout}{r.stderr}")
+        return r.returncode
+
+    results = checks.certify(cwd, run_in)
+    code = next((c for _, c in results if c), 0)
     os.makedirs(run.runs, exist_ok=True)
     log = run.file(f"checks-{where}.log")
     with open(log, "w") as f:
-        f.write(f"$ {cmd}\n(in {cwd})\n\n{r.stdout}{r.stderr}")
-    tail = (r.stdout + r.stderr).rstrip().splitlines()[-TAIL:]
-    if r.returncode == 0 and tree and run.state:
+        f.write("\n".join(outputs))
+    tail = outputs[-1].rstrip().splitlines()[-TAIL:]
+    if len(results) > 1 and code:
+        tail.append("checks FAILED on the tracked tree without untracked files: they depend on a file left "
+                    "out of the commit")
+    if code == 0 and tree and run.state and tree not in passed:
         passed.append(tree)
-    if r.returncode == 0:
-        record_passed_tree(cwd, tested)
-    return r.returncode == 0, log, tail, r.returncode
+    return code == 0, log, tail, code
 
 
 def cmd_checks(run, tid):
