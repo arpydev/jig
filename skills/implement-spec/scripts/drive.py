@@ -627,10 +627,10 @@ def checks_module():
     return module
 
 
-def run_checks(run, cwd, where):
+def run_checks(run, cwd, where, setup=True):
     """Run the checks; a clean tree that already passed in this run, and hasn't failed since, is skipped
-    (log is then None). With untracked files they also run on the tracked tree alone (checks.certify).
-    Returns (ok, log, tail, exit code)."""
+    (log is then None). With untracked files they also run on the tracked tree alone (checks.certify),
+    in a checkout prepared by worktreeSetup unless setup is False. Returns (ok, log, tail, exit code)."""
     checks = checks_module()
     tree = clean_tree(cwd)
     passed = run.state.setdefault("passedTrees", []) if run.state else []
@@ -645,8 +645,11 @@ def run_checks(run, cwd, where):
         outputs.append(f"$ {cmd}\n(in {folder})\n\n{r.stdout}{r.stderr}")
         return r.returncode
 
-    results = checks.certify(cwd, run_in)
+    results, problem = checks.certify(cwd, run_in, setup=setup)
     code = next((c for _, c in results if c), 0)
+    if problem:
+        outputs.append(f"checks couldn't run on the tracked tree: {problem}\nIt isn't certified.")
+        code = code or 1
     os.makedirs(run.runs, exist_ok=True)
     log = run.file(f"checks-{where}.log")
     with open(log, "w") as f:
@@ -654,7 +657,9 @@ def run_checks(run, cwd, where):
     tail = outputs[-1].rstrip().splitlines()[-TAIL:]
     if len(results) > 1 and code:
         tail.append("checks FAILED on the tracked tree without untracked files: they depend on a file left "
-                    "out of the commit")
+                    "out of the commit, or a fresh checkout needs a step worktreeSetup doesn't do")
+    for t in [t for t, c in results if c and t in passed]:
+        passed.remove(t)
     if code == 0 and tree and run.state and tree not in passed:
         passed.append(tree)
     return code == 0, log, tail, code
@@ -663,7 +668,7 @@ def run_checks(run, cwd, where):
 def cmd_checks(run, tid):
     s = run.load()
     cwd, where = (run.ticket(tid)["worktree"], tid) if tid else (s["worktree"], "integration")
-    ok, log, tail, _ = run_checks(run, cwd, where)
+    ok, log, tail, _ = run_checks(run, cwd, where, setup=not (tid and awaiting_bootstrap(s, tid)))
     run.save()
     print("\n".join(tail))
     print(f"\nchecks {'passed' if ok else 'FAILED'} in {cwd}" + (f"; full output in {log}" if log else ""))

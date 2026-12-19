@@ -8,7 +8,9 @@ at the top of the worktree holding folder (default: the current folder), streami
 on the working tree (committed and uncommitted changes, ignored files left out). When untracked files
 make that differ from the tracked tree, and the checks passed, they run again on a disposable checkout
 of the tracked tree (prepared by the worktreeSetup setting, as drive.py prepares a new worktree), so a
-check that needs an untracked file can't certify the commit that leaves it out. User files and the
+check that needs an untracked file can't certify the commit that leaves it out. worktreeSetup must
+make a fresh checkout ready (ignored dependencies such as node_modules aren't in it); if it or the
+checkout fails, the tracked tree is reported as not checked, not as failed. User files and the
 index are left untouched. Each tree that passed is written to the worktree's
 git folder as workflow-checks-passed; each that failed is struck from it and written to
 workflow-checks-failed, so a later failure withdraws an earlier pass. git-guard denies a push whose
@@ -108,50 +110,53 @@ def passed_tree(cwd):
     return trees[0] if trees else None
 
 
-def run_on_tree(cwd, tree, run):
-    """Run run(folder) in a disposable checkout of tree, prepared by the worktreeSetup setting as drive.py
-    prepares a new worktree; return the exit code. The checkout is removed."""
+def run_on_tree(cwd, tree, run, setup=True):
+    """Run run(folder) in a disposable checkout of tree, prepared by the worktreeSetup setting (unless setup
+    is False) as drive.py prepares a new worktree. Return (exit code, None), or (1, problem) when the
+    checkout couldn't be prepared, so run never ran. The checkout is removed."""
     commit = git(cwd, "-c", "user.name=workflow checks", "-c", "user.email=checks@localhost",
                  "commit-tree", tree, "-m", "workflow checks").stdout.strip()
     if not commit:
-        print(f"checks.py: couldn't commit tree {tree[:7]} to check it", file=sys.stderr)
-        return 1
+        return 1, f"couldn't commit tree {tree[:7]} to check it"
     folder = tempfile.mkdtemp(prefix="workflow-checks-")
     checkout = os.path.join(folder, "tree")
     try:
         added = git(cwd, "-c", "core.hooksPath=/dev/null", "worktree", "add", "-q", "--detach", checkout, commit)
         if added.returncode:
-            print(f"checks.py: couldn't check out tree {tree[:7]}: {added.stderr.strip()}", file=sys.stderr)
-            return 1
-        setup = (settings(cwd) or {}).get("worktreeSetup")
-        if setup:
-            r = subprocess.run(setup, shell=True, cwd=checkout, capture_output=True, text=True,
+            return 1, f"couldn't check out tree {tree[:7]}: {added.stderr.strip()}"
+        command = (settings(cwd) or {}).get("worktreeSetup") if setup else None
+        if command:
+            r = subprocess.run(command, shell=True, cwd=checkout, capture_output=True, text=True,
                                env=dict(os.environ, MAIN=main_checkout(cwd)))
             if r.returncode:
-                print(f"checks.py: worktreeSetup failed in the checkout of tree {tree[:7]}:\n"
-                      f"{(r.stdout + r.stderr)[-2000:]}", file=sys.stderr)
-                return r.returncode
-        return run(checkout)
+                return 1, (f"worktreeSetup failed in the checkout of tree {tree[:7]}:\n"
+                           f"{(r.stdout + r.stderr)[-2000:]}")
+        return run(checkout), None
     finally:
         git(cwd, "worktree", "remove", "--force", checkout)
         shutil.rmtree(folder, ignore_errors=True)
         git(cwd, "worktree", "prune")
 
 
-def certify(cwd, run, before_tracked=None):
+def certify(cwd, run, before_tracked=None, setup=True):
     """Run run(folder) on cwd's working tree and, when untracked files make it differ from the tracked
-    tree and it passed, again on a disposable checkout of the tracked tree. Records each tree as passed
-    or failed. Returns [(tree, exit code)] in the order run."""
+    tree and it passed, again on a disposable checkout of the tracked tree (setup as in run_on_tree).
+    Records each tree as passed or failed. Returns ([(tree, exit code)] in the order run, problem):
+    problem names why the tracked tree's checkout couldn't be prepared; that tree is then neither
+    recorded nor in the list, so it simply isn't certified."""
     tree = working_tree(cwd)
     tracked = working_tree(cwd, include_untracked=False)
     results = [(tree, run(cwd))]
+    problem = None
     if results[0][1] == 0 and tracked and tracked != tree:
         if before_tracked:
             before_tracked(tracked)
-        results.append((tracked, run_on_tree(cwd, tracked, run)))
+        code, problem = run_on_tree(cwd, tracked, run, setup)
+        if not problem:
+            results.append((tracked, code))
     record_failure(cwd, *[t for t, code in results if code])
     record(cwd, *[t for t, code in results if code == 0])
-    return results
+    return results, problem
 
 
 def main(argv):
@@ -166,14 +171,18 @@ def main(argv):
         print(f"checks passed; running them again on the tracked tree {tracked[:7]} without untracked files",
               flush=True)
 
-    results = certify(root, lambda folder: subprocess.run(s["checks"], shell=True, cwd=folder).returncode,
-                      again)
+    results, problem = certify(root, lambda folder: subprocess.run(s["checks"], shell=True, cwd=folder).returncode,
+                               again)
     code = next((c for _, c in results if c), 0)
-    if code == 0:
+    if problem:
+        print(f"checks couldn't run on the tracked tree: {problem}\nIt isn't certified, so git-guard will deny "
+              "pushing it")
+        code = 1
+    elif code == 0:
         print(f"checks passed; recorded tree {results[-1][0][:7] if results[-1][0] else '?'} for git-guard")
     elif len(results) > 1:
-        print(f"checks FAILED (exit {code}) without untracked files, so they depend on a file left out of "
-              "the commit; git-guard will deny pushing it")
+        print(f"checks FAILED (exit {code}) without untracked files: they depend on a file left out of the "
+              "commit, or a fresh checkout needs a step worktreeSetup doesn't do; git-guard will deny pushing it")
     else:
         print(f"checks FAILED (exit {code}); git-guard will deny a push of this tree")
     sys.exit(code)

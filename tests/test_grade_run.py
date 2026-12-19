@@ -302,6 +302,25 @@ class UnusableEvidenceTest(unittest.TestCase):
             {"type": "user", "message": "build it"}])
         self.assert_rejected(path, "4 unsupported")
 
+    def test_unsupported_records_beside_evidence_are_rendered_with_one_warning(self):
+        path = write_jsonl(self.dir, "mixed.jsonl", [
+            {"type": "user", "message": {"content": "build it"}},
+            {"type": "assistant", "message": {"content": "plain string reply"}},
+            {"type": "user", "message": "build it"}])
+        r = self.render(path)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, "[DEVELOPER]\nbuild it\n\n")
+        self.assertEqual(r.stderr.count("\n"), 1, r.stderr)
+        self.assertIn(path, r.stderr)
+        self.assertIn("2 unsupported", r.stderr)
+
+    def test_blank_assistant_text_is_not_counted_as_thinking(self):
+        blank = {"type": "assistant", "message": {"content": [{"type": "text", "text": " \n"}]}}
+        path = write_jsonl(self.dir, "blank-text.jsonl", [blank, THINKING_ONLY])
+        r = self.render(path)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("2 metadata: assistant blank text, assistant thinking", r.stderr)
+
     def test_foreign_record_layout_is_rejected_naming_its_record_types(self):
         path = write_jsonl(self.dir, "foreign.jsonl", [
             {"type": "session_meta", "payload": {}},

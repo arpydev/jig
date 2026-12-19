@@ -15,7 +15,8 @@ check each claim against the tool output that backs it without reading every lin
 
 Evidence is a user message with text, a tool result, Claude's text or a tool call. Every other
 record type (hooks, snapshots, titles, API request echoes) and Claude's thinking is metadata, left
-out. A user or assistant record in a layout this script doesn't read is unsupported. If any file
+out. A user or assistant record in a layout this script doesn't read is unsupported: left out
+with a warning on stderr when the file holds other evidence. If any file
 is missing, unreadable or holds no evidence, the script names it on stderr, prints nothing on
 stdout and exits 1, so grading stops before a grader starts or a ledger entry is added.
 """
@@ -117,8 +118,12 @@ def render(path, user_label):
         elif rendered:
             lines.extend(rendered)
         else:
-            metadata["assistant thinking"] = metadata.get("assistant thinking", 0) + 1
+            label = ("assistant thinking" if blocks_of_types(content, "thinking", "redacted_thinking")
+                     else "assistant blank text")
+            metadata[label] = metadata.get(label, 0) + 1
     if lines:
+        if unsupported:
+            print(f"transcript.py: {path}: warning: {unsupported} unsupported records left out", file=sys.stderr)
         return lines, None
     if not records:
         return [], f"empty file; {EVIDENCE_HINT}"

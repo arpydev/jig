@@ -83,6 +83,9 @@ class Installed(unittest.TestCase):
             hooks = self.found(event, matcher, command)
             self.assertEqual(len(hooks), 1, (event, matcher, command))
             self.assertEqual(hooks[0]["timeout"], timeout, command)
+        hooks = self.found("PreToolUse", "Bash", f"python3 {self.home}/hooks/pack-guard.py")
+        self.assertEqual(hooks, [{"type": "command", "command": f"python3 {self.home}/hooks/pack-guard.py",
+                                  "timeout": 7}], "one entry checked against a literal, not hooks.json")
         self.assert_user_settings_kept()
         r = self.doctor()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -262,6 +265,16 @@ class Repair(Installed):
         group["hooks"].append(dict(next(h for h in group["hooks"] if "git-guard.py" in h["command"])))
         self.write_settings(s)
         self.assert_named_then_repaired(["2 times", "git-guard.py"])
+
+    def test_a_copy_in_a_second_group_with_the_same_matcher_is_named_and_install_drops_it(self):
+        s = self.settings()
+        group = next(g for g in s["hooks"]["PreToolUse"] if g.get("matcher") == "Bash")
+        copy = dict(next(h for h in group["hooks"] if "git-guard.py" in h["command"]))
+        s["hooks"]["PreToolUse"].append({"matcher": "Bash", "hooks": [copy]})
+        self.write_settings(s)
+        self.assert_named_then_repaired(["2 times", "git-guard.py"])
+        self.assertEqual(sum(g.get("matcher") == "Bash" for g in self.settings()["hooks"]["PreToolUse"]), 1,
+                         "the group left empty is removed")
 
     def test_a_changed_timeout_is_named_and_install_restores_it(self):
         s = self.settings()

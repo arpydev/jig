@@ -652,6 +652,7 @@ class CertifyTest(RunRepo):
         self.write("needed", "local\n", base=wt)
         r = self.drive("checks", "s1", "1")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("worktreeSetup", r.stdout, "a missing setup step is named as a possible cause")
         self.assertEqual(self.push(wt), "deny")
         self.assertEqual(self.status(wt), "?? needed", "user files and the index are left untouched")
 
@@ -672,6 +673,37 @@ class CertifyTest(RunRepo):
         self.assertEqual(self.push(wt), "deny", "stale evidence no longer authorizes the tree")
         r = self.drive("checks", "s1", "1")
         self.assertNotIn("already passed", r.stdout, "a tree that failed since is checked again, not skipped")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(self.push(wt), "deny")
+
+    def test_a_failing_worktree_setup_in_the_tracked_checkout_is_logged_and_not_marked_failed(self):
+        setup = 'case "$PWD" in *workflow-checks-*) echo SETUP-BROKE; exit 3;; esac'
+        self.write(".claude/workflow.json", json.dumps(dict(SETTINGS, worktreeSetup=setup)), commit=True)
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
+        wt = self.started_ticket("1")
+        self.write("notes.md", "local\n", base=wt)
+        r = self.drive("checks", "s1", "1")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("worktreeSetup failed", r.stdout)
+        self.assertNotIn("left out of the commit", r.stdout)
+        with open(os.path.join(self.runs, "s1-checks-1.log")) as f:
+            self.assertIn("SETUP-BROKE", f.read())
+        failed = os.path.join(git("rev-parse", "--absolute-git-dir", cwd=wt), "workflow-checks-failed")
+        tree = git("rev-parse", "HEAD^{tree}", cwd=wt)
+        self.assertNotIn(tree, open(failed).read() if os.path.exists(failed) else "")
+        self.assertIsNotNone(self.push(wt), "HEAD's tree never passed, so the push isn't allowed outright")
+
+    def test_a_tree_that_failed_in_the_run_is_not_skipped_once_trimmed_from_the_failed_list(self):
+        wt = self.use_checks("test ! -e broken && test ! -e flag", ignore="flag")
+        self.ok("checks", "s1", "1")
+        tree = git("rev-parse", "HEAD^{tree}", cwd=wt)
+        self.write("flag", "x\n", base=wt)
+        subprocess.run([sys.executable, self.CHECKS_PY, wt], capture_output=True, env=ENV)
+        self.assertEqual(self.drive("checks", "s1", "1").returncode, 1)
+        self.assertNotIn(tree, self.state()["passedTrees"])
+        os.remove(git("rev-parse", "--path-format=absolute", "--git-path", "workflow-checks-failed", cwd=wt))
+        r = self.drive("checks", "s1", "1")
+        self.assertNotIn("already passed", r.stdout)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertEqual(self.push(wt), "deny")
 
@@ -725,6 +757,19 @@ class BootstrapTest(RunRepo):
             self.assertEqual(f.read().strip(), self.root)
         self.ok("worktree", "s1", "2")
         self.assertTrue(os.path.exists(os.path.join(self.state()["tickets"]["2"]["worktree"], "setup-ran")))
+
+    def test_the_bootstrap_tickets_tracked_tree_is_checked_without_worktree_setup(self):
+        self.write(".claude/workflow.json", json.dumps(dict(SETTINGS, checks="./check", worktreeSetup="exit 3")),
+                   commit=True)
+        self.ok("start", "s1", "--tickets", self.scaffold, "--base", "main", "--bootstrap", "1")
+        self.ok("worktree", "s1", "1")
+        wt = self.state()["tickets"]["1"]["worktree"]
+        check = self.write("check", "#!/bin/sh\ntrue\n", base=wt)
+        os.chmod(check, 0o755)
+        git("add", "check", cwd=wt)
+        git("commit", "-q", "-m", "check", cwd=wt)
+        self.write("notes.md", "local\n", base=wt)
+        self.ok("checks", "s1", "1")
 
     def test_bootstrap_is_refused_when_the_base_already_passes(self):
         self.write(".claude/workflow.json", json.dumps(SETTINGS), commit=True)
