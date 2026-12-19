@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -96,6 +97,45 @@ class DriveTest(RunRepo):
         out = self.ok("brief", "s1")
         self.assertIn("run s1 at e2e (step 7", out)
         self.assertIn("drive.py status s1", out)
+
+    def test_note_survives_concurrent_worktree_creation(self):
+        setup = 'if [ "${PWD##*/}" = s1-1 ]; then touch "$MAIN/ready" && read release; fi'
+        self.write(".claude/workflow.json", json.dumps(dict(SETTINGS, worktreeSetup=setup)), commit=True)
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
+        cmd = [sys.executable, DRIVE]
+        with subprocess.Popen(cmd + ["worktree", "s1", "1", "--repo", self.root], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=ENV) as create:
+            try:
+                deadline = time.monotonic() + 10
+                while not os.path.exists(os.path.join(self.root, "ready")):
+                    self.assertIsNone(create.poll())
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.01)
+                with subprocess.Popen(cmd + ["note", "s1", "open", "review", "--repo", self.root], stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, env=ENV) as note:
+                    try:
+                        note.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    _, err = create.communicate(b"go\n", timeout=10)
+                    self.assertEqual(create.returncode, 0, err)
+                    _, err = note.communicate(timeout=10)
+                    self.assertEqual(note.returncode, 0, err)
+            finally:
+                if create.poll() is None:
+                    create.kill()
+        state = self.state()
+        self.assertEqual(state["tickets"]["1"]["status"], "running")
+        self.assertIn({"kind": "open", "text": "review"}, state.get("notes", []))
+
+    def test_worktree_refuses_when_all_implementers_are_busy(self):
+        self.write(".claude/workflow.json", json.dumps(dict(SETTINGS, implementers=1)), commit=True)
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
+        self.ok("worktree", "s1", "1")
+        self.assertNotIn("start 2:", self.ok("next", "s1"))
+        self.assertNotEqual(self.drive("worktree", "s1", "2").returncode, 0)
+        self.assertEqual(self.state()["tickets"]["2"]["status"], "pending")
+        self.assertFalse(os.path.exists(os.path.join(self.root, ".claude", "worktrees", "s1-2")))
 
     def test_next_respects_blockers_overlap_and_the_cap(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
