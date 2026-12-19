@@ -21,7 +21,7 @@ class Jobs(unittest.TestCase):
 
     def jobs(self, *args, stdin=None):
         return subprocess.run([sys.executable, "-I", JOBS, *args, *([] if stdin is not None else ["--repo", self.root])],
-                              capture_output=True, text=True, env=self.env, input=stdin)
+                              capture_output=True, text=True, env=self.env, input=stdin, cwd=self.root)
 
     def ok(self, *args):
         r = self.jobs(*args)
