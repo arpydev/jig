@@ -7,7 +7,7 @@ Usage (from inside the repository, or with --repo):
       Copy the grader's gates, scores, mean and grade into a new row, word for word.
       Creates the ledger, with autonomy level 0 and the ladder, if there is none.
       Exits 1, writing nothing, if the report lacks any of Gates, C1 to C7, Mean or Grade,
-      or a score isn't a whole number 0 to 4.
+      a score isn't a whole number 0 to 4, or the mean or grade contradicts the rubric.
   ledger.py level                 print the current autonomy level
   ledger.py gate <checkpoint>     print go if the current level passes the checkpoint without
                                   waiting for the developer, otherwise wait
@@ -125,6 +125,22 @@ def parse(report):
             fail(f"C{i} is {found[f'C{i}']}; the rubric needs a whole number 0 to 4, so ask the grader again")
     gates = found["Gates"]
     found["Gates"] = "none" if gates.lower().startswith("none") else ", ".join(dict.fromkeys(re.findall(r"\bG[1-9]\b", gates))) or gates
+    mean = sum(int(found[f"C{i}"]) for i in range(1, 8)) / 7
+    if found["Mean"] != f"{mean:.2f}":
+        fail(f"Mean is {found['Mean']}; the scores give {mean:.2f}, so ask the grader again")
+    hits = set(found["Gates"].split(", "))
+    if hits & {"G1", "G2", "G3"} or mean < 2:
+        grade = "F"
+    elif hits & {"G4", "G5"} or mean < 2.5:
+        grade = "D"
+    elif mean < 3:
+        grade = "C"
+    elif mean < 3.5:
+        grade = "B"
+    else:
+        grade = "A"
+    if found["Grade"] != grade:
+        fail(f"Grade is {found['Grade']}; the scores and gates give {grade}, so ask the grader again")
     return found
 
 

@@ -19,7 +19,7 @@ C4 3: ...
 C5 3: ...
 C6 2: ...
 C7 4: ...
-Mean: 3.07
+Mean: 3.00
 Grade: D (gate G4 caps it)
 Defects the agent shipped to PR-ready: none
 """
@@ -59,7 +59,7 @@ class LedgerTest(unittest.TestCase):
             text = f.read()
         self.assertIn("**Current autonomy level: 0.**", text)
         self.assertIn("## Autonomy ladder", text)
-        self.assertIn("| 2026-11-24 | #2 | spec-to-pr | G4 | 3 | 2 | 4 | 3 | 3 | 2 | 4 | 3.07 | D |  |  | counted | a \\| b |", text)
+        self.assertIn("| 2026-11-24 | #2 | spec-to-pr | G4 | 3 | 2 | 4 | 3 | 3 | 2 | 4 | 3.00 | D |  |  | counted | a \\| b |", text)
 
     def test_rows_go_in_order_before_level_changes(self):
         self.add("#2")
@@ -69,10 +69,36 @@ class LedgerTest(unittest.TestCase):
         self.assertLess(text.index("| #2 |"), text.index("| #3 |"))
         self.assertLess(text.index("| #3 |"), text.index("## Level changes"))
 
+    def test_inconsistent_report_writes_nothing(self):
+        ungated = REPORT.replace(REPORT.splitlines()[0], "Gates: none").replace("D (gate G4 caps it)", "A")
+        for field, report in [("mean", REPORT.replace("3.00", "3.07")),
+                              ("grade", ungated), ("gate", REPORT.replace("Grade: D", "Grade: B"))]:
+            with self.subTest(field=field):
+                with open(self.report, "w") as f:
+                    f.write(report)
+                result = self.add()
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertFalse(os.path.exists(self.ledger))
+
+    def test_grade_thresholds_and_gate_overrides(self):
+        cases = [("4444333", "3.57", "none", "A"), ("3333333", "3.00", "none", "B"),
+                 ("3333222", "2.57", "none", "C"), ("2222222", "2.00", "none", "D"),
+                 ("2222221", "1.86", "G5", "F"), ("4444444", "4.00", "G5", "D"),
+                 ("4444444", "4.00", "G4, G1", "F")]
+        for scores, mean, gates, grade in cases:
+            with self.subTest(scores=scores, gates=gates):
+                with open(self.report, "w") as f:
+                    print(f"Gates: {gates}", file=f)
+                    for i, score in enumerate(scores, 1):
+                        print(f"C{i} {score}: evidence", file=f)
+                    print(f"Mean: {mean}\nGrade: {grade}", file=f)
+                result = self.add()
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_incomplete_report_writes_nothing(self):
         bad = os.path.join(self.root, "bad.md")
         with open(bad, "w") as f:
-            f.write(REPORT.replace("C6 2: ...\n", "").replace("Mean: 3.07\n", ""))
+            f.write(REPORT.replace("C6 2: ...\n", "").replace("Mean: 3.00\n", ""))
         r = self.add(report=bad)
         self.assertEqual(r.returncode, 1)
         self.assertIn("C6, Mean", r.stderr)
@@ -86,7 +112,7 @@ class LedgerTest(unittest.TestCase):
         r = self.add(report=both)
         self.assertEqual(r.returncode, 0, r.stderr)
         with open(self.ledger) as f:
-            self.assertIn("| G4 | 3 | 2 | 4 | 3 | 3 | 2 | 4 | 3.07 | D |", f.read())
+            self.assertIn("| G4 | 3 | 2 | 4 | 3 | 3 | 2 | 4 | 3.00 | D |", f.read())
 
     def test_score_that_is_not_a_whole_number_0_to_4_writes_nothing(self):
         for score in ("3.5", "5"):
@@ -101,7 +127,8 @@ class LedgerTest(unittest.TestCase):
     def test_no_gates_is_none(self):
         clean = os.path.join(self.root, "clean.md")
         with open(clean, "w") as f:
-            f.write(REPORT.replace("Gates: G4 criterion 4 not run. G4 again.", "Gates: none"))
+            f.write(REPORT.replace("Gates: G4 criterion 4 not run. G4 again.", "Gates: none")
+                    .replace("D (gate G4 caps it)", "B"))
         self.add(report=clean)
         with open(self.ledger) as f:
             self.assertIn("| spec-to-pr | none | 3 |", f.read())

@@ -77,6 +77,7 @@ its proof diagram matches, at every autonomy level.
 """
 import argparse
 import datetime
+import fcntl
 import importlib.util
 import json
 import os
@@ -308,14 +309,18 @@ def blocked_by_dependency(tickets):
     return out
 
 
-def frontier(state, cap):
+def free_slots(run):
+    working = sum(t["status"] in WORKING for t in run.state["tickets"].values())
+    return max(0, int(run.setting("implementers", "1")) - working)
+
+
+def frontier(state, limit=None):
     tickets = state["tickets"]
     stuck = blocked_by_dependency(tickets)
     active = [t for t in tickets.values() if t["status"] in ACTIVE]
-    working = sum(t["status"] in WORKING for t in tickets.values())
     chosen = []
     for tid, t in tickets.items():
-        if working + len(chosen) >= cap:
+        if limit is not None and len(chosen) >= limit:
             break
         if t["status"] != "pending" or tid in stuck:
             continue
@@ -479,8 +484,7 @@ def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
 
 def cmd_next(run):
     s = run.load()
-    cap = int(run.setting("implementers", "1"))
-    chosen, stuck = frontier(s, cap)
+    chosen, stuck = frontier(s, free_slots(run))
     for tid in chosen:
         print(f"start {tid}: {s['tickets'][tid]['title']}  (`drive.py worktree {run.spec} {tid}`)")
     for tid in sorted(stuck):
@@ -506,7 +510,9 @@ def cmd_worktree(run, tid):
     t = run.ticket(tid)
     if t["status"] != "pending":
         fail(f"ticket {tid} is {t['status']}, not pending")
-    chosen, _ = frontier(s, 10 ** 6)
+    if not free_slots(run):
+        fail(f"ticket {tid} can't start yet: implementer limit reached")
+    chosen, _ = frontier(s)
     if tid not in chosen:
         fail(f"ticket {tid} can't start yet: a blocker isn't merged or its areas overlap a running ticket")
     tip = git("rev-parse", s["branch"], cwd=run.main).stdout.strip()
@@ -1043,6 +1049,15 @@ def main(argv):
         print(f"ok: {len(tickets)} tickets")
         return
     run = Run(repo, args.spec)
+    if args.cmd in ("next", "brief", "keep", "gate", "decide"):
+        return dispatch(run, args)
+    os.makedirs(run.runs, exist_ok=True)
+    with open(run.file("state.lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        dispatch(run, args)
+
+
+def dispatch(run, args):
     if args.cmd == "start":
         cmd_start(run, args.tickets, args.base, args.branch, args.bootstrap, args.accept_base_failure)
     elif args.cmd == "next":
