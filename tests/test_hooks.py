@@ -452,10 +452,10 @@ class PushNeedsPassingChecks(unittest.TestCase):
         subprocess.run(["git", "-C", self.repo, "-c", "user.email=t@t", "-c", "user.name=t", *args],
                        check=True, capture_output=True)
 
-    def settings(self, checks):
+    def settings(self, checks, **more):
         os.makedirs(os.path.join(self.repo, ".claude"), exist_ok=True)
         with open(os.path.join(self.repo, ".claude", "workflow.json"), "w") as f:
-            json.dump({"checks": checks}, f)
+            json.dump({"checks": checks, **more}, f)
 
     def commit(self, name, text):
         with open(os.path.join(self.repo, name), "w") as f:
@@ -464,7 +464,14 @@ class PushNeedsPassingChecks(unittest.TestCase):
         self.git("commit", "-q", "-m", name)
 
     def run_checks(self):
-        return subprocess.run([sys.executable, self.CHECKS_PY, self.repo], capture_output=True, text=True).returncode
+        return self.checks_output().returncode
+
+    def checks_output(self):
+        return subprocess.run([sys.executable, self.CHECKS_PY, self.repo], capture_output=True, text=True)
+
+    def failed_trees(self):
+        path = os.path.join(self.repo, ".git", "workflow-checks-failed")
+        return open(path).read().split() if os.path.exists(path) else []
 
     def push(self, cmd="git push origin main"):
         return bash(self.H, cmd, cwd=self.repo)
@@ -526,6 +533,82 @@ class PushNeedsPassingChecks(unittest.TestCase):
         self.git("commit", "-q", "-m", "failing checks")
         self.assertEqual(self.run_checks(), 1)
         self.assertEqual(self.push(), "deny")
+
+    def status(self):
+        return subprocess.run(["git", "-C", self.repo, "status", "--porcelain"],
+                              capture_output=True, text=True).stdout
+
+    def test_a_check_that_needs_an_untracked_file_does_not_certify_head(self):
+        self.settings("test -e needed")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "checks need an untracked file")
+        with open(os.path.join(self.repo, "needed"), "w") as f:
+            f.write("local")
+        r = self.checks_output()
+        self.assertEqual(r.returncode, 1, "the committed contents fail without the untracked file")
+        self.assertIn("worktreeSetup", r.stdout, "a missing setup step is named as a possible cause")
+        self.assertEqual(self.push(), "deny")
+        self.assertEqual(self.status(), "?? needed\n", "user files and the index are left untouched")
+
+    def test_an_untracked_dependency_outside_the_branch_changes_is_denied_not_asked(self):
+        self.settings("test -e needed")
+        self.commit("a.txt", "checks need an untracked file")
+        self.git("checkout", "-q", "-b", "feature")
+        self.commit("b.txt", "branch work")
+        with open(os.path.join(self.repo, "needed"), "w") as f:
+            f.write("local")
+        self.assertEqual(self.run_checks(), 1)
+        self.assertEqual(self.push("git push origin feature"), "deny")
+
+    def test_a_failure_after_a_pass_on_the_same_tree_withdraws_the_pass(self):
+        flag = self.tmp.name + "-flag"
+        self.addCleanup(lambda: os.path.exists(flag) and os.remove(flag))
+        self.settings(f"test ! -e {flag}")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "checks read a file outside the tree")
+        self.assertEqual(self.run_checks(), 0)
+        self.assertIsNone(self.push())
+        open(flag, "w").close()
+        self.assertEqual(self.run_checks(), 1)
+        self.assertEqual(self.push(), "deny", "stale evidence no longer authorizes the tree")
+
+    def test_an_unrelated_untracked_file_is_checked_without_it_and_left_alone(self):
+        self.settings("test -e a.txt")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "checks need a tracked file")
+        with open(os.path.join(self.repo, "notes.md"), "w") as f:
+            f.write("local only")
+        before = self.status()
+        self.assertEqual(self.run_checks(), 0)
+        self.assertIsNone(self.push())
+        self.assertEqual(self.status(), before, "user files and the index are left untouched")
+        worktrees = subprocess.run(["git", "-C", self.repo, "worktree", "list"], capture_output=True, text=True)
+        self.assertEqual(len(worktrees.stdout.splitlines()), 1, "the disposable checkout is removed")
+
+    def test_the_tracked_tree_is_prepared_by_worktree_setup_before_its_checks(self):
+        self.settings("test -e dep", worktreeSetup='cp "$MAIN/dep" .')
+        self.commit(".gitignore", "dep\n")
+        with open(os.path.join(self.repo, "dep"), "w") as f:
+            f.write("an ignored file a fresh worktree copies from the main checkout")
+        with open(os.path.join(self.repo, "notes.md"), "w") as f:
+            f.write("local only")
+        self.assertEqual(self.run_checks(), 0)
+        self.assertIsNone(self.push())
+
+    def test_a_failing_worktree_setup_is_named_and_does_not_mark_head_failed(self):
+        self.settings("true", worktreeSetup="echo SETUP-BROKE; exit 3")
+        self.commit(".gitignore", "x\n")
+        with open(os.path.join(self.repo, "notes.md"), "w") as f:
+            f.write("local only")
+        r = self.checks_output()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("worktreeSetup failed", r.stdout)
+        self.assertIn("SETUP-BROKE", r.stdout)
+        self.assertNotIn("left out of the commit", r.stdout + r.stderr)
+        head = subprocess.run(["git", "-C", self.repo, "rev-parse", "HEAD^{tree}"], capture_output=True,
+                              text=True).stdout.strip()
+        self.assertNotIn(head, self.failed_trees(), "a setup failure isn't a checks failure")
+        self.assertEqual(self.push(), "deny", "the tree never passed, so it isn't certified")
 
     def test_branch_deletion_and_repositories_without_checks_allowed(self):
         self.assertIsNone(self.push("git push origin --delete old"))
@@ -1184,6 +1267,19 @@ class InstallHooks(unittest.TestCase):
                 {"type": "command", "command": f"python3 {hooks}/a.py"}]}]}}, f)
         self.install(self.a)
         self.assertEqual(self.commands("PreToolUse", "Bash"), [f"python3 {hooks}/a.py"])
+
+    def test_copies_across_groups_are_dropped_and_other_groups_kept(self):
+        hooks = os.path.join(self.home, "hooks")
+        a = {"type": "command", "command": f"python3 {hooks}/a.py", "timeout": 10}
+        groups = [{"matcher": "Bash", "hooks": [dict(a)]}, {"matcher": "Bash", "hooks": []},
+                  {"matcher": "Bash", "hooks": [{"type": "command", "command": "mine.sh"}, dict(a)]},
+                  {"matcher": "Bash", "hooks": [dict(a)]}]
+        with open(os.path.join(self.home, "settings.json"), "w") as f:
+            json.dump({"hooks": {"PreToolUse": groups}}, f)
+        self.assertIn("dropped 2 copy", self.install(self.a).stdout)
+        self.assertEqual(self.settings()["hooks"]["PreToolUse"], [
+            {"matcher": "Bash", "hooks": [a]}, {"matcher": "Bash", "hooks": []},
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": "mine.sh"}]}])
 
     def test_empty_groups_are_removed(self):
         self.install(self.b)

@@ -4,7 +4,8 @@
 Deny:
 - `git push --force` / `-f` / `+refspec` without --force-with-lease (rebase is the default; preferences.md).
 - `git push` in a workflow repository (one with `checks` in .claude/workflow.json) when HEAD's tree
-  isn't the last tree setup-workflow's checks.py (or implement-spec's checks step) recorded as passing.
+  isn't the last tree setup-workflow's checks.py (or implement-spec's checks step) recorded as passing,
+  or was recorded as failing since.
   The checks take minutes, longer than a hook may run, so this compares the record rather than
   running them. Deleting a remote branch is exempt.
 
@@ -102,6 +103,9 @@ def untested_push(seg, folder):
     passed = checks.passed_tree(folder)
     if not head or head == passed:
         return None
+    if checks.failed(folder, head):
+        return ("deny", f"HEAD's tree {head[:7]} failed this repository's checks when they last ran on it (perhaps "
+                f"without an untracked file it needs). Fix it, run `{RUN_CHECKS}` again, then push.")
     differing = tree_diff(folder, passed, head) if passed else None
     changed = branch_paths(folder)
     if differing and changed and not set(differing) & set(changed):

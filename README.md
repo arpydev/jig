@@ -38,6 +38,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `uninstall.sh` | What did `install.sh` add to `~/.claude`, and can it be removed? |
 | `scripts/check.sh` | Does the change pass the tests (the ratchet included), Ruff and ShellCheck? Runs all three, then exits 1 if any failed. |
 | `scripts/hooks.py` | Are the hook entries from each `hooks/hooks.json` in `settings.json`? |
+| `scripts/doctor.py` | Would the installed guards stop a direct tool call? Checks the hook entries and links, then replays guarded calls through them, offline. |
 | `hooks/jobs.py` | What has the developer left unfinished, and which jobs can close or have gone stale? Also the session-start reminder. |
 | `hooks/tidy.py` | Which repositories are off their default branch, and which branches and worktrees are merged or gone and can be removed? `--apply` removes them. Also the session-start reminder. |
 | `scripts/skill_refs.py` | Does every skill name only scripts, files and skills that exist? |
@@ -51,6 +52,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/implement-spec/scripts/drive.py` | What is the next mechanical step of a spec-to-PR run? |
 | `skills/implement/scripts/stage.py` | Which stage is a ticket run in, has the grill run its knowledge check, has this session's stage ended, is the handoff ready, and may the run close (no unmerged retro branch)? |
 | `skills/grade-run/scripts/transcript.py` | What did a run do, as plain text for the grader? |
+| `skills/grade-run/scripts/ticket.py` | What does the ticket being graded, and its parent, say? |
 | `skills/grade-run/scripts/ledger.py` | What grades has the project recorded, and what is the autonomy level? |
 | `skills/track-record/scripts/track_record.py` | What has the developer done across their work repositories, and how does it hold up? |
 | `skills/knowledge-map/scripts/knowledge.py` | How well does the developer know the area this work touches, and is their evidence still fresh? |

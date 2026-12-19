@@ -223,5 +223,235 @@ class TranscriptTest(unittest.TestCase):
         self.assertNotIn("=====", self.render(self.paths[0]))
 
 
+def write_jsonl(directory, name, records):
+    path = os.path.join(directory, name)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("".join((r if isinstance(r, str) else json.dumps(r)) + "\n" for r in records))
+    return path
+
+
+API_REQUEST_ECHO = {"type": "api-request-blob",
+                    "message": {"role": "user", "content": [{"type": "text", "text": "ECHO"}]}}
+THINKING_ONLY = {"type": "assistant",
+                 "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": "THOUGHT"}]}}
+METADATA_SEEN_IN_CLAUDE_TRANSCRIPTS = [
+    {"type": "attachment"}, {"type": "system", "content": "hook ran"}, {"type": "file-history-snapshot"},
+    {"type": "ai-title", "title": "t"}, {"type": "permission-mode"}, API_REQUEST_ECHO, THINKING_ONLY]
+
+
+class ClaudeTranscriptEvidenceTest(unittest.TestCase):
+    def test_renders_evidence_in_order_and_leaves_metadata_out(self):
+        report = "z" * 900
+        records = [
+            {"type": "permission-mode"},
+            {"type": "user", "message": {"role": "user", "content": "first ask"}},
+            {"type": "attachment"},
+            THINKING_ONLY,
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": "Plan"},
+                                                          {"type": "tool_use", "name": "Bash",
+                                                           "input": {"command": "ls"}}]}},
+            API_REQUEST_ECHO,
+            {"type": "user", "message": {"content": [{"type": "tool_result", "content": [
+                {"type": "text", "text": "a.py"}]}]}},
+            {"type": "system", "content": "hook ran"},
+            {"type": "user", "message": {"content": [{"type": "image"}, {"type": "text", "text": "see this"}]}},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "content": ""}]}},
+            {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "name": "SubagentHandback", "input": {"message": report}}]}},
+            {"type": "file-history-snapshot"},
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            path = write_jsonl(d, "claude.jsonl", records)
+            r = run("-I", os.path.join(SCRIPTS, "transcript.py"), path, "ORCHESTRATOR")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        expected = ("[ORCHESTRATOR]\nfirst ask\n\n"
+                    "[CLAUDE]\nPlan\n\n"
+                    "[TOOL CALL] Bash\n{\"command\": \"ls\"}\n\n"
+                    "[TOOL RESULT]\na.py\n\n"
+                    "[ORCHESTRATOR]\nsee this\n\n"
+                    "[TOOL RESULT]\n\n\n"
+                    f"[TOOL CALL] SubagentHandback\n{{\"message\": \"{report}\"}}\n\n")
+        self.assertEqual(r.stdout, expected)
+        self.assertEqual(r.stderr, "")
+
+
+class UnusableEvidenceTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = self.tmp.name
+        self.valid = write_jsonl(self.dir, "valid.jsonl", [{"type": "user", "message": {"content": "build it"}}])
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def render(self, *args):
+        return run("-I", os.path.join(SCRIPTS, "transcript.py"), *args)
+
+    def assert_rejected(self, path, reason):
+        r = self.render(path)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(r.stdout, "")
+        self.assertIn(path, r.stderr)
+        self.assertIn(reason, r.stderr)
+
+    def test_unsupported_layout_is_rejected_not_rendered_empty(self):
+        path = write_jsonl(self.dir, "odd.jsonl", [
+            {"type": "user", "message": {"content": {"parts": ["build it"]}}},
+            {"type": "assistant", "message": {"content": "plain string reply"}},
+            {"type": "user", "message": {"content": [{"type": "input_text", "text": "build it"}]}},
+            {"type": "user", "message": "build it"}])
+        self.assert_rejected(path, "4 unsupported")
+
+    def test_unsupported_records_beside_evidence_are_rendered_with_one_warning(self):
+        path = write_jsonl(self.dir, "mixed.jsonl", [
+            {"type": "user", "message": {"content": "build it"}},
+            {"type": "assistant", "message": {"content": "plain string reply"}},
+            {"type": "user", "message": "build it"}])
+        r = self.render(path)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, "[DEVELOPER]\nbuild it\n\n")
+        self.assertEqual(r.stderr.count("\n"), 1, r.stderr)
+        self.assertIn(path, r.stderr)
+        self.assertIn("2 unsupported", r.stderr)
+
+    def test_blank_assistant_text_is_not_counted_as_thinking(self):
+        blank = {"type": "assistant", "message": {"content": [{"type": "text", "text": " \n"}]}}
+        path = write_jsonl(self.dir, "blank-text.jsonl", [blank, THINKING_ONLY])
+        r = self.render(path)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("2 metadata: assistant blank text, assistant thinking", r.stderr)
+
+    def test_foreign_record_layout_is_rejected_naming_its_record_types(self):
+        path = write_jsonl(self.dir, "foreign.jsonl", [
+            {"type": "session_meta", "payload": {}},
+            {"type": "response_item", "payload": {"role": "user", "content": "build it"}}])
+        self.assert_rejected(path, "response_item")
+
+    def test_empty_file_is_rejected(self):
+        self.assert_rejected(write_jsonl(self.dir, "none.jsonl", []), "empty file")
+        self.assert_rejected(write_jsonl(self.dir, "blank.jsonl", ["", "  "]), "empty file")
+
+    def test_malformed_only_file_is_rejected(self):
+        self.assert_rejected(write_jsonl(self.dir, "bad.jsonl", ["not json", "{\"type\": ", "[1, 2]"]), "3 malformed")
+
+    def test_metadata_only_file_is_rejected(self):
+        meta = METADATA_SEEN_IN_CLAUDE_TRANSCRIPTS
+        self.assert_rejected(write_jsonl(self.dir, "meta.jsonl", meta), f"{len(meta)} metadata")
+
+    def test_missing_and_unreadable_files_are_rejected(self):
+        self.assert_rejected(os.path.join(self.dir, "gone.jsonl"), "cannot read")
+        os.mkdir(os.path.join(self.dir, "folder.jsonl"))
+        self.assert_rejected(os.path.join(self.dir, "folder.jsonl"), "cannot read")
+        latin = os.path.join(self.dir, "latin.jsonl")
+        with open(latin, "wb") as f:
+            f.write(b"\xff\xfe\x00bad\n")
+        self.assert_rejected(latin, "cannot read")
+
+    def test_one_unusable_session_stops_the_whole_rendering_with_no_partial_output(self):
+        bad = write_jsonl(self.dir, "meta.jsonl", METADATA_SEEN_IN_CLAUDE_TRANSCRIPTS)
+        for order in ([self.valid, bad], [bad, self.valid]):
+            with self.subTest(order=order):
+                r = self.render(*order, "ORCHESTRATOR")
+                self.assertEqual(r.returncode, 1)
+                self.assertEqual(r.stdout, "")
+                self.assertIn(bad, r.stderr)
+                self.assertNotIn(self.valid, r.stderr)
+
+    def test_documented_grading_chain_adds_no_ledger_entry(self):
+        root = os.path.realpath(self.dir)
+        subprocess.run(["git", "init", "-q", root], check=True)
+        os.makedirs(os.path.join(root, ".claude"))
+        with open(os.path.join(root, ".claude", "workflow.json"), "w") as f:
+            json.dump(SETTINGS, f)
+        report = os.path.join(root, "r.md")
+        with open(report, "w") as f:
+            f.write(REPORT)
+        bad = write_jsonl(root, "meta.jsonl", METADATA_SEEN_IN_CLAUDE_TRANSCRIPTS)
+        out = os.path.join(root, "t.txt")
+        chain = (f"{sys.executable} -I {SCRIPTS}/transcript.py {self.valid} {bad} ORCHESTRATOR > {out} && "
+                 f"{sys.executable} {SCRIPTS}/ledger.py add {report} --run '#64' --mode spec-to-pr "
+                 f"--kind counted --repo {root}")
+        r = subprocess.run(["bash", "-c", chain], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse(os.path.exists(os.path.join(root, ".claude", "workflow-runs", "grades.md")))
+        with open(out) as f:
+            self.assertEqual(f.read(), "")
+
+
+FAKE_GH = """#!/usr/bin/env python3
+import os, sys
+n = sys.argv[sys.argv.index("view") + 1]
+with open(os.path.join(os.environ["FAKE_ISSUES"], n + ".json")) as f:
+    sys.stdout.write(f.read())
+"""
+
+
+class TicketTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.realpath(self.tmp.name)
+        subprocess.run(["git", "init", "-q", self.root], check=True)
+        os.makedirs(os.path.join(self.root, ".claude"))
+        self.settings(SETTINGS)
+        self.bin = os.path.join(self.root, "bin")
+        self.issues = os.path.join(self.root, "issues")
+        os.makedirs(self.bin)
+        os.makedirs(self.issues)
+        gh = os.path.join(self.bin, "gh")
+        with open(gh, "w") as f:
+            f.write(FAKE_GH)
+        os.chmod(gh, 0o755)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def settings(self, s):
+        with open(os.path.join(self.root, ".claude", "workflow.json"), "w") as f:
+            json.dump(s, f)
+
+    def issue(self, n, body, comments=()):
+        with open(os.path.join(self.issues, f"{n}.json"), "w") as f:
+            json.dump({"number": n, "title": f"Title {n}", "body": body, "labels": [{"name": "ready-for-agent"}],
+                       "comments": [{"body": c} for c in comments]}, f)
+
+    def ticket(self, *args):
+        env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ["PATH"], FAKE_ISSUES=self.issues)
+        return subprocess.run([sys.executable, "-I", os.path.join(SCRIPTS, "ticket.py"), *args, "--repo", self.root],
+                              capture_output=True, text=True, env=env)
+
+    def test_prints_ticket_and_parent_with_body_labels_and_comments(self):
+        self.issue(62, "Ticket body text", ["a comment"])
+        self.issue(50, "Parent spec text")
+        r = self.ticket("62", "--parent", "50")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for want in ["#62 Title 62", "Ticket body text", "ready-for-agent", "a comment",
+                     "#50 Title 50", "Parent spec text"]:
+            self.assertIn(want, r.stdout)
+        self.assertLess(r.stdout.index("Ticket body text"), r.stdout.index("Parent spec text"))
+
+    def test_says_when_there_are_no_comments_and_no_parent(self):
+        self.issue(62, "Ticket body text")
+        r = self.ticket("62")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("comments: none", r.stdout)
+        self.assertIn("parent: none given", r.stdout)
+
+    def test_empty_body_fails_and_prints_nothing(self):
+        self.issue(62, "Ticket body text")
+        self.issue(50, "  \n")
+        r = self.ticket("62", "--parent", "50")
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(r.stdout, "")
+        self.assertIn("#50", r.stderr)
+
+    def test_other_tracker_kind_fails_pointing_at_tracker_tickets(self):
+        self.settings(dict(SETTINGS, tracker={"kind": "jira", "site": "x", "keyPattern": "X-\\d+",
+                                              "tickets": "read it by hand"}))
+        r = self.ticket("X-1")
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(r.stdout, "")
+        self.assertIn("tracker.tickets", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
