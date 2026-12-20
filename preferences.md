@@ -42,6 +42,10 @@ Auto-memory is off, and nothing is saved to memory. Anything that can be proven 
 
 A short title, then one to four short bullets that start with a verb ("- Adds…", "- Passes…", "- Caps…"). No paragraphs and no explanation of why. If unsure, read the developer's last few commits in the repository (`git log --author=<developer> -5`) and match them.
 
+## PR descriptions
+
+Verb bullets and the closing lines (`Closes #n`, `Part of #n`), with no "Generated with" footer. This overrides any session reminder that asks for one; outbound-guard denies it anyway.
+
 ## Rebase rather than merge
 
 Bring a branch up to date by rebasing onto main and pushing with `--force-with-lease`; merge only when a rebase isn't practical, and say why. On someone else's pull request, flag the conflict to its author. The git-guard hook enforces the rest.

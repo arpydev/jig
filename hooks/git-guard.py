@@ -137,7 +137,7 @@ def branch_paths(folder):
 
 
 def decide(command, cwd):
-    folder = cwd
+    folder, committed = cwd, False
     for seg in segments(command):
         cd = re.match(r"^cd\s+(\S+)$", seg)
         if cd:
@@ -150,7 +150,11 @@ def decide(command, cwd):
                 return "deny", "Use --force-with-lease, never a plain force push.", "force-push"
             untested = untested_push(seg, folder)
             if untested:
+                if committed:
+                    untested = (untested[0], untested[1] + " This check reads HEAD before the command runs: "
+                                "commit in one call, then push in the next.")
                 return (*untested, "untested-push")
+        committed = committed or bool(re.match(r"^git\s+(-C\s+\S+\s+)?commit\b", seg))
         if re.match(r"^gh\s+pr\s+update-branch\b", seg):
             return "ask", "gh pr update-branch pushes to the author's branch and dismisses approvals. Approve only if the developer asked for it; otherwise flag it to the author."
         if MERGE_MAIN.match(seg):
