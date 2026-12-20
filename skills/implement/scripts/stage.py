@@ -30,8 +30,8 @@ blocks this one; a run started before the snapshot existed checks only branches 
 ticket. `--accept-unmerged "<reason>"` finishes anyway and logs the reason. Once finished, it prints what
 `tidy.py` (core hooks/tidy.py) would remove from the run's repository; that never blocks.
 
-Advancing to retro is refused unless the branch has an open (or merged) pull request (`gh pr view`), so
-the retro runs after sign-off; `--no-pr "<reason>"` advances anyway. When the project sets `signedOff`
+Advancing to retro is refused unless the branch, or failing that a PR closing the run's GitHub issue, has
+an open (or merged) pull request (`gh pr view`), so the retro runs after sign-off; `--no-pr "<reason>"` advances anyway. When the project sets `signedOff`
 (a command given the run key), it must also exit 0; `--not-signed-off "<reason>"` advances anyway.
 `--skip-diagram "<reason>"` gets
 past a diagram check that can't run (no Node, say). Each reason flag is logged to the overrides log
@@ -253,9 +253,22 @@ def cmd_knowledge(run, session, repo, paths):
               f"--paths {','.join(new)} --evidence \"<what the grill showed>\"`.")
 
 
-def pr_state(repo):
-    r = subprocess.run(["gh", "pr", "view", "--json", "state", "-q", ".state"], cwd=repo, capture_output=True, text=True)
-    return r.stdout.strip() if r.returncode == 0 else None
+def pr_state(repo, ticket):
+    """The current branch's PR state, or, when that isn't open or merged (the checkout is back on main
+    after the merge), the state of an open or merged PR that closes the run's GitHub issue."""
+    def gh(*args):
+        r = subprocess.run(["gh", *args], cwd=repo, capture_output=True, text=True)
+        return r.stdout.strip() if r.returncode == 0 else None
+    state = gh("pr", "view", "--json", "state", "-q", ".state")
+    if state in ("OPEN", "MERGED") or not ticket.isdigit():
+        return state
+    closing = gh("issue", "view", ticket, "--json", "closedByPullRequestsReferences",
+                 "-q", ".closedByPullRequestsReferences[].number") or ""
+    for number in closing.split():
+        found = gh("pr", "view", number, "--json", "state", "-q", ".state")
+        if found in ("OPEN", "MERGED"):
+            return found
+    return state
 
 
 def not_signed_off(run, repo):
@@ -285,7 +298,7 @@ def cmd_advance(run, session, phase, repo, reasons):
             fail(f"can't advance to {phase}: {problem}\nIf the check itself can't run here, rerun with "
                  "--skip-diagram \"<reason>\" (logged).")
     if phase == "retro" and state["phase"] != "retro":
-        pr = pr_state(repo)
+        pr = pr_state(repo, run.spec)
         if pr in ("OPEN", "MERGED"):
             pass
         elif reasons.get("no_pr"):

@@ -442,6 +442,16 @@ class RetroNeedsPrTest(StageBase):
             self.ok("advance", "7", "retro")
             self.ok("advance", "7", "review")
 
+    def test_a_merged_pr_that_closes_the_ticket_advances_from_main(self):
+        path = os.path.join(self.bin, "gh")
+        with open(path, "w") as f:
+            f.write('#!/bin/sh\ncase "$1 $2 $3" in\n'
+                    '  "issue view 7") echo 12 ;;\n'
+                    '  "pr view 12") echo MERGED ;;\n'
+                    '  *) echo "no pull requests found for branch main" >&2; exit 1 ;;\nesac\n')
+        os.chmod(path, 0o755)
+        self.ok("advance", "7", "retro")
+
     def test_a_closed_pr_refuses(self):
         self.fake_gh("CLOSED")
         self.assertIn("CLOSED", self.refused("advance", "7", "retro"))
