@@ -25,8 +25,8 @@ Defects the agent shipped to PR-ready: none
 """
 
 
-def run(*args, cwd=None):
-    return subprocess.run([sys.executable, *args], capture_output=True, text=True, cwd=cwd)
+def run(*args, cwd=None, env=None):
+    return subprocess.run([sys.executable, *args], capture_output=True, text=True, cwd=cwd, env=env)
 
 
 class LedgerTest(unittest.TestCase):
@@ -41,16 +41,33 @@ class LedgerTest(unittest.TestCase):
         with open(self.report, "w") as f:
             f.write(REPORT)
         self.ledger = os.path.join(self.root, ".claude", "workflow-runs", "grades.md")
+        self.claude_home = os.path.join(self.root, "claude-home")
+        self.overrides = os.path.join(self.root, "overrides.jsonl")
+        self.env = dict(os.environ, CLAUDE_HOME=self.claude_home, JIG_OVERRIDES_LOG=self.overrides)
 
     def tearDown(self):
         self.tmp.cleanup()
 
     def ledger_cmd(self, *args):
-        return run(os.path.join(SCRIPTS, "ledger.py"), *args, "--repo", self.root)
+        return run(os.path.join(SCRIPTS, "ledger.py"), *args, "--repo", self.root, env=self.env)
 
-    def add(self, run_name="#2", report=None):
-        return self.ledger_cmd("add", report or self.report, "--run", run_name, "--mode", "spec-to-pr",
-                               "--kind", "counted", "--date", "2026-11-24", "--notes", "a | b")
+    def subagent(self, agent_id, records, project="p", session="s"):
+        directory = os.path.join(self.claude_home, "projects", project, session, "subagents")
+        os.makedirs(directory, exist_ok=True)
+        return write_jsonl(directory, f"agent-{agent_id}.jsonl", records)
+
+    def grader(self, agent_id, reply, project="p", session="s"):
+        return self.subagent(agent_id, subagent_records(GRADER_PROMPT, [reply]), project, session)
+
+    def add(self, run_name="#2", report=None, agent="g1", mode="spec-to-pr", extra=()):
+        """Put the report text in a grader transcript, then add it by agent id."""
+        with open(report or self.report) as f:
+            self.grader(agent, f.read())
+        return self.ledger_cmd("add", "--agent", agent, "--run", run_name, "--mode", mode,
+                               "--kind", "counted", "--date", "2026-11-24", "--notes", "a | b", *extra)
+
+    def grade_file(self, run_name="#2"):
+        return os.path.join(self.root, ".claude", "workflow-runs", "runs", f"{run_name}-grade.md")
 
     def test_add_creates_the_ledger_and_copies_scores_word_for_word(self):
         r = self.add()
@@ -132,6 +149,117 @@ class LedgerTest(unittest.TestCase):
         self.add(report=clean)
         with open(self.ledger) as f:
             self.assertIn("| spec-to-pr | none | 3 |", f.read())
+
+    def overrides_logged(self):
+        if not os.path.exists(self.overrides):
+            return []
+        with open(self.overrides) as f:
+            return [json.loads(line) for line in f if line.strip()]
+
+    def assert_nothing_written(self, r):
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertFalse(os.path.exists(self.ledger))
+        self.assertFalse(os.path.exists(self.grade_file()))
+        self.assertEqual(self.overrides_logged(), [])
+
+    def add_agent(self):
+        return self.ledger_cmd("add", "--agent", "g1", "--run", "#2", "--mode", "spec-to-pr", "--kind", "counted")
+
+    def test_reply_reaches_the_row_and_the_grade_file_word_for_word(self):
+        r = self.add()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(self.grade_file()) as f:
+            text = f.read()
+        self.assertIn("## Grader report\n\n" + REPORT, text)
+
+    def test_grade_file_keeps_the_saved_prompt_above_the_report(self):
+        os.makedirs(os.path.dirname(self.grade_file()))
+        with open(self.grade_file(), "w") as f:
+            f.write("# Grade: #2\n\n## Prompt as sent\n\nC1 <score>: x\n")
+        self.assertEqual(self.add().returncode, 0)
+        with open(self.grade_file()) as f:
+            text = f.read()
+        self.assertTrue(text.startswith("# Grade: #2\n\n## Prompt as sent"))
+        self.assertIn("## Grader report\n\n" + REPORT, text)
+
+    def test_last_handback_wins(self):
+        self.subagent("g1", subagent_records(GRADER_PROMPT, ["Gates: none\nbroken", REPORT]))
+        r = self.add_agent()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(self.ledger) as f:
+            self.assertIn("| G4 | 3 | 2 | 4 | 3 | 3 | 2 | 4 | 3.00 | D |", f.read())
+
+    def test_no_transcript_for_the_agent_refuses(self):
+        self.assert_nothing_written(self.add_agent())
+
+    def test_two_transcripts_for_the_agent_refuse(self):
+        self.grader("g1", REPORT, project="p1")
+        self.grader("g1", REPORT, project="p2")
+        self.assert_nothing_written(self.add_agent())
+
+    def test_transcript_without_a_handback_refuses(self):
+        self.subagent("g1", subagent_records(GRADER_PROMPT, []))
+        r = self.add_agent()
+        self.assert_nothing_written(r)
+        self.assertIn("no SubagentHandback", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_transcript_of_another_kind_of_agent_refuses(self):
+        self.subagent("g1", subagent_records("Fix the bug in a.py", [REPORT]))
+        self.assert_nothing_written(self.add_agent())
+
+    def test_interactive_needs_dev_or_no_dev(self):
+        r = self.add(mode="interactive")
+        self.assert_nothing_written(r)
+        self.assertIn("--dev", r.stderr)
+
+    def test_no_dev_writes_a_blank_dev_and_logs_the_override(self):
+        r = self.add(mode="interactive", extra=["--no-dev", "developer away"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(self.ledger) as f:
+            self.assertIn("| D |  |  | counted |", f.read())
+        logged = self.overrides_logged()
+        self.assertEqual(len(logged), 1)
+        self.assertEqual((logged[0]["guard"], logged[0]["rule"], logged[0]["reason"]),
+                         ("ledger.py", "blind-grade", "developer away"))
+
+    def test_bad_blind_grade_flags_refuse_and_write_nothing(self):
+        for extra in (["--dev", "B", "--no-dev", "x"], ["--no-dev", ""], ["--no-dev", "  "],
+                      ["--dev", "X"], ["--dev", "BB"], ["--dev", "b"]):
+            with self.subTest(extra=extra):
+                self.assert_nothing_written(self.add(mode="interactive", extra=extra))
+
+    def test_dev_letter_is_written_and_nothing_logged(self):
+        r = self.add(mode="interactive", extra=["--dev", "B"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(self.ledger) as f:
+            self.assertIn("| D | B |  | counted |", f.read())
+        self.assertEqual(self.overrides_logged(), [])
+
+    def test_runs_isolated_with_dash_i_like_the_skill_s_other_scripts(self):
+        with open(self.report) as f:
+            self.grader("g1", f.read())
+        r = run("-I", os.path.join(SCRIPTS, "ledger.py"), "add", "--agent", "g1", "--run", "#2",
+                "--mode", "spec-to-pr", "--kind", "counted", "--repo", self.root, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_ledger_without_level_changes_fails_before_the_grade_file_is_written(self):
+        os.makedirs(os.path.dirname(self.ledger))
+        with open(self.ledger, "w") as f:
+            f.write("## Grades\n")
+        r = self.add()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertFalse(os.path.exists(self.grade_file()))
+
+    def test_run_name_that_is_a_path_refuses_and_writes_nothing(self):
+        for name in ("../x", "a/b", "..", "a\\b"):
+            with self.subTest(name=name):
+                self.assert_nothing_written(self.add(run_name=name))
+        self.assertFalse(os.path.exists(os.path.join(self.root, ".claude", "workflow-runs", "x-grade.md")))
+
+    def test_spec_to_pr_needs_no_dev(self):
+        self.assertEqual(self.add(mode="spec-to-pr").returncode, 0)
+        self.assertEqual(self.overrides_logged(), [])
 
     def test_level_reads_the_ledger(self):
         self.assertEqual(self.ledger_cmd("level").stdout.strip(), "0")
@@ -363,15 +491,17 @@ class UnusableEvidenceTest(unittest.TestCase):
         os.makedirs(os.path.join(root, ".claude"))
         with open(os.path.join(root, ".claude", "workflow.json"), "w") as f:
             json.dump(SETTINGS, f)
-        report = os.path.join(root, "r.md")
-        with open(report, "w") as f:
-            f.write(REPORT)
+        claude_home = os.path.join(root, "claude-home")
+        directory = os.path.join(claude_home, "projects", "p", "s", "subagents")
+        os.makedirs(directory)
+        write_jsonl(directory, "agent-g1.jsonl", subagent_records(GRADER_PROMPT, [REPORT]))
         bad = write_jsonl(root, "meta.jsonl", METADATA_SEEN_IN_CLAUDE_TRANSCRIPTS)
         out = os.path.join(root, "t.txt")
         chain = (f"{sys.executable} -I {SCRIPTS}/transcript.py {self.valid} {bad} ORCHESTRATOR > {out} && "
-                 f"{sys.executable} {SCRIPTS}/ledger.py add {report} --run '#64' --mode spec-to-pr "
+                 f"{sys.executable} {SCRIPTS}/ledger.py add --agent g1 --run '#64' --mode spec-to-pr "
                  f"--kind counted --repo {root}")
-        r = subprocess.run(["bash", "-c", chain], capture_output=True, text=True)
+        r = subprocess.run(["bash", "-c", chain], capture_output=True, text=True,
+                           env=dict(os.environ, CLAUDE_HOME=claude_home))
         self.assertNotEqual(r.returncode, 0)
         self.assertFalse(os.path.exists(os.path.join(root, ".claude", "workflow-runs", "grades.md")))
         with open(out) as f:
@@ -451,6 +581,47 @@ class TicketTest(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertEqual(r.stdout, "")
         self.assertIn("tracker.tickets", r.stderr)
+
+
+GRADER_PROMPT = "You are grading another AI agent's work. Score it."
+
+
+def subagent_records(prompt, handbacks):
+    recs = [{"type": "user", "message": {"role": "user", "content": prompt}}]
+    for m in handbacks:
+        recs.append({"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "name": "SubagentHandback", "input": {"message": m}}]}})
+    return recs
+
+
+class GraderReplyTest(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, SCRIPTS)
+        import transcript
+        self.transcript = transcript
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_returns_first_prompt_and_last_handback(self):
+        p = write_jsonl(self.tmp.name, "a.jsonl", subagent_records(GRADER_PROMPT, ["first", "last"]))
+        self.assertEqual(self.transcript.grader_reply(p), (GRADER_PROMPT, "last"))
+
+    def test_no_handback_gives_none_reply(self):
+        p = write_jsonl(self.tmp.name, "a.jsonl", subagent_records(GRADER_PROMPT, []))
+        self.assertEqual(self.transcript.grader_reply(p), (GRADER_PROMPT, None))
+
+    def test_lines_that_are_not_records_are_skipped(self):
+        p = os.path.join(self.tmp.name, "a.jsonl")
+        with open(p, "w") as f:
+            f.write('[]\n"x"\n1\n')
+        self.assertEqual(self.transcript.grader_reply(p), (None, None))
+
+    def test_text_block_prompt_is_read(self):
+        recs = subagent_records([{"type": "text", "text": GRADER_PROMPT}], ["x"])
+        p = write_jsonl(self.tmp.name, "a.jsonl", recs)
+        self.assertEqual(self.transcript.grader_reply(p), (GRADER_PROMPT, "x"))
 
 
 if __name__ == "__main__":

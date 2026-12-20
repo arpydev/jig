@@ -133,6 +133,33 @@ def render(path, user_label):
                 f"{': ' + kinds if kinds else ''}); {EVIDENCE_HINT}")
 
 
+def grader_reply(path):
+    """(first user prompt, message of the last SubagentHandback call) of a subagent transcript.
+
+    Either is None when the file has none. An unreadable file raises OSError."""
+    prompt, reply = None, None
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(entry, dict):
+                continue
+            message = entry.get("message")
+            content = message.get("content") if isinstance(message, dict) else None
+            if entry.get("type") == "user" and prompt is None and text_of(content).strip():
+                prompt = text_of(content)
+            elif entry.get("type") == "assistant" and isinstance(content, list):
+                for block in content:
+                    if isinstance(block, dict) and block.get("type") == "tool_use" \
+                            and block.get("name") == "SubagentHandback":
+                        value = (block.get("input") or {}).get("message")
+                        if isinstance(value, str):
+                            reply = value
+    return prompt, reply
+
+
 def main(args):
     user_label = "DEVELOPER"
     if args and not args[-1].endswith(".jsonl"):
