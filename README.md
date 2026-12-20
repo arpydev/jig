@@ -50,6 +50,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/setup-workflow/scripts/parallel_tests.py` | Does every test module pass, run in parallel processes? |
 | `skills/setup-workflow/scripts/verify_skeleton.py` | What should a new verify skill start from? |
 | `skills/implement-spec/scripts/drive.py` | What is the next mechanical step of a spec-to-PR run? |
+| `skills/implement-spec/scripts/mutate.py` | Does each new test go red when the behaviour it protects is broken? Applies each break, runs the tests, prints the break table, restores the files. |
 | `skills/implement/scripts/stage.py` | Which stage is a ticket run in, has the grill run its knowledge check, has this session's stage ended, is the handoff ready, and may the run close (no unmerged retro branch)? |
 | `skills/grade-run/scripts/transcript.py` | What did a run do, as plain text for the grader? |
 | `skills/grade-run/scripts/ticket.py` | What does the ticket being graded, and its parent, say? |
