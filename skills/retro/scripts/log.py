@@ -5,8 +5,10 @@ Usage:
   python3 -I log.py add RUN STEP WHAT COST [--type TYPE]
 """
 import argparse
+import fcntl
 import os
 import sys
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,8 +16,15 @@ from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "setup-workflow/scripts"))
 import settings  # noqa: E402
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from run_log_lock import log_lock  # noqa: E402
+
+@contextmanager
+def log_lock(path):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_suffix(".log.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
 
 HEADER = """## Friction log
 | Step | Type | What happened | Cost |

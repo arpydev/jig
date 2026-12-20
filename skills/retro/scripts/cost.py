@@ -30,7 +30,7 @@ from glob import glob
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import timing  # noqa: E402
-from run_log_lock import log_lock  # noqa: E402
+from log import log_lock  # noqa: E402
 
 CORE = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 CONTEXT_GUARD = os.path.join(CORE, "hooks", "context-guard.py")

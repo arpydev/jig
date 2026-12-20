@@ -89,7 +89,7 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 SKILLS = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(SKILLS, "retro", "scripts"))
-from run_log_lock import log_lock  # noqa: E402
+from log import log_lock  # noqa: E402
 
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
 LEDGER = os.path.join(SKILLS, "grade-run", "scripts", "ledger.py")

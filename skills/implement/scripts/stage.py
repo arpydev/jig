@@ -65,8 +65,8 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 SKILL = os.path.dirname(HERE)
 SKILLS = os.path.dirname(SKILL)
 sys.path.insert(0, os.path.join(SKILLS, "retro", "scripts"))
-from run_log_lock import log_lock  # noqa: E402
 import log as run_log  # noqa: E402
+from log import log_lock  # noqa: E402
 
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
 DRIVE = os.path.join(SKILLS, "implement-spec", "scripts", "drive.py")
