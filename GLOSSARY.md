@@ -30,6 +30,14 @@ _Avoid_: profile, config
 The scripts that own the order of a run's mechanical steps (branches, worktrees, checks, merges) and say when an agent is needed. Agents do only the work that needs judgement.
 _Avoid_: orchestrator
 
+**Host**
+The agent product a session runs in, such as Claude Code or Codex. It supplies the conversation, model and tools; Jig supplies the rules and the run's state.
+_Avoid_: agent (any worker, subagents included), provider
+
+**Owner**
+The host that holds a run: the only one that commits to its branch until the run is handed over. A handover passes the branch name, so the owner's work is always committed.
+_Avoid_: assignee
+
 **Autonomy level**
 How many checkpoints a project's runs may pass without waiting for the developer, from 0 (every checkpoint waits) upwards. Recorded in each project's ledger and earned through graded runs.
 _Avoid_: trust level, mode
