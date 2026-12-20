@@ -7,6 +7,7 @@ Verify in the developer's own environment. A deploy anywhere else belongs to the
 ## Scenarios
 
 - Cover each acceptance criterion, its negative path (flag off, opt-out, missing data) and multiples (several items, several matches).
+- Probe each refusal from every place and caller that can reach it, not only the one the criterion names (main checkout, another worktree, the previous owner, a session that stays on, an override flag). Review found refusals open from an unprobed place in runs 54 and 86.
 - Build each input the way real ones arrive.
 - A path the developer's environment can't reach (an event from another system, say) is invoked directly and reported as not tested by its real route.
 

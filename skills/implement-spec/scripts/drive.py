@@ -678,7 +678,11 @@ def cmd_checks(run, tid):
 
 
 def node(script, *args):
-    return subprocess.run(["node", os.path.join(DIAGRAM, script), *args], capture_output=True, text=True)
+    spec = importlib.util.spec_from_file_location("settings", SETTINGS)
+    settings = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(settings)
+    return subprocess.run([settings.node_command(), os.path.join(DIAGRAM, script), *args],
+                          capture_output=True, text=True)
 
 
 def diagram_files(run, tid):

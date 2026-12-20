@@ -185,6 +185,28 @@ class SettingsTest(Repo):
         self.assertEqual(self.settings("path", repo=wt).stdout.strip(), os.path.join(self.root, ".claude", "workflow.json"))
 
 
+class NodeCommandTest(unittest.TestCase):
+    """Shells that never loaded nvm (hooks, agents) still find the newest nvm node."""
+
+    def node_command(self, home, path):
+        code = "import sys; sys.path.insert(0, sys.argv[1]); import settings; print(settings.node_command())"
+        env = {"HOME": home, "PATH": path}
+        return run(sys.executable, "-c", code, SCRIPTS, env=env).stdout.strip()
+
+    def test_picks_the_newest_nvm_install_when_node_is_not_on_path(self):
+        with tempfile.TemporaryDirectory() as home:
+            for version in ("v9.9.0", "v24.24.0", "v18.1.0"):
+                bin_dir = os.path.join(home, ".nvm", "versions", "node", version, "bin")
+                os.makedirs(bin_dir)
+                open(os.path.join(bin_dir, "node"), "w").close()
+            self.assertEqual(self.node_command(home, "/nonexistent"),
+                             os.path.join(home, ".nvm", "versions", "node", "v24.24.0", "bin", "node"))
+
+    def test_falls_back_to_the_bare_name_when_there_is_no_node(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(self.node_command(home, "/nonexistent"), "node")
+
+
 class ProjectSkillsTest(Repo):
     def make_skill(self, name):
         d = os.path.join(self.root, "pack", "skills", name)

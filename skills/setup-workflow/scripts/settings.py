@@ -22,8 +22,11 @@ Usage (run from anywhere inside the repository, or pass --repo):
 
 The format is in ../references/settings.md.
 """
+import glob
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 
@@ -46,6 +49,15 @@ RATCHET = os.path.join(os.path.dirname(os.path.realpath(__file__)), "ratchet.py"
 def fail(msg, code=1):
     print(msg, file=sys.stderr)
     sys.exit(code)
+
+
+def node_command():
+    """node from PATH, else the newest nvm install, which shells that never loaded nvm (hooks, agents) lack."""
+    found = shutil.which("node")
+    if found:
+        return found
+    installs = glob.glob(os.path.expanduser("~/.nvm/versions/node/*/bin/node"))
+    return max(installs, key=lambda p: [int(n) for n in re.findall(r"\d+", p)], default="node")
 
 
 def main_checkout(repo):
