@@ -24,6 +24,7 @@ and `add` rewrites that section each time, so the text never drifts from the cod
 import argparse
 import datetime
 import glob
+import json
 import os
 import re
 import subprocess
@@ -198,20 +199,22 @@ def parse(report):
     mean = sum(int(found[f"C{i}"]) for i in range(1, 8)) / 7
     if found["Mean"] != f"{mean:.2f}":
         fail(f"Mean is {found['Mean']}; the scores give {mean:.2f}, so ask the grader again")
-    hits = set(found["Gates"].split(", "))
-    if hits & {"G1", "G2", "G3"} or mean < 2:
-        grade = "F"
-    elif hits & {"G4", "G5"} or mean < 2.5:
-        grade = "D"
-    elif mean < 3:
-        grade = "C"
-    elif mean < 3.5:
-        grade = "B"
-    else:
-        grade = "A"
+    grade = letter(mean, found["Gates"])
     if found["Grade"] != grade:
         fail(f"Grade is {found['Grade']}; the scores and gates give {grade}, so ask the grader again")
     return found
+
+
+def letter(mean, gates):
+    """The rubric's grade for a mean and a gates cell ("none" or "G4, G1")."""
+    hits = set(gates.split(", "))
+    if hits & {"G1", "G2", "G3"} or mean < 2:
+        return "F"
+    if hits & {"G4", "G5"} or mean < 2.5:
+        return "D"
+    if mean < 3:
+        return "C"
+    return "B" if mean < 3.5 else "A"
 
 
 def cell(text):
@@ -267,6 +270,146 @@ def gate(repo, checkpoint):
     return "go" if lowest is not None and current_level(repo) >= lowest else "wait"
 
 
+def rows(text):
+    """The Grades table's rows as lists of cells, in order, with the line each came from."""
+    out = []
+    for i, line in enumerate(text.split("\n")):
+        if line.startswith("| 20"):
+            out.append((i, [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line.strip()[1:-1])]))
+    return out
+
+
+def on_github(repo):
+    r = subprocess.run([sys.executable, SETTINGS, "get", "tracker", "--repo", repo], capture_output=True, text=True)
+    try:
+        return json.loads(r.stdout).get("kind") == "github"
+    except ValueError:
+        return False
+
+
+def github(*args):
+    """The one place that talks to GitHub: `gh <args>` as parsed JSON, or None when gh can't answer."""
+    r = subprocess.run(["gh", *args], capture_output=True, text=True)
+    return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
+
+
+def ticket_of(run):
+    numbers = re.findall(r"\d+", run)
+    return int(numbers[-1]) if numbers else None
+
+
+def pr_of(run):
+    """The PR that closed the run's ticket, with its state, or None."""
+    n = ticket_of(run)
+    refs = (github("issue", "view", str(n), "--json", "closedByPullRequestsReferences") or {}) \
+        .get("closedByPullRequestsReferences") if n else None
+    if not refs:
+        return None
+    return github("pr", "view", str(refs[0]["number"]), "--json", "number,url,state,mergedAt,comments,reviews")
+
+
+def first_line(text):
+    return ((text or "").strip().splitlines() or [""])[0]
+
+
+def findings(pr):
+    """Review comments worth a look: people's, plus bot comments that start "Bug:"."""
+    out = []
+    items = [(c["author"], c["body"], c["url"]) for c in pr["comments"] + pr["reviews"]]
+    inline = github("api", f"repos/{{owner}}/{{repo}}/pulls/{pr['number']}/comments") or []
+    items += [({"login": c["user"]["login"], "is_bot": c["user"]["type"] == "Bot"}, c["body"], c["html_url"])
+              for c in inline]
+    for author, body, url in items:
+        if first_line(body) and (not author.get("is_bot") or first_line(body).startswith("Bug:")):
+            out.append(f"{author['login']}: {first_line(body)} ({url})")
+    return out
+
+
+def bugs_after(run, pr):
+    events = github("api", f"repos/{{owner}}/{{repo}}/issues/{ticket_of(run)}/timeline") or []
+    return [f"#{i['number']} {i['title']} ({i['html_url']})" for e in events
+            if e.get("event") == "cross-referenced" for i in [e["source"]["issue"]]
+            if i["created_at"] > (pr.get("mergedAt") or "") and i["number"] != pr["number"]]
+
+
+def list_escaped(repo):
+    path = ledger_path(repo)
+    if not os.path.exists(path):
+        fail(f"no ledger at {path}")
+    with open(path) as f:
+        last = [cells for _, cells in rows(f.read())][-5:]
+    hand = not on_github(repo)
+    for cells in last:
+        run = cells[COLUMNS.index("Run")]
+        print(f"run {run}: grade {cells[COLUMNS.index('Grader')]}, escaped: {cells[COLUMNS.index('Escaped')] or 'not checked'}")
+        if hand:
+            print("  check by hand: PR, review comments and linked bugs are not on GitHub")
+            continue
+        pr = pr_of(run)
+        if not pr:
+            print("  no PR found for the ticket")
+            continue
+        print(f"  PR {pr['url']} {pr['state']}")
+        for line in findings(pr):
+            print(f"  comment: {line}")
+        for line in bugs_after(run, pr):
+            print(f"  bug: {line}")
+
+
+def record_escaped(args):
+    path = ledger_path(args.repo)
+    if not os.path.exists(path):
+        fail(f"no ledger at {path}")
+    if args.severity != "none" and not args.ref:
+        fail("--ref <#n|URL> is needed: the issue or comment that shows the defect")
+    with open(path) as f:
+        text = f.read()
+    found = [(i, c) for i, c in rows(text) if c[COLUMNS.index("Run")] == args.run]
+    if not found:
+        fail(f"no run {args.run} in {path}")
+    index, cells = found[-1]
+    note = ""
+    if on_github(args.repo):
+        pr = pr_of(args.run)
+        if not pr:
+            fail(f"no PR found for run {args.run}'s ticket: it hasn't merged, or check by hand")
+        if pr["state"] != "MERGED":
+            fail(f"PR #{pr['number']} is {pr['state']}, not merged; record escaped defects after the merge")
+    else:
+        note = "merge not checked: confirm the PR has merged"
+    col = {name: COLUMNS.index(name) for name in COLUMNS}
+    messages = []
+    if args.severity == "none":
+        if not cells[col["Escaped"]]:
+            cells[col["Escaped"]] = "none"
+    else:
+        old = cells[col["Escaped"]]
+        regrade = args.severity in ("medium", "high") and not re.search(r"\b(medium|high)\b", old) \
+            and cells[col["C1"]] != "0"
+        cells[col["Escaped"]] = "; ".join(x for x in (old if old != "none" else "", f"{args.severity} ({args.ref})") if x)
+        notes = [cells[col["Notes"]]] if cells[col["Notes"]] else []
+        if regrade:
+            scores = [int(cells[col[f"C{i}"]]) for i in range(1, 8)]
+            before, c1 = cells[col["Grader"]], scores[0]
+            scores[0] = 0
+            mean = sum(scores) / 7
+            cells[col["C1"]], cells[col["Mean"]] = "0", f"{mean:.2f}"
+            cells[col["Grader"]] = letter(mean, cells[col["Gates"]])
+            notes.append(f"C1 {c1}->0, {before}->{cells[col['Grader']]}: escaped {args.severity}")
+        if args.grader_missed:
+            notes.append("grader missed")
+        cells[col["Notes"]] = "; ".join(notes)
+        if args.severity == "high":
+            messages.append("high: drops one level, confirm with the developer (the level is unchanged)")
+    lines = text.split("\n")
+    lines[index] = "| " + " | ".join(cell(c) for c in cells) + " |"
+    with open(path, "w") as f:
+        f.write("\n".join(lines))
+    print(f"recorded {args.severity} for {args.run}: {cells[col['Escaped']]}")
+    for m in ([note] if note else []) + messages:
+        print(m)
+
+
 def main(argv):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--repo", default=".")
@@ -283,12 +426,22 @@ def main(argv):
     a.add_argument("--repo", default=argparse.SUPPRESS)
     for name in ("level", "path"):
         sub.add_parser(name).add_argument("--repo", default=argparse.SUPPRESS)
+    e = sub.add_parser("escaped")
+    e.add_argument("run", nargs="?")
+    e.add_argument("severity", nargs="?", choices=["low", "medium", "high", "none"])
+    e.add_argument("--ref")
+    e.add_argument("--grader-missed", action="store_true")
+    e.add_argument("--repo", default=argparse.SUPPRESS)
     g = sub.add_parser("gate")
     g.add_argument("checkpoint", choices=list(CHECKPOINTS))
     g.add_argument("--repo", default=argparse.SUPPRESS)
     args = p.parse_args(argv)
     if args.cmd == "add":
         add(args)
+    elif args.cmd == "escaped":
+        if bool(args.run) != bool(args.severity):
+            fail("escaped takes no arguments (list) or <run> <low|medium|high|none> [--ref <#n|URL>] [--grader-missed]")
+        record_escaped(args) if args.run else list_escaped(args.repo)
     elif args.cmd == "level":
         print(current_level(args.repo))
     elif args.cmd == "gate":

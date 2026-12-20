@@ -15,7 +15,7 @@ There are two modes, and one rubric with a line for each where they differ:
 Scripts (paths relative to this skill's folder):
 
 - `scripts/transcript.py` renders transcripts for the grader.
-- `scripts/ledger.py add --agent <grader agent id> --run <run> --mode interactive|spec-to-pr --kind calibration|counted [--dev <A-F> | --no-dev "<reason>"] [--notes <text>]` reads the grader's reply from its subagent transcript, saves it in `<runData>/runs/<run>-grade.md`, and copies its scores into `<runData>/grades.md` word for word. `ledger.py level` prints the current autonomy level.
+- `scripts/ledger.py add --agent <grader agent id> --run <run> --mode interactive|spec-to-pr --kind calibration|counted [--dev <A-F> | --no-dev "<reason>"] [--notes <text>]` reads the grader's reply from its subagent transcript, saves it in `<runData>/runs/<run>-grade.md`, and copies its scores into `<runData>/grades.md` word for word. `ledger.py level` prints the current autonomy level. `ledger.py escaped` lists the last five graded runs with their PR, review comments and linked bugs; `ledger.py escaped <run> <low|medium|high|none> [--ref <#n|URL>] [--grader-missed]` records an escaped defect (see below).
 
 Run data (the prompt as sent, the grade report, the raw review) goes in `<runData>/runs/`, where `runData` comes from `python3 ~/.claude/skills/setup-workflow/scripts/settings.py get runData`. Before grading, run `settings.py steps retro` and read each file it prints: it names the project's standards for C5.
 
@@ -109,13 +109,16 @@ Run `ledger.py add --agent <grader agent id> --run <run> --mode <mode> --kind <c
 
 ## Check earlier runs for escaped defects
 
-At the start of each graded retro, or before grading a spec's tickets, look at the last five graded runs for defects found after Claude called the work ready: human review comments that turned out to be bugs, bot "Bug:" comments, QA bugs linked to the ticket, final review findings in their code, end-to-end failures traced to them, bugs found in a later ticket, production issues, and anything the developer found. For each one:
+At the start of each graded retro, or before grading a spec's tickets, run `ledger.py escaped`. It lists the last five graded runs with the PR that closed each ticket, its review comments (people's, and bot comments starting "Bug:") and bugs linked after the merge; on a tracker other than GitHub it says to check by hand. Then judge which of them are real defects found after Claude called the work ready, and add what the list can't see: final review findings in their code, end-to-end failures traced to them, bugs found in a later ticket, production issues, and anything the developer found. For each defect run `ledger.py escaped <run> <low|medium|high> --ref <#n|URL> [--grader-missed]`. It refuses an unknown run, a missing `--ref` and an unmerged PR, and then:
 
-- add it to that run's "Escaped" column with its severity;
-- if it is medium or high, set that run's C1 to 0 and regrade it;
-- if the grader's report didn't mention it, mark "grader missed" in the Notes column.
+- adds the defect to that run's "Escaped" column with its severity (several accumulate);
+- if it is medium or high, sets that run's C1 to 0 once and regrades it with the rubric maths, noting the old values in Notes;
+- with `--grader-missed`, marks "grader missed" in the Notes column, for a defect the grader's report didn't mention;
+- for high, prints "drops one level, confirm with the developer"; the level never changes by itself.
 
-A run's grade is final once a check has looked at it after its PR merged. Escaped defects are the only ground truth the grader can be checked against. A run of "grader missed" notes means the rubric or prompt is too soft, and that comes up in the retro.
+When a run has no defect, run `ledger.py escaped <run> none`.
+
+A run's grade is final once its Escaped cell is filled in (`none` or a defect) after its PR merged; an empty cell means not checked yet. Escaped defects are the only ground truth the grader can be checked against. A run of "grader missed" notes means the rubric or prompt is too soft, and that comes up in the retro.
 
 ## Calibrate before trusting the grade
 
