@@ -127,6 +127,22 @@ class CompareTest(NodeTest):
         r = self.compare("proof-missing-edge.json")
         self.assertEqual((r.returncode, r.stdout), (1, "missing edge In review -> Published (approve)\n"), r.stderr)
 
+    def code_compare(self, proof):
+        return node("compare.mjs", fixture("code-plan.json"), fixture(proof))
+
+    def test_code_graph_allows_an_unplanned_helper(self):
+        r = self.code_compare("code-proof-helper.json")
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+
+    def test_code_graph_fails_a_new_edge_between_planned_nodes(self):
+        r = self.code_compare("code-proof-coupling.json")
+        self.assertEqual((r.returncode, r.stdout), (1, "extra edge main -> save\n"), r.stderr)
+
+    def test_code_graph_fails_a_missing_planned_node(self):
+        r = self.code_compare("code-proof-missing.json")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("missing node run", r.stdout)
+
     def test_changed_edge_fails_and_is_named(self):
         r = self.compare("proof-changed-edge.json")
         self.assertEqual((r.returncode, r.stdout), (1, "changed edge Draft -> In review: label submit, now send\n"),

@@ -37,6 +37,8 @@ an open (or merged) pull request (`gh pr view`), so the retro runs after sign-of
 past a diagram check that can't run (no Node, say). Each reason flag is logged to the overrides log
 (core hooks/override.py), which the retro's overrides.py reports.
 
+At the review phase `start` prints the PR state, and says when it already merged (fixes then need a follow-up PR).
+
 Leaving the grill is refused until `knowledge` has run: it runs knowledge.py status for the paths, prints it,
 and keeps the paths in the state. For paths no area covers it prints how to propose and record an area.
 
@@ -315,7 +317,13 @@ def cmd_start(run, session, repo, host, take):
     drift = upstream_drift(repo)
     if drift:
         print(drift)
-    jobs = os.path.join(os.path.dirname(SKILLS), "hooks", "jobs.py")
+    if phase == "review":
+        try:
+            pr = pr_state(repo, run.spec)
+        except OSError:
+            pr = None
+        print(f"PR: {pr or 'none found'}." + (" It merged before review: fixes need a follow-up PR; tell the developer." if pr == "MERGED" else ""))
+    jobs =os.path.join(os.path.dirname(SKILLS), "hooks", "jobs.py")
     try:
         r = subprocess.run([sys.executable, "-I", jobs, "check", "--repo", repo],
                            capture_output=True, text=True, timeout=20)
