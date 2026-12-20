@@ -276,7 +276,9 @@ def rows(text):
     out = []
     for i, line in enumerate(text.split("\n")):
         if line.startswith("| 20"):
-            out.append((i, [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line.strip()[1:-1])]))
+            cells = [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line.strip()[1:-1])]
+            if len(cells) == len(COLUMNS):
+                out.append((i, cells))
     return out
 
 
@@ -288,25 +290,34 @@ def on_github(repo):
         return False
 
 
-def github(*args):
-    """The one place that talks to GitHub: `gh <args>` as parsed JSON, or None when gh can't answer."""
-    r = subprocess.run(["gh", *args], capture_output=True, text=True)
-    return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
+class GhError(Exception):
+    pass
+
+
+def github(repo, *args):
+    """The one place that talks to GitHub: `gh <args>` run in the repo, as parsed JSON."""
+    r = subprocess.run(["gh", *args], capture_output=True, text=True, cwd=repo)
+    if r.returncode != 0:
+        raise GhError(f"gh {args[0]} failed: {r.stderr.strip() or 'no error text'}")
+    return json.loads(r.stdout) if r.stdout.strip() else None
+
+
+def github_pages(repo, path):
+    return [item for page in github(repo, "api", "--paginate", "--slurp", path) or [] for item in page]
 
 
 def ticket_of(run):
-    numbers = re.findall(r"\d+", run)
-    return int(numbers[-1]) if numbers else None
+    if re.fullmatch(r"#?\d+(-\d+)*", run):
+        return int(re.findall(r"\d+", run)[-1])
+    return None
 
 
-def pr_of(run):
-    """The PR that closed the run's ticket, with its state, or None."""
-    n = ticket_of(run)
-    refs = (github("issue", "view", str(n), "--json", "closedByPullRequestsReferences") or {}) \
-        .get("closedByPullRequestsReferences") if n else None
-    if not refs:
-        return None
-    return github("pr", "view", str(refs[0]["number"]), "--json", "number,url,state,mergedAt,comments,reviews")
+def pr_of(repo, ticket):
+    """The PR that closed the ticket, the merged one when there are several, with its state, or None."""
+    found = github(repo, "issue", "view", str(ticket), "--json", "closedByPullRequestsReferences")
+    prs = [github(repo, "pr", "view", str(ref["number"]), "--json", "number,url,state,mergedAt,comments,reviews")
+           for ref in (found or {}).get("closedByPullRequestsReferences") or []]
+    return next((pr for pr in prs if pr["state"] == "MERGED"), prs[0] if prs else None)
 
 
 def first_line(text):
@@ -319,11 +330,11 @@ def is_bot(author):
     return bool(author.get("is_bot")) or login.endswith("[bot]") or login in BOT_LOGINS
 
 
-def findings(pr):
+def findings(repo, pr):
     """Review comments worth a look: people's, plus bot comments that start "Bug:"."""
     out = []
     items = [(c["author"], c["body"], c["url"]) for c in pr["comments"] + pr["reviews"]]
-    inline = github("api", f"repos/{{owner}}/{{repo}}/pulls/{pr['number']}/comments") or []
+    inline = github_pages(repo, f"repos/{{owner}}/{{repo}}/pulls/{pr['number']}/comments")
     items += [({"login": c["user"]["login"], "is_bot": c["user"]["type"] == "Bot"}, c["body"], c["html_url"])
               for c in inline]
     for author, body, url in items:
@@ -332,8 +343,8 @@ def findings(pr):
     return out
 
 
-def bugs_after(run, pr):
-    events = github("api", f"repos/{{owner}}/{{repo}}/issues/{ticket_of(run)}/timeline") or []
+def bugs_after(repo, ticket, pr):
+    events = github_pages(repo, f"repos/{{owner}}/{{repo}}/issues/{ticket}/timeline")
     return [f"#{i['number']} {i['title']} ({i['html_url']})" for e in events
             if e.get("event") == "cross-referenced" for i in [e["source"]["issue"]]
             if i["created_at"] > (pr.get("mergedAt") or "") and i["number"] != pr["number"]]
@@ -349,18 +360,22 @@ def list_escaped(repo):
     for cells in last:
         run = cells[COLUMNS.index("Run")]
         print(f"run {run}: grade {cells[COLUMNS.index('Grader')]}, escaped: {cells[COLUMNS.index('Escaped')] or 'not checked'}")
-        if hand:
-            print("  check by hand: PR, review comments and linked bugs are not on GitHub")
+        ticket = ticket_of(run)
+        if hand or ticket is None:
+            print("  check by hand: PR, review comments and linked bugs need a GitHub ticket number in the run name")
             continue
-        pr = pr_of(run)
-        if not pr:
-            print("  no PR found for the ticket")
-            continue
-        print(f"  PR {pr['url']} {pr['state']}")
-        for line in findings(pr):
-            print(f"  comment: {line}")
-        for line in bugs_after(run, pr):
-            print(f"  bug: {line}")
+        try:
+            pr = pr_of(repo, ticket)
+            if not pr:
+                print("  no PR found for the ticket")
+                continue
+            print(f"  PR {pr['url']} {pr['state']}")
+            for line in findings(repo, pr):
+                print(f"  comment: {line}")
+            for line in bugs_after(repo, ticket, pr):
+                print(f"  bug: {line}")
+        except GhError as e:
+            print(f"  {e}")
 
 
 def record_escaped(args):
@@ -369,6 +384,8 @@ def record_escaped(args):
         fail(f"no ledger at {path}")
     if args.severity != "none" and not args.ref:
         fail("--ref <#n|URL> is needed: the issue or comment that shows the defect")
+    if args.severity == "none" and (args.ref or args.grader_missed):
+        fail("none takes no --ref or --grader-missed")
     with open(path) as f:
         text = f.read()
     found = [(i, c) for i, c in rows(text) if c[COLUMNS.index("Run")] == args.run]
@@ -376,8 +393,12 @@ def record_escaped(args):
         fail(f"no run {args.run} in {path}")
     index, cells = found[-1]
     note = ""
-    if on_github(args.repo):
-        pr = pr_of(args.run)
+    ticket = ticket_of(args.run)
+    if on_github(args.repo) and ticket is not None:
+        try:
+            pr = pr_of(args.repo, ticket)
+        except GhError as e:
+            fail(str(e))
         if not pr:
             fail(f"no PR found for run {args.run}'s ticket: it hasn't merged, or check by hand")
         if pr["state"] != "MERGED":
@@ -391,19 +412,22 @@ def record_escaped(args):
             cells[col["Escaped"]] = "none"
     else:
         old = cells[col["Escaped"]]
-        regrade = args.severity in ("medium", "high") and not re.search(r"\b(medium|high)\b", old) \
+        regrade = args.severity in ("medium", "high") and not re.search(r"(^|; )(medium|high) \(", old) \
             and cells[col["C1"]] != "0"
-        cells[col["Escaped"]] = "; ".join(x for x in (old if old != "none" else "", f"{args.severity} ({args.ref})") if x)
+        defects = [x for x in old.split("; ") if x and x != "none"]
+        if f"{args.severity} ({args.ref})" not in defects:
+            defects.append(f"{args.severity} ({args.ref})")
+        cells[col["Escaped"]] = "; ".join(defects)
         notes = [cells[col["Notes"]]] if cells[col["Notes"]] else []
         if regrade:
             scores = [int(cells[col[f"C{i}"]]) for i in range(1, 8)]
-            before, c1 = cells[col["Grader"]], scores[0]
+            before, c1, old_mean = cells[col["Grader"]], scores[0], cells[col["Mean"]]
             scores[0] = 0
             mean = sum(scores) / 7
             cells[col["C1"]], cells[col["Mean"]] = "0", f"{mean:.2f}"
             cells[col["Grader"]] = letter(mean, cells[col["Gates"]])
-            notes.append(f"C1 {c1}->0, {before}->{cells[col['Grader']]}: escaped {args.severity}")
-        if args.grader_missed:
+            notes.append(f"C1 {c1}->0, mean {old_mean}->{mean:.2f}, {before}->{cells[col['Grader']]}: escaped {args.severity}")
+        if args.grader_missed and "grader missed" not in cells[col["Notes"]]:
             notes.append("grader missed")
         cells[col["Notes"]] = "; ".join(notes)
         if args.severity == "high":
@@ -448,7 +472,10 @@ def main(argv):
     elif args.cmd == "escaped":
         if bool(args.run) != bool(args.severity):
             fail("escaped takes no arguments (list) or <run> <low|medium|high|none> [--ref <#n|URL>] [--grader-missed]")
-        record_escaped(args) if args.run else list_escaped(args.repo)
+        if args.run:
+            record_escaped(args)
+        else:
+            list_escaped(args.repo)
     elif args.cmd == "level":
         print(current_level(args.repo))
     elif args.cmd == "gate":
