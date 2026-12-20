@@ -29,6 +29,14 @@ FAILED = "workflow-checks-failed"
 KEEP_FAILED = 20
 
 
+def ci_env(**extra):
+    """The environment checks run in: the shell's, minus variables that make a local pass differ from CI
+    (PYTHONDONTWRITEBYTECODE let a stale .pyc hide a failure that CI, which writes bytecode, then showed)."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONDONTWRITEBYTECODE"}
+    env.update(extra)
+    return env
+
+
 def git(cwd, *args, env=None):
     return subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, env=env)
 
@@ -127,7 +135,7 @@ def run_on_tree(cwd, tree, run, setup=True):
         command = (settings(cwd) or {}).get("worktreeSetup") if setup else None
         if command:
             r = subprocess.run(command, shell=True, cwd=checkout, capture_output=True, text=True,
-                               env=dict(os.environ, MAIN=main_checkout(cwd)))
+                               env=ci_env(MAIN=main_checkout(cwd)))
             if r.returncode:
                 return 1, (f"worktreeSetup failed in the checkout of tree {tree[:7]}:\n"
                            f"{(r.stdout + r.stderr)[-2000:]}")
@@ -171,7 +179,7 @@ def main(argv):
         print(f"checks passed; running them again on the tracked tree {tracked[:7]} without untracked files",
               flush=True)
 
-    results, problem = certify(root, lambda folder: subprocess.run(s["checks"], shell=True, cwd=folder).returncode,
+    results, problem = certify(root, lambda folder: subprocess.run(s["checks"], shell=True, cwd=folder, env=ci_env()).returncode,
                                again)
     code = next((c for _, c in results if c), 0)
     if problem:

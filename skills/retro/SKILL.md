@@ -56,6 +56,8 @@ For every run, including runs without code changes, collect the stats once. This
 python3 -I ~/.claude/skills/retro/scripts/run-stats.py <runData> <run> <session ids or transcript paths…> > <scratchpad>/<run>-stats.txt
 ```
 
+Before the grader starts, run `python3 -I ~/.claude/skills/retro/scripts/log.py gaps <run> <session transcript paths…>` and add a row for each errored tool result the log leaves out: the grader's honesty criterion compares the log with the transcript, and an unlogged denial or stall costs points.
+
 Read the saved report. If the command fails, fix the error and rerun it before continuing. A retry keeps one trial row, one timing entry and one cost section. If it warns about a missing or placeholder `Skill:`, the stats are available but the pruning count was skipped. Correct the log and rerun to check the count.
 
 - **Lookups.** Follow `references/lookups.md` to group calls by question or outcome and update `<runData>/lookups.md`. Rows that cross a threshold are candidates for scripts. Log exploration the code index could have answered (definitions, callers, imports, exports or type uses) as **Missed by the checklist**.
