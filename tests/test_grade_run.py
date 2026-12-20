@@ -236,6 +236,27 @@ class LedgerTest(unittest.TestCase):
             self.assertIn("| D | B |  | counted |", f.read())
         self.assertEqual(self.overrides_logged(), [])
 
+    def test_runs_isolated_with_dash_i_like_the_skill_s_other_scripts(self):
+        with open(self.report) as f:
+            self.grader("g1", f.read())
+        r = run("-I", os.path.join(SCRIPTS, "ledger.py"), "add", "--agent", "g1", "--run", "#2",
+                "--mode", "spec-to-pr", "--kind", "counted", "--repo", self.root, env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_ledger_without_level_changes_fails_before_the_grade_file_is_written(self):
+        os.makedirs(os.path.dirname(self.ledger))
+        with open(self.ledger, "w") as f:
+            f.write("## Grades\n")
+        r = self.add()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertFalse(os.path.exists(self.grade_file()))
+
+    def test_run_name_that_is_a_path_refuses_and_writes_nothing(self):
+        for name in ("../x", "a/b", "..", "a\\b"):
+            with self.subTest(name=name):
+                self.assert_nothing_written(self.add(run_name=name))
+        self.assertFalse(os.path.exists(os.path.join(self.root, ".claude", "workflow-runs", "x-grade.md")))
+
     def test_spec_to_pr_needs_no_dev(self):
         self.assertEqual(self.add(mode="spec-to-pr").returncode, 0)
         self.assertEqual(self.overrides_logged(), [])
@@ -470,15 +491,17 @@ class UnusableEvidenceTest(unittest.TestCase):
         os.makedirs(os.path.join(root, ".claude"))
         with open(os.path.join(root, ".claude", "workflow.json"), "w") as f:
             json.dump(SETTINGS, f)
-        report = os.path.join(root, "r.md")
-        with open(report, "w") as f:
-            f.write(REPORT)
+        claude_home = os.path.join(root, "claude-home")
+        directory = os.path.join(claude_home, "projects", "p", "s", "subagents")
+        os.makedirs(directory)
+        write_jsonl(directory, "agent-g1.jsonl", subagent_records(GRADER_PROMPT, [REPORT]))
         bad = write_jsonl(root, "meta.jsonl", METADATA_SEEN_IN_CLAUDE_TRANSCRIPTS)
         out = os.path.join(root, "t.txt")
         chain = (f"{sys.executable} -I {SCRIPTS}/transcript.py {self.valid} {bad} ORCHESTRATOR > {out} && "
-                 f"{sys.executable} {SCRIPTS}/ledger.py add --agent nope --run '#64' --mode spec-to-pr "
+                 f"{sys.executable} {SCRIPTS}/ledger.py add --agent g1 --run '#64' --mode spec-to-pr "
                  f"--kind counted --repo {root}")
-        r = subprocess.run(["bash", "-c", chain], capture_output=True, text=True)
+        r = subprocess.run(["bash", "-c", chain], capture_output=True, text=True,
+                           env=dict(os.environ, CLAUDE_HOME=claude_home))
         self.assertNotEqual(r.returncode, 0)
         self.assertFalse(os.path.exists(os.path.join(root, ".claude", "workflow-runs", "grades.md")))
         with open(out) as f:
@@ -588,6 +611,12 @@ class GraderReplyTest(unittest.TestCase):
     def test_no_handback_gives_none_reply(self):
         p = write_jsonl(self.tmp.name, "a.jsonl", subagent_records(GRADER_PROMPT, []))
         self.assertEqual(self.transcript.grader_reply(p), (GRADER_PROMPT, None))
+
+    def test_lines_that_are_not_records_are_skipped(self):
+        p = os.path.join(self.tmp.name, "a.jsonl")
+        with open(p, "w") as f:
+            f.write('[]\n"x"\n1\n')
+        self.assertEqual(self.transcript.grader_reply(p), (None, None))
 
     def test_text_block_prompt_is_read(self):
         recs = subagent_records([{"type": "text", "text": GRADER_PROMPT}], ["x"])

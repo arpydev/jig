@@ -122,6 +122,7 @@ def find_reply(agent):
     found = glob.glob(pattern)
     if len(found) != 1:
         fail(f"expected one transcript for agent {agent} under {home}/projects, found {len(found)}")
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     import transcript
     try:
         prompt, reply = transcript.grader_reply(found[0])
@@ -218,11 +219,13 @@ def cell(text):
 
 
 def add(args):
+    if re.search(r"[/\\]", args.run) or args.run.startswith("."):
+        fail(f"--run {args.run!r} must be a run name, not a path")
     no_dev_reason = blind_grade(args)
     reply = find_reply(args.agent)
     g = parse(reply)
-    save_report(args.repo, args.run, reply)
     add_row(args, g, ledger_path(args.repo))
+    save_report(args.repo, args.run, reply)
     if no_dev_reason:
         log_no_dev(args, no_dev_reason)
 

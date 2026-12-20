@@ -144,7 +144,9 @@ def grader_reply(path):
                 entry = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            message = entry.get("message") if isinstance(entry, dict) else None
+            if not isinstance(entry, dict):
+                continue
+            message = entry.get("message")
             content = message.get("content") if isinstance(message, dict) else None
             if entry.get("type") == "user" and prompt is None and text_of(content).strip():
                 prompt = text_of(content)
