@@ -433,6 +433,14 @@ class RetroNeedsPrTest(StageBase):
             f.write(f"#!/bin/sh\necho {state}\n" if state else "#!/bin/sh\necho 'no pull requests found' >&2\nexit 1\n")
         os.chmod(path, 0o755)
 
+    def test_start_at_review_says_when_the_pr_already_merged(self):
+        self.fake_gh("MERGED")
+        self.assertIn("PR: MERGED. It merged before review", self.ok("start", "7"))
+        self.fake_gh("OPEN")
+        self.assertIn("PR: OPEN.", self.ok("start", "7"))
+        self.fake_gh(None)
+        self.assertIn("PR: none found.", self.ok("start", "7"))
+
     def test_no_pr_refuses_and_names_the_flag(self):
         self.fake_gh(None)
         self.assertIn("--no-pr", self.refused("advance", "7", "retro"))
