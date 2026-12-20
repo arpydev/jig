@@ -85,6 +85,10 @@ READ = {
     "retro": "the retro skill's steps",
 }
 HANDOFF_MAX_BYTES = 6000
+HOSTS = ["claude", "codex"]
+LATE = PHASES.index("review")
+CODEX_LATE = ("Codex doesn't run the review phase or later (#68): a Codex-owned run hands over to Claude when it "
+              "advances to review, and --take can't override that")
 
 
 def fail(msg):
@@ -138,9 +142,108 @@ class Run:
         os.replace(tmp, self.state_path)
 
 
-def brief(run, phase):
+def place_text(state):
+    owner = (state or {}).get("owner") or {}
+    if owner.get("branch"):
+        return f"branch {owner['branch']} in worktree {owner['worktree']}"
+    return "no branch recorded yet (main checkout)"
+
+
+def brief(run, phase, state=None):
+    owner = (state or {}).get("owner") or {}
+    where = owner.get("worktree") or "the repository"
+    host = (state or {}).get("next_host") or owner.get("host") or "claude"
     return (f"Continue implement for {run.spec} at the {phase} phase. Run `python3 {SCRIPT} start {run.spec}` "
-            f"from the repository, then read {run.handoff} and {run.log_path}.")
+            f"from {where}, then read {run.handoff} and {run.log_path}. Next host: {host}; {place_text(state)}.")
+
+
+def detect_host(env, flag=None):
+    """The host running this command: --host, else CODEX_THREAD_ID (codex) xor CLAUDECODE=1 (claude)."""
+    if flag:
+        return flag
+    codex, claude = bool(env.get("CODEX_THREAD_ID")), env.get("CLAUDECODE") == "1"
+    if codex != claude:
+        return "codex" if codex else "claude"
+    fail(f"can't tell which host runs this ({'both' if codex else 'neither'} of CODEX_THREAD_ID and CLAUDECODE=1 "
+         "are set); pass --host claude|codex")
+
+
+def git_out(path, *args):
+    r = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True)
+    return r.stdout.rstrip() if r.returncode == 0 else None
+
+
+def current_place(repo):
+    """{branch, worktree} when <repo> is a linked worktree; None in the main checkout or outside git."""
+    top = git_out(repo, "rev-parse", "--show-toplevel")
+    listing = git_out(repo, "worktree", "list", "--porcelain")
+    if not top or not listing:
+        return None
+    main = listing.splitlines()[0].removeprefix("worktree ")
+    if os.path.realpath(top) == os.path.realpath(main):
+        return None
+    return {"branch": git_out(repo, "rev-parse", "--abbrev-ref", "HEAD"), "worktree": os.path.realpath(top)}
+
+
+def own(state, session, host, take, ticket, repo):
+    """Record <host> as the run's owner, or check it may be: the host the last stage end named (the owner until
+    one is named), or any host given --take; then record or check the worktree the start runs in."""
+    if host == "codex" and PHASES.index(state["phase"]) >= LATE:
+        fail(CODEX_LATE)
+    state.setdefault("hosts", {})
+    state.setdefault("handovers", [])
+    owner = state.get("owner")
+    took, named, was = False, host, None
+    if not owner:
+        state["owner"] = {"host": host, "branch": None, "worktree": None}
+    else:
+        was = owner["host"]
+        named = state.get("next_host") or was
+        if host != named and not take:
+            fail(f"this run is owned by {owner['host']} and the named next host is {named}, not {host}. "
+                 f"If the developer says {host} takes it over, rerun with --take \"<reason>\" (logged).")
+        if host != named:
+            state["next_host"] = host
+        if host != owner["host"]:
+            state["handovers"].append({"from": owner["host"], "to": host, "phase": state["phase"],
+                                       "reason": take or "named next host"})
+            owner["host"], took = host, True
+    state["hosts"][session] = host
+    note_place(state, repo, took)
+    if take and host != named:
+        log_override("take-run", take, session, f"start {ticket}: {was} -> {host}")
+
+
+def note_place(state, repo, may_move, phase=None):
+    """Record the branch and worktree the first time a command runs in a linked worktree; after that refuse
+    another worktree, except the next host's first start, which may move the run to its own worktree."""
+    here = current_place(repo)
+    owner = state.get("owner")
+    if not owner:
+        return
+    if here is None:
+        if owner.get("worktree") and "retro" not in (state["phase"], phase):
+            fail(f"this run builds on branch {owner['branch']} in {owner['worktree']}; work there, not in the main "
+                 "checkout. Only the retro, after the merge, runs from the main checkout.")
+        return
+    if not owner.get("worktree"):
+        owner["branch"], owner["worktree"] = here["branch"], here["worktree"]
+    elif here["worktree"] != owner["worktree"]:
+        if may_move and here["branch"] == owner["branch"]:
+            owner["worktree"] = here["worktree"]
+            return
+        fail(f"this run builds on branch {owner['branch']} in {owner['worktree']}, and this is {here['worktree']} "
+             f"({here['branch']}). Work in the recorded worktree. After a handover the next host's first `start` on "
+             "that branch re-records its own worktree (git won't check one branch out in two worktrees).")
+
+
+def uncommitted(state):
+    """Refuse while the recorded worktree has changes git status shows (untracked included)."""
+    worktree = (state.get("owner") or {}).get("worktree")
+    changes = git_out(worktree, "status", "--porcelain") if worktree else None
+    if changes:
+        fail(f"{worktree} has uncommitted changes, and the next session builds from the branch:\n{changes}\n"
+             "Commit them, then rerun.")
 
 
 def note_session(run, session):
@@ -184,7 +287,7 @@ def upstream_drift(repo):
             f"{git('rev-parse', '--abbrev-ref', '@{u}')}: read both before trusting a brief about what the branch holds.")
 
 
-def cmd_start(run, session, repo):
+def cmd_start(run, session, repo, host, take):
     os.makedirs(run.runs, exist_ok=True)
     if os.path.exists(run.state_path):
         state = run.load()
@@ -196,6 +299,7 @@ def cmd_start(run, session, repo):
     if state.get("finished"):
         print(f"{run.spec}: finished on {state['finished']}; nothing left to run.")
         return
+    own(state, session, host, take, run.spec, repo)
     if session not in state["sessions"]:
         state["sessions"].append(session)
     note_phase(state, session)
@@ -207,6 +311,7 @@ def cmd_start(run, session, repo):
     print(f"{run.spec}: {phase} phase (stage {state['stage']}). Read now: {READ[phase]}")
     if phase != "grill":
         print(f"Also read {run.handoff} and {run.log_path}; they replace the earlier sessions.")
+    print(f"Owner: {state['owner']['host']}; {place_text(state)}.")
     drift = upstream_drift(repo)
     if drift:
         print(drift)
@@ -284,10 +389,11 @@ def not_signed_off(run, repo):
     return (check.stderr or check.stdout).strip() or f"exit {check.returncode}"
 
 
-def cmd_advance(run, session, phase, repo, reasons):
+def cmd_advance(run, session, phase, repo, reasons, to=None):
     state = run.load()
     if ended(state, session):
         fail("this session's stage is over; write the handoff, run `stage.py check`, and offer a fresh session")
+    note_place(state, repo, False, phase)
     if state["phase"] == "grill" and phase != "grill" and "knowledge" not in state:
         fail(f"can't leave the grill before the knowledge check: run `stage.py knowledge {run.spec} <paths the work touches>`")
     if PHASES.index(phase) >= PHASES.index("deploy"):
@@ -316,17 +422,36 @@ def cmd_advance(run, session, phase, repo, reasons):
                  "rerun with --not-signed-off \"<reason>\" (logged).")
     old, new = state["stage"], STAGE_OF[phase]
     ends = new > old and session not in state["stay"]
+    owner = state.get("owner") or {}
+    current = owner.get("host") or "claude"
+    next_host, why = to or current, ""
+    if current == "codex" and not to and PHASES.index(phase) >= LATE:
+        next_host, why = "claude", f" ({CODEX_LATE})"
+    if next_host == "codex" and PHASES.index(phase) >= LATE:
+        fail(CODEX_LATE)
+    if not ends and to:
+        fail("--to names the host for the next stage, and this advance stays in the same session")
+    if not ends and state.get("hosts", {}).get(session) == "codex" and PHASES.index(phase) >= LATE:
+        fail(CODEX_LATE)
     if ends:
+        uncommitted(state)
         require_handoff(run, state, phase, f"stage {old} ends here and the {phase} phase runs in a fresh session")
         state["ended_sessions"].append(session)
     state["phase"], state["stage"] = phase, new
+    if ends:
+        state["next_host"] = next_host
+        if next_host != current:
+            state.setdefault("handovers", []).append(
+                {"from": current, "to": next_host, "phase": phase,
+                 "reason": why.strip(" ()") or f"advance --to {next_host}"})
     if not ends:
         note_phase(state, session)
     run.save(state)
     if not ends:
         print(f"{run.spec}: {phase} phase (stage {new}), same session. Read now: {READ[phase]}")
         return
-    print(f"{run.spec}: stage {old} is over; the {phase} phase runs in a fresh session.\n{handover(run, phase)}")
+    print(f"{run.spec}: stage {old} is over; the {phase} phase runs in a fresh session on {next_host}{why}.\n"
+          f"{handover(run, phase, state)}")
 
 
 def cmd_reopen(run, session, phase):
@@ -335,6 +460,7 @@ def cmd_reopen(run, session, phase):
         fail("this session's stage is over; carry on in a fresh session")
     if PHASES.index(phase) >= PHASES.index(state["phase"]):
         fail(f"reopen goes back: {phase} is not before the current {state['phase']} phase; use advance")
+    uncommitted(state)
     require_handoff(run, state, phase, f"reopening at {phase} runs it in a fresh session; the handoff holds the "
                     f"agreed scope change and any acceptance criterion it changes, with the new wording drafted")
     state["phase"], state["stage"] = phase, STAGE_OF[phase]
@@ -343,7 +469,7 @@ def cmd_reopen(run, session, phase):
     state["stay"] = [s for s in state["stay"] if s != session]
     run.save(state)
     print(f"{run.spec}: reopened at the {phase} phase (stage {state['stage']}); it runs in a fresh session, "
-          f"then every later phase runs again, review and retro included.\n{handover(run, phase)}")
+          f"then every later phase runs again, review and retro included.\n{handover(run, phase, state)}")
 
 
 def retro_repos():
@@ -463,9 +589,9 @@ def require_handoff(run, state, phase, why):
     state["handoff_time"] = os.path.getmtime(run.handoff)
 
 
-def handover(run, phase):
+def handover(run, phase, state):
     return (f"Handoff OK. Offer the fresh session with this brief (a fresh context, never a fork or an old "
-            f"session):\n{brief(run, phase)}\nThe stage-guard hook now blocks every other tool in this session.")
+            f"session):\n{brief(run, phase, state)}\nThe stage-guard hook now blocks every other tool in this session.")
 
 
 def cmd_check(run):
@@ -473,7 +599,7 @@ def cmd_check(run):
     problems = handoff_problems(run, state["phase"])
     if problems:
         fail("handoff not ready:\n- " + "\n- ".join(problems))
-    print(f"Handoff OK ({os.path.getsize(run.handoff)} bytes). Brief for the fresh session:\n{brief(run, state['phase'])}")
+    print(f"Handoff OK ({os.path.getsize(run.handoff)} bytes). Brief for the fresh session:\n{brief(run, state['phase'], state)}")
 
 
 def cmd_stay(run, session):
@@ -495,6 +621,9 @@ def main(argv):
     p.add_argument("--no-pr", metavar="REASON", help="advance to retro without a pull request (logged)")
     p.add_argument("--skip-diagram", metavar="REASON", help="advance past a diagram check that can't run (logged)")
     p.add_argument("--not-signed-off", metavar="REASON", help="advance to retro before the signedOff check passes (logged)")
+    p.add_argument("--host", choices=HOSTS, help="start: the host running this, when the environment can't say")
+    p.add_argument("--take", metavar="REASON", help="start: take over a run owned by another host (logged)")
+    p.add_argument("--to", choices=HOSTS, help="advance: the host that runs the next stage (default: the owner)")
     p.add_argument("--accept-unmerged", metavar="REASON", help="finish with this run's retro fixes unmerged (logged)")
     a = p.parse_args(argv)
     reasons = {k: v for k, v in (("no_pr", a.no_pr), ("skip_diagram", a.skip_diagram),
@@ -507,6 +636,10 @@ def main(argv):
         fail("--no-pr, --skip-diagram and --not-signed-off go with advance, --accept-unmerged with finish")
     if not re.fullmatch(r"[A-Za-z0-9._-]+", a.ticket) or a.ticket.startswith("."):
         fail(f"'{a.ticket}' is not a run name: use letters, digits, dot, dash or underscore")
+    if (a.host or a.take) and a.command != "start" or a.to and a.command != "advance":
+        fail("--host and --take go with start, --to with advance")
+    if a.take is not None and not a.take.strip():
+        fail("--take needs the reason itself")
     if a.command in ("advance", "reopen"):
         if len(a.rest) != 1 or a.rest[0] not in PHASES:
             fail(f"{a.command} takes one phase: {', '.join(PHASES)}")
@@ -520,11 +653,11 @@ def main(argv):
         fail("no session id: CLAUDE_CODE_SESSION_ID is unset; pass --session <id>")
     run = Run(a.repo, a.ticket)
     if a.command == "start":
-        cmd_start(run, a.session, a.repo)
+        cmd_start(run, a.session, a.repo, detect_host(os.environ, a.host), a.take)
     elif a.command == "knowledge":
         cmd_knowledge(run, a.session, a.repo, a.rest)
     elif a.command == "advance":
-        cmd_advance(run, a.session, a.phase, a.repo, reasons)
+        cmd_advance(run, a.session, a.phase, a.repo, reasons, a.to)
     elif a.command == "reopen":
         cmd_reopen(run, a.session, a.phase)
     elif a.command == "finish":
