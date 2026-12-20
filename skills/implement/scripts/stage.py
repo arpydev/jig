@@ -48,7 +48,7 @@ run-guard hook reads: until a session has one, it can't change code or commit in
 It also prints `jobs.py check` (core hooks/jobs.py), the developer's unfinished jobs; that never blocks.
 
 Files, all in <runData>/runs/: <ticket>-implement.json (the state), <ticket>.md (the friction
-log, created as retro's log.py start creates it) and <ticket>-handoff.md (the handoff, template in ../references/handoff.md).
+log, created by retro's log.py start) and <ticket>-handoff.md (the handoff, template in ../references/handoff.md).
 """
 import argparse
 import importlib.util

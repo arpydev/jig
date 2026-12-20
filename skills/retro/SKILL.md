@@ -13,10 +13,10 @@ Only change the developer's own workflow skills. Shared skills (a team's convent
 
 ## During the run: keep a friction log
 
-From the project repository, run `start` when the workflow begins. Replace `52` with the run name the workflow uses (ticket key, spec, release version or epic key).
+From the project repository, run `start` when the workflow begins. Replace `52` with the run name the workflow uses (ticket key, spec, release version or epic key), and `<skill>` with the workflow skill running, so the pruning count can find the log.
 
 ```sh
-python3 -I ~/.claude/skills/retro/scripts/log.py start 52
+python3 -I ~/.claude/skills/retro/scripts/log.py start 52 --skill <skill>
 ```
 
 `start` creates the folder and standard log at `<runData>/runs/<run>.md` and prints `created <path>`. Fill in any placeholders in a new log. An existing log stays unchanged, including one started by `implement` or `implement-spec`, and `start` prints `exists, unchanged <path>`. If available, use `set_session_title` with `session_id: "self"` to name the session `<run>: <short summary>` so the developer can find it in the sidebar.
@@ -60,13 +60,13 @@ Read the saved report. If the command fails, fix the error and rerun it before c
 
 - **Lookups.** Follow `references/lookups.md` to group calls by question or outcome and update `<runData>/lookups.md`. Rows that cross a threshold are candidates for scripts. Log exploration the code index could have answered (definitions, callers, imports, exports or type uses) as **Missed by the checklist**.
 - **Code index trial.** The command records the run in `<runData>/code-index.md`. When the report says `code index check due` or the trial ended, show the table to the developer. Only after they review it, run `python3 -I ~/.claude/skills/retro/scripts/lookups.py --checked <runData>`.
-- **Time and tokens.** Point the developer to `<runData>/runs/<run>-timing.html`. The command updates `<runData>/timing.jsonl` and writes the session and phase table to the log's `## Cost` section. Treat each script under “Slower than usual”, the biggest token spender, each total under “More tokens than usual” and each cost flag as retro candidates.
+- **Time and tokens.** Point the developer to `<runData>/runs/<run>-timing.html`. The command updates `<runData>/timing.jsonl` and writes the session and phase table to the log's `## Cost` section. Treat each script under "Slower than usual", the biggest token spender, each total under "More tokens than usual" and each cost flag as retro candidates.
 
 On every run, run `python3 -I ~/.claude/skills/retro/scripts/overrides.py report` and `python3 -I ~/.claude/hooks/jobs.py check`. Each rule `overrides.py` marks "change or cut", and each **Rule bent** entry, is a candidate whose fix changes or cuts that rule. Raise each job `jobs.py` flags with the developer, and add this run's unfinished work as a job (`jobs.py add`).
 
 ## Every fifth retro: step back
 
-Do this wider review when the report says `pruning due`. That line appears at each positive multiple of five run logs for the same skill, including the current and unfinished runs. The length check alone only triggers pruning.
+Do this wider review when the report says `pruning due`.
 
 Alongside the pruning pass, look across runs rather than at this one: `<runData>/grades.md` (which criteria keep scoring low, especially C7), the "Worth exploring" architecture notes (an area that keeps coming up), `<runData>/learnings/`, `<runData>/lookups.md` (questions close to the threshold, and scripts no run used, per `references/lookups.md`), and the tech-debt issues raised. Propose at most one longer-term item: a tech-debt issue or epic, an ADR, or a change to how the workflow works. The developer decides whether it goes ahead.
 
@@ -112,7 +112,7 @@ A fix that would help any project (a core skill, script, hook or `preferences.md
 - Before adding a rule, check `<runData>/learnings/<skill>.md` and `<runData>/applied/<skill>.md`. If the same thing happened before, the case for a change is strong. If it's the first time and minor, log it in `learnings/<skill>.md` as seen once and act if it recurs.
 - Prefer sharpening an existing line to adding a new one. Explain the reason in the wording, so a later run can judge edge cases.
 - Propose removals as well as additions: a rule written in more than one place, a rule a newer line now covers or makes wrong, a rule that hasn't mattered in several runs, and prose that a script, check or hook now enforces. Keep `SKILL.md` lean and put detail in the reference file for the step it affects. A long checklist gets skimmed, and skimming is how things get missed.
-- Start with a pruning pass over the whole skill when the report says `pruning due` or the skill's `SKILL.md` exceeds 150 lines. Check the length independently, even if the report skipped the count. Merge repeated rules, cut ones a newer line covers and drop ticket anecdotes while keeping their reason. Show the cuts for approval.
+- Start with a pruning pass over the whole skill when the report says `pruning due` or the skill's `SKILL.md` exceeds 150 lines. The report says it on every fifth retro of a skill: this one plus each same-skill log that already has a `## Cost` section. Check the length independently, even if the report skipped the count; the length alone triggers only the pruning pass, not the wider review. Merge repeated rules, cut ones a newer line covers and drop ticket anecdotes while keeping their reason. Show the cuts for approval.
 - Record each lesson in `<runData>/learnings/<skill>.md`: one row per lesson, with the runs it came from and what was done. Once a lesson is in a script, check, skill, context file or `preferences.md` and that change is merged into its repository's main, move its row to `<runData>/applied/<skill>.md` (a fix left on an unmerged branch helps no later run; implement's `python3 ~/.claude/skills/implement/scripts/stage.py finish` refuses while one is open), so `learnings/` holds only lessons still waiting to recur.
 - If a lesson applies to several workflow skills, fix it in each one or here, and say which.
 

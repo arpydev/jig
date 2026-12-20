@@ -86,12 +86,18 @@ class RunStatsTest(unittest.TestCase):
         transcript = Path(self.sessions[1]).rename(self.project / "a=b.jsonl")
         result = self.cli("run-stats.py", "data", "example", str(transcript))
         self.assertIn("| a=b | unlabelled |", result.stdout)
-        labelled = self.cli("cost.py", "data", "example", f"{transcript}=build")
-        self.assertIn("| a=b | build |", labelled.stdout)
+
+    def test_session_phase_labels_reach_cost_and_not_the_other_reports(self):
+        args = ["data", "example", "first=grill", f"{self.sessions[1]}=build"]
+        labelled = self.cli("run-stats.py", *args)
+        self.assertIn("| first | grill |", labelled.stdout)
+        self.assertIn("| second | build |", labelled.stdout)
+        unlabelled = self.cli("timing.py", *self.args).stdout
+        self.assertIn(unlabelled, labelled.stdout)
 
     def test_review_quoting_a_log_does_not_trigger_pruning(self):
         runs = self.project / "data/runs"
-        log = "Skill: implement\n\n## Friction log\n"
+        log = "Skill: implement\n\n## Friction log\n\n## Cost\n"
         for name in ("a", "b", "c"):
             (runs / f"{name}.md").write_text(log)
         (runs / "example-review.md").write_text(
@@ -105,7 +111,7 @@ class RunStatsTest(unittest.TestCase):
         for name in ("a", "b", "c", "release-plan"):
             (runs / f"{name}.md").write_text(
                 f"# {name}: Example\n\nStarted: 2026-12-10\nSessions: first\n"
-                "Skill: implement\n\n## Friction log\n"
+                "Skill: implement\n\n## Friction log\n\n## Cost\n"
             )
         for suffix in (
             "plan.md",
@@ -122,7 +128,7 @@ class RunStatsTest(unittest.TestCase):
         ):
             with self.subTest(suffix=suffix):
                 artifact = runs / f"example-{suffix}"
-                artifact.write_text("Skill: implement\n")
+                artifact.write_text("Skill: implement\n\n## Cost\n")
                 result = self.cli("run-stats.py", *self.args)
                 artifact.unlink()
                 self.assertIn("pruning due", result.stdout.splitlines())
@@ -194,7 +200,7 @@ class RunStatsTest(unittest.TestCase):
         data = self.project / "data"
         lock = data / "runs/example.log.lock"
         for name in ("a", "b", "c", "d"):
-            (data / f"runs/{name}.md").write_text("Skill: implement\n")
+            (data / f"runs/{name}.md").write_text("Skill: implement\n\n## Cost\n")
         lock.mkdir()
         failed = self.cli("run-stats.py", *self.args, check=False)
         self.assertNotEqual(failed.returncode, 0)
@@ -211,16 +217,19 @@ class RunStatsTest(unittest.TestCase):
         self.assertIn("Keep me", log)
         self.assertEqual(log.count("## Cost"), 1)
 
-    def test_pruning_counts_distinct_same_skill_logs_including_unfinished_runs(self):
+    def test_pruning_fires_on_every_fifth_retro_whatever_logs_exist(self):
         runs = self.project / "data/runs"
-        (runs / "other.md").write_text("Skill: implement-spec\n")
-        for count in range(2, 11):
-            (runs / f"{count}.md").write_text("Skill: implement\n\n## Friction log\n")
-            if count in (4, 5, 6, 10):
+        (runs / "example.md").unlink()
+        for name in ("o1", "o2", "o3", "o4"):
+            (runs / f"{name}.md").write_text("Skill: implement-spec\n\n## Cost\n")
+        for logs in (5, 6):
+            for path in runs.glob("r*"):
+                path.unlink()
+            for n in range(1, logs + 1):
+                (runs / f"r{n}.md").write_text("Skill: implement\n\n## Friction log\n")
+            for n in range(1, 6):
                 for attempt in range(2):
-                    with self.subTest(count=count, attempt=attempt):
-                        result = self.cli("run-stats.py", *self.args)
-                        lines = result.stdout.splitlines()
-                        self.assertEqual(
-                            lines.count("pruning due"), int(count in (5, 10))
-                        )
+                    with self.subTest(logs=logs, retro=n, attempt=attempt):
+                        args = ["data", f"r{n}", *self.sessions]
+                        lines = self.cli("run-stats.py", *args).stdout.splitlines()
+                        self.assertEqual(lines.count("pruning due"), int(n == 5))

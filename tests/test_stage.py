@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from datetime import date
 from pathlib import Path
@@ -20,6 +21,14 @@ SETTINGS = {"version": 1, "committed": True, "tracker": {"kind": "github", "tick
             "runData": ".claude/workflow-runs", "verifySkill": "verify-demo"}
 ENV = dict(os.environ)
 ENV.pop("CLAUDE_CODE_SESSION_ID", None)
+
+
+def blocked_on(lock):
+    """The pids /proc/locks shows waiting for the flock on this open file."""
+    inode = os.fstat(lock.fileno()).st_ino
+    with open("/proc/locks") as f:
+        return {int(fields[5]) for fields in map(str.split, f)
+                if fields[1] == "->" and fields[6].rsplit(":", 1)[1] == str(inode)}
 
 GOOD_HANDOFF = """# 7 handoff: next is build
 
@@ -97,6 +106,7 @@ class StageBase(unittest.TestCase):
 
 
 class StartTest(StageBase):
+    @unittest.skipUnless(os.path.exists("/proc/locks"), "needs /proc/locks to see who waits for the lock")
     def test_concurrent_session_cost_and_friction_updates(self):
         self.ok("start", "7")
         runs = Path(self.runs)
@@ -108,18 +118,19 @@ class StartTest(StageBase):
             [retro / "cost.py", runs.parent, "7", transcript],
             [retro / "log.py", "add", "7", "Build", "Delay", "Retry"],
         ]
+        before = (runs / "7.md").read_text()
         with (runs / "7.log.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             writers = [subprocess.Popen([sys.executable, "-I", *args], cwd=self.root, env=self.env,
                                         stdout=subprocess.DEVNULL) for args in commands]
-            for writer in writers:
-                try:
-                    writer.wait(timeout=0.4)
-                except subprocess.TimeoutExpired:
-                    pass
-            early = [args[0] for args, writer in zip(commands, writers) if writer.poll() is not None]
+            pids = {writer.pid for writer in writers}
+            deadline = time.time() + 30
+            while (blocked_on(lock) != pids and time.time() < deadline
+                   and all(writer.poll() is None for writer in writers)):
+                time.sleep(0.05)
+            self.assertEqual(blocked_on(lock), pids, "every writer waits for the log lock")
+            self.assertEqual((runs / "7.md").read_text(), before)
         self.assertEqual([writer.wait(timeout=15) for writer in writers], [0, 0, 0])
-        self.assertFalse(early, f"Wrote while locked: {early}")
         log = (runs / "7.md").read_text()
         self.assertIn("Sessions: s1, second", log)
         self.assertIn("## Cost", log)

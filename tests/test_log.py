@@ -2,10 +2,12 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 
 class RunLogTest(unittest.TestCase):
@@ -112,6 +114,19 @@ Skill: <the workflow skill running>
         result = self.cli("add", "52", "A|B", "first\r\nsecond | third", "1\nretry", "--type", "X|Y")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(r"| A\|B | X\|Y | first<br>second \| third | 1<br>retry |", self.log.read_text().splitlines())
+
+    def test_start_names_the_skill_it_was_given(self):
+        result = self.cli("start", "52", "--skill", "implement")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("\nSkill: implement\n", self.log.read_text())
+
+    def test_start_works_where_hard_links_are_refused(self):
+        sys.path.insert(0, str(self.script.parent))
+        import log
+        self.log.parent.mkdir(parents=True)
+        with mock.patch("os.link", side_effect=PermissionError("no hard links")):
+            self.assertTrue(log.start(self.log, "52", "demo", "session-1", "implement"))
+        self.assertIn("\nSkill: implement\n", self.log.read_text())
 
     def test_start_says_whether_it_created_the_log(self):
         first, second = self.start(), self.start()

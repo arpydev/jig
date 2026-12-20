@@ -1,3 +1,4 @@
+import datetime
 import fcntl
 import json
 import os
@@ -301,9 +302,22 @@ class DriveTest(RunRepo):
         path = os.path.join(self.runs, "s1.md")
         with open(path) as f:
             log = f.read()
-        self.assertIn("Skill: implement-spec", log)
-        self.assertIn("## Friction log", log)
-        self.assertIn("## Retro outcome", log)
+        with open(os.path.join(self.runs, "s1-state.json")) as f:
+            sessions = ", ".join(json.load(f)["sessions"])
+        self.assertEqual(log, f"""# s1: <summary>
+
+Started: {datetime.date.today()}  Repo: {os.path.basename(self.root)}
+Sessions: {sessions}
+Skill: implement-spec
+
+## Friction log
+| Step | Type | What happened | Cost |
+|---|---|---|---|
+
+## Retro outcome
+| Lesson | Fix went to | Change |
+|---|---|---|
+""")
 
     def test_start_waits_for_the_run_log_lock_before_writing_the_friction_log(self):
         os.makedirs(self.runs)

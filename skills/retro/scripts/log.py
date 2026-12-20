@@ -1,7 +1,7 @@
 """Manage a workflow run's friction log.
 
 Usage:
-  python3 -I log.py start RUN
+  python3 -I log.py start RUN [--skill SKILL]
   python3 -I log.py add RUN STEP WHAT COST [--type TYPE]
 """
 import argparse
@@ -32,11 +32,17 @@ HEADER = """## Friction log
 
 
 def start(path, run, repo, session, skill="<the workflow skill running>"):
+    path = Path(path)
     if path.is_file():
         return False
-    with TemporaryDirectory(dir=path.parent) as folder:
-        template = Path(folder) / path.name
-        with template.open("x", encoding="utf-8") as log:
+    try:
+        log = path.open("x", encoding="utf-8")
+    except FileExistsError:
+        if not path.is_file():
+            raise
+        return False
+    try:
+        with log:
             log.write(f"""# {run}: <summary>
 
 Started: {date.today()}  Repo: {repo}
@@ -49,12 +55,9 @@ Skill: {skill}
 | Lesson | Fix went to | Change |
 |---|---|---|
 """)
-        try:
-            os.link(template, path)
-        except FileExistsError:
-            if not path.is_file():
-                raise
-            return False
+    except BaseException:
+        path.unlink()
+        raise
     return True
 
 
@@ -96,7 +99,9 @@ def add(path, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("start").add_argument("run")
+    begin = commands.add_parser("start")
+    begin.add_argument("run")
+    begin.add_argument("--skill", default="<the workflow skill running>")
     entry = commands.add_parser("add")
     for name in ("run", "step", "what", "cost"):
         entry.add_argument(name)
@@ -114,7 +119,7 @@ def main():
         with log_lock(path):
             if args.command == "start":
                 session = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID") or "<session id>"
-                created = start(path, args.run, Path(root).name, session)
+                created = start(path, args.run, Path(root).name, session, args.skill)
                 print(f"{'created' if created else 'exists, unchanged'} {path}")
             else:
                 print(add(path, args))

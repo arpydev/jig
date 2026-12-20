@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Run the retro's reports for one run, oldest session first.
 
-Usage: python3 -I run-stats.py <runData> <run> <session id or .jsonl> [...]
+Usage: python3 -I run-stats.py <runData> <run> <session id or .jsonl>[=<phase>] [...]
+
+A `=<phase>` label reaches only cost.py, which uses it for a run with no state file.
 """
 
 from pathlib import Path
@@ -13,10 +15,17 @@ import lookups  # noqa: E402
 import timing  # noqa: E402
 
 
+def without_phase(session):
+    if "=" in session and not Path(session).is_file():
+        return session.rsplit("=", 1)[0]
+    return session
+
+
 def run_stats(argv):
-    lookups.main(argv[2:])
-    lookups.main(["--record", *argv])
-    timing.main(argv)
+    unlabelled = [*argv[:2], *map(without_phase, argv[2:])]
+    lookups.main(unlabelled[2:])
+    lookups.main(["--record", *unlabelled])
+    timing.main(unlabelled)
     cost.main(argv)
 
 
@@ -42,7 +51,7 @@ def report_pruning(run_data, run):
         )
         return
 
-    count = 1
+    retros_held = 1
     for path in (run_data / "runs").glob("*.md"):
         if (
             path.stem == run
@@ -50,17 +59,19 @@ def report_pruning(run_data, run):
             or timing.skill_of(run_data, path.stem) != skill
         ):
             continue
+        with path.open(encoding="utf-8") as log:
+            lines = [line.rstrip() for line in log]
         if path.stem.endswith(ARTIFACT_SUFFIXES):
-            with path.open(encoding="utf-8") as log:
-                header = log.readline()
-                if header.startswith(f"# {path.stem}:"):
-                    header = next((line for line in log if line.strip()), "")
-                if not header.startswith(("Started:", "Sessions:", "Skill:")):
-                    continue
-                if not any(line.rstrip() == "## Friction log" for line in log):
-                    continue
-        count += 1
-    if count % 5 == 0:
+            header = next((line for line in lines if line), "")
+            if header.startswith(f"# {path.stem}:"):
+                header = next((line for line in lines[1:] if line), "")
+            if not header.startswith(("Started:", "Sessions:", "Skill:")):
+                continue
+            if "## Friction log" not in lines:
+                continue
+        if "## Cost" in lines:
+            retros_held += 1
+    if retros_held % 5 == 0:
         print("pruning due")
 
 
