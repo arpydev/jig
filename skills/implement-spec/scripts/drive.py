@@ -966,11 +966,24 @@ def cmd_cleanup(run, branches):
         git("fetch", "-q", remote, cwd=run.main, check=False)
     if not exists(branch):
         return
-    if git("merge-base", "--is-ancestor", branch, base, cwd=run.main, check=False).returncode:
-        print(f"KEPT branch {branch}: {branch} isn't merged into {base}. Run cleanup --branches again once the PR "
-              f"is merged; after a squash merge, delete it by hand")
-    else:
+    if merged_into(run, branch, base):
         delete_branch(run, branch)
+    else:
+        print(f"KEPT branch {branch}: {branch} isn't merged into {base}. Run cleanup --branches again once the PR "
+              f"is merged")
+
+
+def merged_into(run, branch, base):
+    """Whether base holds branch's work: an ancestor (merge commit), or one squash of it (git cherry)."""
+    if not git("merge-base", "--is-ancestor", branch, base, cwd=run.main, check=False).returncode:
+        return True
+    fork = git("merge-base", base, branch, cwd=run.main, check=False).stdout.strip()
+    if not fork:
+        return False
+    squash = git("commit-tree", f"{branch}^{{tree}}", "-p", fork, "-m", "squash", cwd=run.main,
+                 check=False).stdout.strip()
+    cherry = git("cherry", base, squash, cwd=run.main, check=False)
+    return not cherry.returncode and cherry.stdout.startswith("-")
 
 
 def main(argv):

@@ -477,6 +477,22 @@ class SpeedupsTest(RunRepo):
         branches = git("branch", "--list", "claude/*", "--format=%(refname:short)", cwd=self.root).split()
         self.assertEqual(branches, ["claude/s1-2"])
 
+    def test_cleanup_branches_deletes_a_squash_merged_integration_branch_after_main_moves_on(self):
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
+        self.started_ticket("1")
+        self.ok("merge", "s1", "1", "--approved")
+        self.ok("done", "s1", "grade")
+        git("merge", "-q", "--squash", "claude/s1", cwd=self.root)
+        git("commit", "-q", "-m", "Squashed PR", cwd=self.root)
+        with open(os.path.join(self.root, "later.txt"), "w") as f:
+            f.write("later\n")
+        git("add", "later.txt", cwd=self.root)
+        git("commit", "-q", "-m", "Later work on main", cwd=self.root)
+        out = self.ok("cleanup", "s1", "--branches")
+        self.assertIn("deleted branch claude/s1", out)
+        branches = git("branch", "--list", "claude/*", "--format=%(refname:short)", cwd=self.root).split()
+        self.assertEqual(branches, [])
+
 
 class DiagramTest(RunRepo):
     """Plan and proof diagrams: graph files in the run's data folder, and a mismatch stops the merge."""
