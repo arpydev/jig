@@ -119,7 +119,10 @@ class CodeIndexTrialTest(unittest.TestCase):
     def test_retro_step_points_at_the_table_and_logs_index_misses(self):
         with open(os.path.join(ROOT, "skills", "retro", "SKILL.md"), encoding="utf-8") as f:
             text = f.read()
-        self.assertIn("lookups.py --record", text)
+        self.assertNotIn("lookups.py --record", text)
+        trial = next(line for line in text.splitlines() if line.startswith("- **Code index trial.**"))
+        self.assertRegex(trial, r"Only after they review it, run .*lookups\.py --checked <runData>")
+        self.assertEqual(text.count("lookups.py --checked"), 1)
         self.assertIn("code index check due", text)
         self.assertIn("<runData>/code-index.md", text)
         self.assertIn("the code index could have answered", text)
@@ -127,16 +130,18 @@ class CodeIndexTrialTest(unittest.TestCase):
     def test_retro_run_cost_step_runs_timing_on_the_same_sessions(self):
         with open(os.path.join(ROOT, "skills", "retro", "SKILL.md"), encoding="utf-8") as f:
             text = f.read()
-        self.assertIn("scripts/timing.py <runData> <run> <session ids or transcript paths…>", text)
+        self.assertEqual(text.count("scripts/run-stats.py <runData> <run> <session ids or transcript paths…>"), 1)
+        self.assertNotIn("scripts/timing.py", text)
+        self.assertNotIn("scripts/cost.py", text)
+        self.assertIn("oldest first", text)
         self.assertIn("<runData>/runs/<run>-timing.html", text)
         self.assertIn("Slower than usual", text)
 
     def test_retro_run_cost_step_makes_the_biggest_token_spender_a_candidate(self):
         with open(os.path.join(ROOT, "skills", "retro", "SKILL.md"), encoding="utf-8") as f:
-            step = next(line for line in f if "scripts/timing.py" in line)
-        self.assertIn("biggest token spender", step)
+            step = next(line for line in f if "<runData>/runs/<run>-timing.html" in line)
         self.assertIn("More tokens than usual", step)
-        self.assertIn("is a retro candidate, and so is the biggest token spender", step)
+        self.assertRegex(step, r"Treat .*the biggest token spender.* as retro candidates")
 
     def test_trial_dates_are_in_one_place(self):
         files = subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True, check=True).stdout.split()

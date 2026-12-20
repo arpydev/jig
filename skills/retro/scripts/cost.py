@@ -140,7 +140,10 @@ def main(argv):
     if len(argv) < 3:
         sys.exit("Usage: cost.py <runData> <run> <session id or .jsonl> [...]")
     run_data, run, args = os.path.expanduser(argv[0]), argv[1], argv[2:]
-    named = [a.rsplit("=", 1) if "=" in a else [a, None] for a in args]
+    named = [
+        a.rsplit("=", 1) if "=" in a and not os.path.isfile(a) else [a, None]
+        for a in args
+    ]
     paths = timing.lookups.resolve_transcripts([n[0] for n in named])
     given = {session_id(p): n[1] for p, n in zip(paths, named) if n[1]}
     section = table(rows(run_data, run, paths, given), guard_threshold())
