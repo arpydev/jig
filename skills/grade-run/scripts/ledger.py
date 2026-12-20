@@ -36,6 +36,7 @@ COLUMNS = ["Date", "Run", "Mode", "Gates", "C1", "C2", "C3", "C4", "C5", "C6", "
            "Mean", "Grader", "Dev", "Escaped", "Kind", "Notes"]
 MODES = ["interactive", "spec-to-pr"]
 KINDS = ["calibration", "counted"]
+BOT_LOGINS = {"vercel"}
 GRADER_PROMPT_START = "You are grading another AI agent's work"
 LEVEL = re.compile(r"\*\*Current autonomy level: (\d+)\.\*\*")
 
@@ -312,6 +313,12 @@ def first_line(text):
     return ((text or "").strip().splitlines() or [""])[0]
 
 
+def is_bot(author):
+    """gh gives no bot flag on PR comments and reviews, so also match the "[bot]" suffix and known app logins."""
+    login = author["login"]
+    return bool(author.get("is_bot")) or login.endswith("[bot]") or login in BOT_LOGINS
+
+
 def findings(pr):
     """Review comments worth a look: people's, plus bot comments that start "Bug:"."""
     out = []
@@ -320,7 +327,7 @@ def findings(pr):
     items += [({"login": c["user"]["login"], "is_bot": c["user"]["type"] == "Bot"}, c["body"], c["html_url"])
               for c in inline]
     for author, body, url in items:
-        if first_line(body) and (not author.get("is_bot") or first_line(body).startswith("Bug:")):
+        if first_line(body) and (not is_bot(author) or first_line(body).startswith("Bug:")):
             out.append(f"{author['login']}: {first_line(body)} ({url})")
     return out
 

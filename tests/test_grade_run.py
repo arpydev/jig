@@ -686,7 +686,8 @@ class EscapedTest(LedgerBase):
     def test_list_shows_last_five_with_pr_comments_and_bugs_after_the_merge(self):
         self.rows([str(10 + i) for i in range(6)])
         self.canned_pr(15, 40, comments=[("ann", False, "Wrong rounding\nmore"), ("ci", True, "Coverage 80%"),
-                                         ("bot", True, "Bug: null deref\nx")],
+                                         ("bot", True, "Bug: null deref\nx"), ("vercel", False, "[vc]: #abc"),
+                                         ("ci[bot]", False, "Deployed")],
                        inline=[("bob", False, "Typo here")],
                        bugs=[(77, "Crash after release", "2026-12-05T00:00:00Z"), (60, "Old thing", "2026-11-01T00:00:00Z")])
         for n in (11, 12, 13, 14):
@@ -699,7 +700,7 @@ class EscapedTest(LedgerBase):
         for want in ("https://x/pull/40", "MERGED", "ann: Wrong rounding", "https://x/c/0", "bot: Bug: null deref",
                      "bob: Typo here", "#77 Crash after release", "https://x/77"):
             self.assertIn(want, out)
-        for dropped in ("Coverage 80%", "Old thing", "more"):
+        for dropped in ("Coverage 80%", "Old thing", "more", "vercel", "[vc]", "Deployed"):
             self.assertNotIn(dropped, out)
 
     def test_non_github_tracker_says_check_by_hand(self):
