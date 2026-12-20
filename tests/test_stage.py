@@ -1,4 +1,5 @@
 """Tests for skills/implement/scripts/stage.py: one session per stage of an implement run."""
+import fcntl
 import json
 import os
 import shutil
@@ -6,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STAGE = os.path.join(CORE, "skills", "implement", "scripts", "stage.py")
@@ -94,6 +96,35 @@ class StageBase(unittest.TestCase):
 
 
 class StartTest(StageBase):
+    def test_concurrent_session_cost_and_friction_updates(self):
+        self.ok("start", "7")
+        runs = Path(self.runs)
+        transcript = runs / "s1.jsonl"
+        transcript.touch()
+        retro = Path(CORE) / "skills/retro/scripts"
+        commands = [
+            [STAGE, "start", "7", "--session", "second"],
+            [retro / "cost.py", runs.parent, "7", transcript],
+            [retro / "log.py", "add", "7", "Build", "Delay", "Retry"],
+        ]
+        with (runs / "7.log.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            writers = [subprocess.Popen([sys.executable, "-I", *args], cwd=self.root, env=self.env,
+                                        stdout=subprocess.DEVNULL) for args in commands]
+            for writer in writers:
+                try:
+                    writer.wait(timeout=0.4)
+                except subprocess.TimeoutExpired:
+                    pass
+            early = [args[0] for args, writer in zip(commands, writers) if writer.poll() is not None]
+        self.assertEqual([writer.wait(timeout=15) for writer in writers], [0, 0, 0])
+        self.assertFalse(early, f"Wrote while locked: {early}")
+        log = (runs / "7.md").read_text()
+        self.assertIn("Sessions: s1, second", log)
+        self.assertIn("## Cost", log)
+        self.assertIn("| Build |  | Delay | Retry |", log)
+
+
     def test_start_creates_state_and_friction_log_and_names_the_phase(self):
         out = self.ok("start", "7")
         self.assertEqual(self.state()["phase"], "grill")

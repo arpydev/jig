@@ -30,6 +30,7 @@ from glob import glob
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import timing  # noqa: E402
+from run_log_lock import log_lock  # noqa: E402
 
 CORE = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 CONTEXT_GUARD = os.path.join(CORE, "hooks", "context-guard.py")
@@ -121,17 +122,17 @@ def table(found, threshold):
 
 def write(run_data, run, section):
     path = os.path.join(run_data, "runs", f"{run}.md")
-    text = ""
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-    if SECTION.search(text):
-        text = SECTION.sub(lambda _: section + "\n", text, count=1)
-    else:
-        text = (text.rstrip("\n") + "\n\n" if text else "") + section
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
+    with log_lock(path):
+        text = ""
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+        if SECTION.search(text):
+            text = SECTION.sub(lambda _: section + "\n", text, count=1)
+        else:
+            text = (text.rstrip("\n") + "\n\n" if text else "") + section
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
     return path
 
 

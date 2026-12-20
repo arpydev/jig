@@ -245,5 +245,53 @@ class PackageTest(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(SKILL, other)), other)
 
 
+class PythonCliTest(unittest.TestCase):
+    def extract(self, *args):
+        with tempfile.TemporaryDirectory() as home:
+            skills = os.path.join(home, ".claude", "skills")
+            os.makedirs(skills)
+            installed = os.path.join(skills, "diagram")
+            os.symlink(SKILL, installed)
+            return run("python3", os.path.join(installed, "kinds/python-cli/scripts/extract.py"), *args)
+
+    def test_dispatch(self):
+        result = self.extract(fixture("python-cli/example.py"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        graph = json.loads(result.stdout)
+        self.assertEqual(graph["nodes"][0], {"id": "main", "label": "example.py"})
+        self.assertEqual({e["to"] for e in graph["edges"] if e["from"] == "main"},
+                         {"initialize", "update"})
+        self.assertNotIn("unused", [node["id"] for node in graph["nodes"]])
+
+    def test_operations(self):
+        result = self.extract(fixture("python-cli/example.py"), "--label", "read=Read source")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        graph = json.loads(result.stdout)
+        self.assertIn({"id": "read", "label": "Read source"}, graph["nodes"])
+        self.assertCountEqual([(e["from"], e["to"]) for e in graph["edges"]],
+                              [("main", "initialize"), ("main", "update"),
+                               ("update", "function:write"), ("function:write", "read"), ("function:write", "write"),
+                               ("initialize", "create"), ("initialize", "write"), ("update", "read"), ("update", "write")])
+
+    def test_path_open_operations(self):
+        result = self.extract(fixture("python-cli/path_open.py"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        graph = json.loads(result.stdout)
+        self.assertCountEqual([(e["from"], e["to"]) for e in graph["edges"]],
+                              [("main", "create"), ("main", "read"), ("main", "write")])
+
+    def test_invalid_input(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "input.py")
+            for source, message in [(None, "input.py"), ("def", "syntax"), ("", "main")]:
+                if source is not None:
+                    with open(path, "w") as f:
+                        f.write(source)
+                result = self.extract(path)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(message, result.stderr.lower())
+                self.assertEqual(result.stdout, "")
+
+
 if __name__ == "__main__":
     unittest.main()

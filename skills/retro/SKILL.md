@@ -13,7 +13,21 @@ Only change the developer's own workflow skills. Shared skills (a team's convent
 
 ## During the run: keep a friction log
 
-At the start of the run, create `<runData>/runs/<run>.md` (create the folder if it isn't there) using the template below. `<run>` is what the skill names it: the ticket key, the spec, the release version or the epic key. At the same time, if a session-renaming tool is available (`set_session_title` with `session_id: "self"` in the desktop app), rename the session to `<run>: <short summary>`; skip this if there isn't one. It matters because the developer finds past runs in the sidebar by that key and the app's own title often leaves it out. Add a line as soon as one of these happens, while the details are fresh:
+From the project repository, run `start` when the workflow begins. Replace `52` with the run name the workflow uses (ticket key, spec, release version or epic key).
+
+```sh
+python3 -I ~/.claude/skills/retro/scripts/log.py start 52
+```
+
+`start` creates the folder and standard log at `<runData>/runs/<run>.md`. Fill in any placeholders in a new log. An existing log stays unchanged, including one started by `implement` or `implement-spec`. If available, use `set_session_title` with `session_id: "self"` to name the session `<run>: <short summary>` so the developer can find it in the sidebar.
+
+As soon as friction occurs, use `add` with the run name, step, what happened and cost. Record only actual events. For example, a test timeout that required one retry would use this command.
+
+```sh
+python3 -I ~/.claude/skills/retro/scripts/log.py add 52 "Build" "Test runner timed out" "One retry" --type "Stall"
+```
+
+Omitting `--type` leaves the Type cell blank. When a category fits, use one of these names.
 
 - **Correction**: the developer corrected something you got wrong. Pushback that turns into a discussion (weighing scope, now or a follow-up, how much a point matters) is part of the work, not friction, so don't log it.
 - **Wrong assumption**: something you stated or relied on turned out false.
@@ -94,25 +108,7 @@ A fix that would help any project (a core skill, script, hook or `preferences.md
 - Record each lesson in `<runData>/learnings/<skill>.md`: one row per lesson, with the runs it came from and what was done. Once a lesson is in a script, check, skill, context file or `preferences.md` and that change is merged into its repository's main, move its row to `<runData>/applied/<skill>.md` (a fix left on an unmerged branch helps no later run; implement's `python3 ~/.claude/skills/implement/scripts/stage.py finish` refuses while one is open), so `learnings/` holds only lessons still waiting to recur.
 - If a lesson applies to several workflow skills, fix it in each one or here, and say which.
 
-## Templates
-
-`<runData>/runs/<run>.md`:
-
-```markdown
-# <run>: <summary>
-
-Started: <date>  Repo: <repo>
-Sessions: <session id>
-Skill: <the workflow skill running>
-
-## Friction log
-| Step | Type | What happened | Cost |
-|---|---|---|---|
-
-## Retro outcome
-| Lesson | Fix went to | Change |
-|---|---|---|
-```
+## Learnings and applied changes
 
 `<runData>/learnings/<skill>.md` and `<runData>/applied/<skill>.md`, if they aren't there yet:
 

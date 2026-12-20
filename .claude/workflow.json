@@ -1,5 +1,8 @@
 {
   "version": 1,
+  "ast": {
+    "python": "python3 -m ast"
+  },
   "committed": true,
   "tracker": {
     "kind": "github",

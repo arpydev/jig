@@ -63,6 +63,9 @@ from datetime import date
 HERE = os.path.dirname(os.path.realpath(__file__))
 SKILL = os.path.dirname(HERE)
 SKILLS = os.path.dirname(SKILL)
+sys.path.insert(0, os.path.join(SKILLS, "retro", "scripts"))
+from run_log_lock import log_lock  # noqa: E402
+
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
 DRIVE = os.path.join(SKILLS, "implement-spec", "scripts", "drive.py")
 KNOWLEDGE = os.path.join(SKILLS, "knowledge-map", "scripts", "knowledge.py")
@@ -199,7 +202,8 @@ def cmd_start(run, session, repo):
     note_phase(state, session)
     run.save(state)
     drive().mark_session(session, run.state_path)
-    note_session(run, session)
+    with log_lock(run.log_path):
+        note_session(run, session)
     phase = state["phase"]
     print(f"{run.spec}: {phase} phase (stage {state['stage']}). Read now: {READ[phase]}")
     if phase != "grill":
