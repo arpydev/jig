@@ -484,6 +484,12 @@ class PushNeedsPassingChecks(unittest.TestCase):
         self.assertIsNone(bash(self.H, f"git -C {self.repo} push", cwd="/tmp"))
         self.assertIsNone(bash(self.H, f"cd {self.repo} && git push", cwd="/tmp"))
 
+    def test_checks_run_without_the_flag_that_hides_stale_bytecode(self):
+        self.settings('test -z "$PYTHONDONTWRITEBYTECODE"')
+        r = subprocess.run([sys.executable, self.CHECKS_PY, self.repo], capture_output=True, text=True,
+                           env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_a_new_commit_needs_the_checks_again(self):
         self.run_checks()
         self.commit("b.txt", "two")

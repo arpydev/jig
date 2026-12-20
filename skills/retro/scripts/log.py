@@ -3,9 +3,11 @@
 Usage:
   python3 -I log.py start RUN [--skill SKILL]
   python3 -I log.py add RUN STEP WHAT COST [--type TYPE]
+  python3 -I log.py gaps RUN TRANSCRIPT...   list errored tool results (hook denials, shell errors) to check against the log
 """
 import argparse
 import fcntl
+import json
 import os
 import sys
 from contextlib import contextmanager
@@ -96,6 +98,37 @@ def add(path, args):
     return row
 
 
+def stalls(transcript):
+    """Tool results a transcript marks as errors (hook denials, shell errors), each cut to 160 characters."""
+    found = []
+    with open(transcript, encoding="utf-8") as lines:
+        for line in lines:
+            try:
+                content = json.loads(line).get("message", {}).get("content")
+            except (ValueError, AttributeError):
+                continue
+            for block in content if isinstance(content, list) else []:
+                if isinstance(block, dict) and block.get("type") == "tool_result" and block.get("is_error"):
+                    body = block.get("content")
+                    if isinstance(body, list):
+                        body = " ".join(b.get("text", "") for b in body if isinstance(b, dict))
+                    found.append(" ".join(str(body).split())[:160])
+    return found
+
+
+def gaps(path, transcripts):
+    """Lines for each errored tool result in the transcripts, then how many rows the friction log holds."""
+    rows = 0
+    if Path(path).is_file():
+        rows = sum(1 for row in Path(path).read_text(encoding="utf-8").splitlines()
+                   if row.startswith("| ") and not row.startswith(("| Step", "| Lesson")))
+    out = [f"{len(found)} errored tool result(s) in {name}" for name, found in
+           ((Path(t).name, stalls(t)) for t in transcripts)]
+    out += [f"  - {s}" for t in transcripts for s in stalls(t)]
+    out.append(f"friction log rows: {rows}. Each stall above with no row is a gap: add it, or say why it isn't friction.")
+    return out
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -106,6 +139,9 @@ def main():
     for name in ("run", "step", "what", "cost"):
         entry.add_argument(name)
     entry.add_argument("--type", default="")
+    gap = commands.add_parser("gaps")
+    gap.add_argument("run")
+    gap.add_argument("transcripts", nargs="+")
     args = parser.parse_args()
     if not args.run.strip() or Path(args.run).name != args.run or "\n" in args.run or "\r" in args.run:
         parser.error("run must be a single non-empty filename")
@@ -121,6 +157,8 @@ def main():
                 session = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID") or "<session id>"
                 created = start(path, args.run, Path(root).name, session, args.skill)
                 print(f"{'created' if created else 'exists, unchanged'} {path}")
+            elif args.command == "gaps":
+                print("\n".join(gaps(path, args.transcripts)))
             else:
                 print(add(path, args))
     except (OSError, ValueError) as error:

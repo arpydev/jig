@@ -57,7 +57,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/track-record/scripts/track_record.py` | What has the developer done across their work repositories, and how does it hold up? |
 | `skills/knowledge-map/scripts/knowledge.py` | How well does the developer know the area this work touches, and is their evidence still fresh? |
 | `skills/writing-for-agents/scripts/skill_overlap.py` | Which skills does the developer have, how often is each used, and which pairs look like a skill overlap? |
-| `skills/retro/scripts/log.py` | How do I start a friction log and add rows while preserving existing entries? |
+| `skills/retro/scripts/log.py` | How do I start a friction log, add rows while preserving existing entries, and list the errored tool results in the sessions that have no row (`gaps`)? |
 | `skills/retro/scripts/run-stats.py` | What did a run look up, how long did it take and where did its tokens go? Also records the code index trial row. |
 | `skills/retro/scripts/lookups.py` | Which lookups and actions did a run repeat that a script could do, and what did the run cost? |
 | `skills/retro/scripts/timing.py` | Where did a run's time go, by agent, phase, script and lane, and which script got slower? |

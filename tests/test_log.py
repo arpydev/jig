@@ -182,6 +182,19 @@ Skill: <the workflow skill running>
         self.assertIn("log.py start 52", result.stderr)
         self.assertFalse(self.log.exists())
 
+    def test_gaps_lists_errored_tool_results_and_counts_log_rows(self):
+        self.start()
+        self.cli("add", "52", "Plan", "Tool failed", "Retry")
+        transcript = self.repo / "session.jsonl"
+        results = [{"type": "tool_result", "is_error": True, "content": "PreToolUse:Bash hook error: denied"},
+                   {"type": "tool_result", "content": "fine"}]
+        transcript.write_text("not json\n" + json.dumps({"message": {"content": results}}) + "\n")
+        result = self.cli("gaps", "52", str(transcript))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("1 errored tool result(s) in session.jsonl", result.stdout)
+        self.assertIn("  - PreToolUse:Bash hook error: denied", result.stdout)
+        self.assertIn("friction log rows: 1.", result.stdout)
+
     def test_invalid_table_is_left_untouched(self):
         self.log.parent.mkdir(parents=True)
         for original in ("# No log", "## Friction log\n", "## Friction log\nNotes\n## Cost\n"):
