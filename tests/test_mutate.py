@@ -1,5 +1,6 @@
 """Exercise the installed break harness against a disposable project."""
 import json
+import os
 import signal
 import subprocess
 import tempfile
@@ -29,6 +30,9 @@ PRELUDE = ("import pathlib, sys, time\n"
            "broken = 'a - b' in t.split('def sub')[0]\n")
 
 
+CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in ("PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX")}
+
+
 def script(body):
     return ["python3", "-c", PRELUDE + body]
 
@@ -51,7 +55,7 @@ class MutateTest(unittest.TestCase):
     def run_mutate(self, breaks, *flags, command=UNITTEST):
         (self.proj / "breaks.json").write_text(json.dumps(breaks))
         return subprocess.run(["python3", "-I", self.script, "breaks.json", *flags, "--", *command],
-                              cwd=self.proj, capture_output=True, text=True)
+                              cwd=self.proj, capture_output=True, text=True, env=CLEAN_ENV)
 
     def row(self, out, name):
         return next(line for line in out.splitlines() if f"| {name} |" in line)
@@ -176,6 +180,11 @@ class MutateTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 1)
                 self.assertNotIn("Traceback", result.stderr)
                 self.assertEqual(self.target.read_text(), TARGET)
+
+    def test_python_bytecode_is_not_cached_so_a_same_size_break_is_seen(self):
+        result = self.run_mutate([ADD])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(list(self.proj.rglob("__pycache__")), [])
 
     def test_find_equal_to_replace_is_refused(self):
         result = self.run_mutate([dict(ADD, replace="a + b")])

@@ -8,7 +8,8 @@ in `file` (paths are relative to the current directory) and differ from `replace
 The command runs unbroken first and a red or hanging baseline is refused. Each break is then applied,
 the command run (stdout and stderr both read; a run past --timeout, 600s by default, counts as red),
 and the file restored from a backup copy, never git, and checked byte-identical, also on a crash,
-Ctrl-C or SIGTERM.
+Ctrl-C or SIGTERM. The command runs with PYTHONDONTWRITEBYTECODE=1: a same-size break made in the
+same second as the file's last write would otherwise be hidden by a stale .pyc and read green.
 Failed test names come from pytest (`FAILED`/`ERROR`/`SUBFAILED x::y`), unittest (`FAIL:`/`ERROR:`)
 and jest/vitest (`✕ name` or `× name`) lines; --failed <regex> replaces that (group 1, or the whole match, is the name).
 Prints a markdown break table, and writes it to --out too. Exit 1 when a break stays green, or
@@ -17,6 +18,7 @@ when no break went red at all (the harness is broken until one break is shown re
 import argparse
 import filecmp
 import json
+import os
 import re
 import shutil
 import signal
@@ -42,7 +44,8 @@ def fail(message):
 
 def run(command, timeout):
     try:
-        done = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=timeout)
+        done = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=timeout,
+                              env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
     except subprocess.TimeoutExpired:
         return None, ""
     return done.returncode, done.stdout + done.stderr
