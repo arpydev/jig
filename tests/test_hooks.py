@@ -497,6 +497,16 @@ class PushNeedsPassingChecks(unittest.TestCase):
         self.git("commit", "-q", "-m", "b")
         self.assertIsNone(self.push())
 
+    def test_a_commit_and_push_in_one_call_is_told_to_split(self):
+        with open(os.path.join(self.repo, "a.txt"), "w") as f:
+            f.write("two")
+        self.run_checks()
+        out = reason(self.H, "Bash", {"command": "git commit -qam b && git push origin main"}, self.repo)
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("commit in one call, then push in the next", out["permissionDecisionReason"])
+        self.assertNotIn("then push in the next", reason(self.H, "Bash", {"command": "git push origin main"},
+                                                         self.repo)["permissionDecisionReason"])
+
     def test_untracked_files_left_out_of_the_commit_do_not_block_the_push(self):
         with open(os.path.join(self.repo, "notes.md"), "w") as f:
             f.write("local only")
