@@ -15,7 +15,7 @@ There are two modes, and one rubric with a line for each where they differ:
 Scripts (paths relative to this skill's folder):
 
 - `scripts/transcript.py` renders transcripts for the grader.
-- `scripts/ledger.py add <grade report> --run <run> --mode interactive|spec-to-pr --kind calibration|counted [--dev <letter>] [--notes <text>]` copies the grader's scores into `<runData>/grades.md` word for word. `ledger.py level` prints the current autonomy level.
+- `scripts/ledger.py add --agent <grader agent id> --run <run> --mode interactive|spec-to-pr --kind calibration|counted [--dev <A-F> | --no-dev "<reason>"] [--notes <text>]` reads the grader's reply from its subagent transcript, saves it in `<runData>/runs/<run>-grade.md`, and copies its scores into `<runData>/grades.md` word for word. `ledger.py level` prints the current autonomy level.
 
 Run data (the prompt as sent, the grade report, the raw review) goes in `<runData>/runs/`, where `runData` comes from `python3 ~/.claude/skills/setup-workflow/scripts/settings.py get runData`. Before grading, run `settings.py steps retro` and read each file it prints: it names the project's standards for C5.
 
@@ -24,8 +24,8 @@ Run data (the prompt as sent, the grade report, the raw review) goes in `<runDat
 - **The grader starts with no context.** Use a new lean worker agent on Sonnet (the agent `settings.py get workerAgent` names, or the core's `worker` when it isn't set, with `model: "sonnet"`), never a fork, and never `SendMessage` to an agent from this run. Sonnet keeps the cost of reading a whole transcript down; if calibration shows it missing what the developer catches, raise that in the retro before changing the model back.
 - **It reads primary sources only:** the session transcript, the ticket, the diff and the independent reviewer's raw report. Never give it the plan, Claude's summaries, the friction log on its own, the retro, the orchestrator's view of how it went, the implementer's report on its own, or Claude's view of how the run went.
 - **Send the prompt below unchanged.** Only fill in the placeholders and keep the lines for this run's mode. Save the prompt as sent in `<runData>/runs/<run>-grade.md` so the developer can check it.
-- **Claude never changes a score.** The grader's report goes into `<runData>/runs/<run>-grade.md` word for word, and `ledger.py add` copies its scores into the ledger as given. Claude may add a "Claude's response" line under the report. The developer settles any dispute, and the ledger records who was right.
-- **The developer grades blind first.** Before showing the grader's result, ask the developer for their own letter (A to F) and one line on why. Record both with `--dev`. Interactive: every run, unless the developer says so for that run. Spec to PR: every ticket while calibrating, then every third graded ticket.
+- **Claude never changes a score.** `ledger.py add` takes the grader's reply from its transcript, so Claude never copies or writes the report; the script saves it in `<runData>/runs/<run>-grade.md` word for word and copies its scores into the ledger as given. Claude may add a "Claude's response" line under the report. The developer settles any dispute, and the ledger records who was right.
+- **The developer grades blind first.** Before showing the grader's result, ask the developer for their own letter (A to F) and one line on why. Record both with `--dev`. Interactive: every run, and `ledger.py add` refuses without `--dev`; when the developer says to skip it for that run, pass `--no-dev "<their reason>"` (logged as an override, Dev left blank). Spec to PR: every ticket while calibrating, then every third graded ticket.
 - **Missing evidence counts against Claude.** If the grader can't find proof that something was done, it scores it as not done.
 
 ## Prepare the sources
@@ -105,7 +105,7 @@ Read whatever the rubric needs, beyond the files named here, but no other file i
 
 ## Record the grade
 
-Save the report word for word, then run `ledger.py add <report> --run <run> --mode <mode> --kind <calibration|counted> [--dev <letter>] [--notes <text>]`. It reads only the part after `## Grader report`, and fails, writing nothing, if a score is missing or isn't a whole number 0 to 4. Fill in the escaped-defects column later (see below).
+Run `ledger.py add --agent <grader agent id> --run <run> --mode <mode> --kind <calibration|counted> [--dev <A-F> | --no-dev "<reason>"] [--notes <text>]`, with the id of the grader agent from the Agent call's result. It reads the last handback of `<claude home>/projects/*/*/subagents/agent-<id>.jsonl`, and fails, writing nothing, if there isn't exactly one such grader transcript with a handback, if a score is missing or isn't a whole number 0 to 4, or if an interactive run has neither `--dev` nor `--no-dev`. Fill in the escaped-defects column later (see below).
 
 ## Check earlier runs for escaped defects
 
