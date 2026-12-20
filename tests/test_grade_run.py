@@ -29,7 +29,7 @@ def run(*args, cwd=None, env=None):
     return subprocess.run([sys.executable, *args], capture_output=True, text=True, cwd=cwd, env=env)
 
 
-class LedgerTest(unittest.TestCase):
+class LedgerBase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = os.path.realpath(self.tmp.name)
@@ -69,6 +69,8 @@ class LedgerTest(unittest.TestCase):
     def grade_file(self, run_name="#2"):
         return os.path.join(self.root, ".claude", "workflow-runs", "runs", f"{run_name}-grade.md")
 
+
+class LedgerTest(LedgerBase):
     def test_add_creates_the_ledger_and_copies_scores_word_for_word(self):
         r = self.add()
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -622,6 +624,168 @@ class GraderReplyTest(unittest.TestCase):
         recs = subagent_records([{"type": "text", "text": GRADER_PROMPT}], ["x"])
         p = write_jsonl(self.tmp.name, "a.jsonl", recs)
         self.assertEqual(self.transcript.grader_reply(p), (GRADER_PROMPT, "x"))
+
+CLEAN = "Gates: none\n" + "".join(f"C{i} 3: ok\n" for i in range(1, 8)) + "Mean: 3.00\nGrade: B\n"
+FAKE_GH_ESCAPED = """#!/usr/bin/env python3
+import json, os, sys
+data = json.load(open(os.environ["FAKE_GH"]))
+key = " ".join(sys.argv[1:])
+if key not in data:
+    sys.stderr.write("fake gh: no canned answer for " + key + "\\n")
+    sys.exit(1)
+print(json.dumps(data[key]))
+"""
+JIRA = dict(SETTINGS, tracker={"kind": "jira", "project": "X", "tickets": "jira"})
+
+
+class EscapedTest(LedgerBase):
+    def setUp(self):
+        super().setUp()
+        self.bin = os.path.join(self.root, "bin")
+        os.makedirs(self.bin)
+        gh = os.path.join(self.bin, "gh")
+        with open(gh, "w") as f:
+            f.write(FAKE_GH_ESCAPED)
+        os.chmod(gh, 0o755)
+        self.canned = os.path.join(self.root, "gh.json")
+        self.gh = {}
+        self.env = dict(self.env, PATH=self.bin + os.pathsep + os.environ["PATH"], FAKE_GH=self.canned)
+        with open(self.report, "w") as f:
+            f.write(CLEAN)
+
+    def canned_pr(self, ticket, pr, state="MERGED", comments=(), inline=(), bugs=()):
+        g = self.gh
+        g[f"issue view {ticket} --json closedByPullRequestsReferences"] = {
+            "closedByPullRequestsReferences": [{"number": pr, "url": f"https://x/pull/{pr}"}]}
+        g[f"pr view {pr} --json number,url,state,mergedAt,comments,reviews"] = {
+            "number": pr, "url": f"https://x/pull/{pr}", "state": state, "mergedAt": "2026-12-01T00:00:00Z",
+            "comments": [{"author": {"login": a, "is_bot": b}, "body": body, "url": f"https://x/c/{i}"}
+                         for i, (a, b, body) in enumerate(comments)], "reviews": []}
+        g[f"api repos/{{owner}}/{{repo}}/pulls/{pr}/comments"] = [
+            {"user": {"login": a, "type": "Bot" if b else "User"}, "body": body, "html_url": f"https://x/i/{i}"}
+            for i, (a, b, body) in enumerate(inline)]
+        g[f"api repos/{{owner}}/{{repo}}/issues/{ticket}/timeline"] = [
+            {"event": "cross-referenced", "source": {"issue": {"number": n, "title": t, "html_url": f"https://x/{n}",
+                                                                 "created_at": when}}} for n, t, when in bugs]
+        with open(self.canned, "w") as f:
+            json.dump(g, f)
+
+    def rows(self, names):
+        for i, name in enumerate(names):
+            r = self.add(run_name=name, agent=f"g{i}")
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def row(self, run_name):
+        with open(self.ledger) as f:
+            return next(line for line in f if line.startswith(f"| 2026-11-24 | {run_name} |"))
+
+    def settings_jira(self):
+        with open(os.path.join(self.root, ".claude", "workflow.json"), "w") as f:
+            json.dump(JIRA, f)
+
+    def test_list_shows_last_five_with_pr_comments_and_bugs_after_the_merge(self):
+        self.rows([str(10 + i) for i in range(6)])
+        self.canned_pr(15, 40, comments=[("ann", False, "Wrong rounding\nmore"), ("ci", True, "Coverage 80%"),
+                                         ("bot", True, "Bug: null deref\nx"), ("vercel", False, "[vc]: #abc"),
+                                         ("ci[bot]", False, "Deployed")],
+                       inline=[("bob", False, "Typo here")],
+                       bugs=[(77, "Crash after release", "2026-12-05T00:00:00Z"), (60, "Old thing", "2026-11-01T00:00:00Z")])
+        for n in (11, 12, 13, 14):
+            self.canned_pr(n, 30 + n)
+        r = self.ledger_cmd("escaped")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = r.stdout
+        self.assertNotIn("run 10", out)
+        self.assertEqual(out.count("run 1"), 5)
+        for want in ("https://x/pull/40", "MERGED", "ann: Wrong rounding", "https://x/c/0", "bot: Bug: null deref",
+                     "bob: Typo here", "#77 Crash after release", "https://x/77"):
+            self.assertIn(want, out)
+        for dropped in ("Coverage 80%", "Old thing", "more", "vercel", "[vc]", "Deployed"):
+            self.assertNotIn(dropped, out)
+
+    def test_non_github_tracker_says_check_by_hand(self):
+        self.rows(["11"])
+        self.settings_jira()
+        r = self.ledger_cmd("escaped")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("check by hand", r.stdout)
+
+    def test_medium_zeroes_c1_regrades_and_notes_old_values(self):
+        self.rows(["10", "11"])
+        self.canned_pr(11, 41)
+        r = self.ledger_cmd("escaped", "11", "medium", "--ref", "#77")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        row = self.row("11")
+        self.assertIn("| 0 | 3 | 3 | 3 | 3 | 3 | 3 | 2.57 | C |", row)
+        self.assertIn("medium (#77)", row)
+        self.assertIn("C1 3->0, B->C: escaped medium", row)
+
+    def test_low_leaves_scores_and_other_rows_are_untouched(self):
+        self.rows(["10", "11"])
+        before = self.row("10")
+        self.canned_pr(11, 41)
+        r = self.ledger_cmd("escaped", "11", "low", "--ref", "#78")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("| 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3.00 | B |", self.row("11"))
+        self.assertIn("low (#78)", self.row("11"))
+        self.assertEqual(self.row("10"), before)
+
+    def test_second_defect_appends_and_c1_drops_once(self):
+        self.rows(["11"])
+        self.canned_pr(11, 41)
+        self.ledger_cmd("escaped", "11", "medium", "--ref", "#77")
+        r = self.ledger_cmd("escaped", "11", "high", "--ref", "#79")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        row = self.row("11")
+        self.assertIn("medium (#77); high (#79)", row)
+        self.assertEqual(row.count("C1 "), 1)
+        self.assertIn("| 0 | 3 | 3 | 3 | 3 | 3 | 3 | 2.57 | C |", row)
+
+    def test_high_warns_and_leaves_the_level(self):
+        self.rows(["11"])
+        self.canned_pr(11, 41)
+        r = self.ledger_cmd("escaped", "11", "high", "--ref", "#79")
+        self.assertIn("drops one level, confirm with the developer", r.stdout)
+        with open(self.ledger) as f:
+            self.assertIn("**Current autonomy level: 0.**", f.read())
+
+    def test_grader_missed_adds_a_note(self):
+        self.rows(["11"])
+        self.canned_pr(11, 41)
+        self.ledger_cmd("escaped", "11", "low", "--ref", "#78", "--grader-missed")
+        self.assertIn("grader missed", self.row("11"))
+
+    def test_none_marks_the_run_final(self):
+        self.rows(["11"])
+        self.canned_pr(11, 41)
+        r = self.ledger_cmd("escaped", "11", "none")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("| none |", self.row("11"))
+
+    def test_refuses_unmerged_unknown_run_and_missing_ref(self):
+        self.rows(["11"])
+        self.canned_pr(11, 41, state="OPEN")
+        before = open(self.ledger).read()
+        for args, word in ((("11", "medium", "--ref", "#1"), "#41"), (("99", "low", "--ref", "#1"), "99"),
+                           (("11", "low"), "--ref"), (("11", "none"), "#41")):
+            with self.subTest(args=args):
+                r = self.ledger_cmd("escaped", *args)
+                self.assertEqual(r.returncode, 1)
+                self.assertIn(word, r.stderr)
+        self.assertEqual(open(self.ledger).read(), before)
+
+    def test_non_github_tracker_records_and_asks_to_confirm_the_merge(self):
+        self.rows(["11"])
+        self.settings_jira()
+        r = self.ledger_cmd("escaped", "11", "low", "--ref", "PROJ-9")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("merge not checked: confirm the PR has merged", r.stdout)
+        self.assertIn("low (PROJ-9)", self.row("11"))
+
+    def test_ticket_is_the_last_number_in_the_run_name(self):
+        self.rows(["62-64-63"])
+        self.canned_pr(63, 50)
+        self.assertEqual(self.ledger_cmd("escaped", "62-64-63", "none").returncode, 0)
 
 
 if __name__ == "__main__":

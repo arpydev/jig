@@ -54,7 +54,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/implement/scripts/stage.py` | Which stage is a ticket run in, has the grill run its knowledge check, has this session's stage ended, is the handoff ready, and may the run close (no unmerged retro branch)? |
 | `skills/grade-run/scripts/transcript.py` | What did a run do, as plain text for the grader? |
 | `skills/grade-run/scripts/ticket.py` | What does the ticket being graded, and its parent, say? |
-| `skills/grade-run/scripts/ledger.py` | What grades has the project recorded, and what is the autonomy level? |
+| `skills/grade-run/scripts/ledger.py` | What grades has the project recorded, what is the autonomy level, and which runs had escaped defects? |
 | `skills/track-record/scripts/track_record.py` | What has the developer done across their work repositories, and how does it hold up? |
 | `skills/knowledge-map/scripts/knowledge.py` | How well does the developer know the area this work touches, and is their evidence still fresh? |
 | `skills/writing-for-agents/scripts/skill_overlap.py` | Which skills does the developer have, how often is each used, and which pairs look like a skill overlap? |
