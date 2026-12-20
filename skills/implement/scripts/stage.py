@@ -48,7 +48,7 @@ run-guard hook reads: until a session has one, it can't change code or commit in
 It also prints `jobs.py check` (core hooks/jobs.py), the developer's unfinished jobs; that never blocks.
 
 Files, all in <runData>/runs/: <ticket>-implement.json (the state), <ticket>.md (the friction
-log, retro's template) and <ticket>-handoff.md (the handoff, template in ../references/handoff.md).
+log, created by retro's log.py start) and <ticket>-handoff.md (the handoff, template in ../references/handoff.md).
 """
 import argparse
 import importlib.util
@@ -59,10 +59,15 @@ import shlex
 import subprocess
 import sys
 from datetime import date
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 SKILL = os.path.dirname(HERE)
 SKILLS = os.path.dirname(SKILL)
+sys.path.insert(0, os.path.join(SKILLS, "retro", "scripts"))
+import log as run_log  # noqa: E402
+from log import log_lock  # noqa: E402
+
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
 DRIVE = os.path.join(SKILLS, "implement-spec", "scripts", "drive.py")
 KNOWLEDGE = os.path.join(SKILLS, "knowledge-map", "scripts", "knowledge.py")
@@ -109,9 +114,9 @@ class Run:
 
     def __init__(self, repo, ticket):
         self.spec = ticket
-        main = os.path.dirname(os.path.dirname(setting(repo, "path")))
+        self.main = os.path.dirname(os.path.dirname(setting(repo, "path")))
         run_data = os.path.expanduser(setting(repo, "get", "runData"))
-        self.runs = os.path.join(run_data if os.path.isabs(run_data) else os.path.join(main, run_data), "runs")
+        self.runs = os.path.join(run_data if os.path.isabs(run_data) else os.path.join(self.main, run_data), "runs")
         self.state_path = self.file("implement.json")
         self.log_path = os.path.join(self.runs, f"{ticket}.md")
         self.handoff = self.file("handoff.md")
@@ -139,10 +144,7 @@ def brief(run, phase):
 
 
 def note_session(run, session):
-    if not os.path.exists(run.log_path):
-        with open(run.log_path, "w") as f:
-            f.write(f"# {run.spec}: <summary>\n\nStarted: {date.today().isoformat()}\nSessions: {session}\n"
-                    "Skill: implement\n\n## Friction log\n| Step | Type | What happened | Cost |\n|---|---|---|---|\n")
+    if run_log.start(Path(run.log_path), run.spec, os.path.basename(run.main), session, "implement"):
         return
     with open(run.log_path) as f:
         text = f.read()
@@ -199,7 +201,8 @@ def cmd_start(run, session, repo):
     note_phase(state, session)
     run.save(state)
     drive().mark_session(session, run.state_path)
-    note_session(run, session)
+    with log_lock(run.log_path):
+        note_session(run, session)
     phase = state["phase"]
     print(f"{run.spec}: {phase} phase (stage {state['stage']}). Read now: {READ[phase]}")
     if phase != "grill":

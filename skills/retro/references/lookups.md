@@ -4,9 +4,7 @@ If code or a live system can prove an answer, a script should work it out the sa
 
 ## After each run that explored
 
-1. List the run's exploration. Pass the session files from the friction log's `Sessions:` line, oldest first:
-   `python3 -I ~/.claude/skills/retro/scripts/lookups.py <file1> <file2> … > <scratchpad>/<run>-lookups.txt`
-   The file gives the totals (with the run cost line: tokens, minutes and code index queries), the workflow scripts that ran, then two lists with each call's result size: **Exploration** (reads) and **Actions** (every other call except file edits, workflow scripts and the app's own tools, so builds and test runs appear too). A `---` line marks each developer message. Result contents are never printed.
+1. Read the **Exploration** and **Actions** lists in `<scratchpad>/<run>-stats.txt`, saved by `run-stats.py` in the retro step. The report includes totals, tokens, minutes, code index queries and workflow script counts. Each call shows its result size without the contents. A `---` line marks each developer message. Actions include builds and test runs, and exclude edits, workflow scripts and the app's own tools.
 2. Group the exploration calls by the **question** they answered, not by tool. For example, "which PRs and repos belong to this ticket?", "what's on main since the last prod tag?", or "which handlers and stacks use this service?". Group the action calls by the **outcome** they reached, such as "assign a ticket in the tracker", "post test notes" or "deploy and check a personal stack". Leave out calls that were part of the work itself, such as reading the file you were about to edit, running the tests for your own change or committing it. Those can't be scripted.
 3. For each question or outcome, check the Scripts index of the core's and each pack's README first. If a script already answers it, the run should have used that script. That's a friction entry: the skill step doesn't point at the script, or the script's output was missing something.
 4. Update `<runData>/lookups.md` (shared by every workflow skill in the project). Add a run to a row when its question or outcome comes up again, and add a row for a new one. Write an action's row as its outcome. Write rows in general terms, never with a ticket's data in them.
@@ -35,4 +33,4 @@ When the script exists, set the row's status in `<runData>/lookups.md` to `Scrip
 
 ## Every fifth retro: unused scripts
 
-Run `lookups.py --scripts-only` over the sessions (ids or transcript paths) of the last five runs. A script that ran in none of them is a candidate for removal. Either its step no longer needs it, or the step doesn't point at it. Show the candidate in the pruning pass like any other cut.
+Run `python3 -I ~/.claude/skills/retro/scripts/lookups.py --scripts-only <session ids or transcript paths…>` across the last five runs. A script that ran in none of them is a candidate for removal. Either its step no longer needs it, or the step doesn't point at it. Show the candidate in the pruning pass like any other cut.

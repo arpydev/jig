@@ -88,6 +88,10 @@ import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 SKILLS = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(SKILLS, "retro", "scripts"))
+import log as run_log  # noqa: E402
+from log import log_lock  # noqa: E402
+
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
 LEDGER = os.path.join(SKILLS, "grade-run", "scripts", "ledger.py")
 DIAGRAM = os.path.join(SKILLS, "diagram", "scripts")
@@ -399,13 +403,8 @@ def bootstrap_edges(tickets, boot):
 
 def start_friction_log(run, sessions):
     path = friction_path(run)
-    if os.path.exists(path):
-        return
-    with open(path, "w") as f:
-        f.write(f"# {run.spec}: implement-spec run\n\nStarted: {datetime.date.today().isoformat()}  "
-                f"Repo: {os.path.basename(run.main)}\nSessions: {', '.join(sessions)}\nSkill: implement-spec\n\n"
-                "## Friction log\n| Step | Type | What happened | Cost |\n|---|---|---|---|\n\n"
-                "## Retro outcome\n| Lesson | Fix went to | Change |\n|---|---|---|\n")
+    with log_lock(path):
+        run_log.start(path, run.spec, os.path.basename(run.main), ", ".join(sessions), "implement-spec")
 
 
 def ticket_warnings(tickets, root):

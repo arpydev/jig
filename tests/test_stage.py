@@ -1,11 +1,15 @@
 """Tests for skills/implement/scripts/stage.py: one session per stage of an implement run."""
+import fcntl
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from datetime import date
+from pathlib import Path
 
 CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STAGE = os.path.join(CORE, "skills", "implement", "scripts", "stage.py")
@@ -17,6 +21,14 @@ SETTINGS = {"version": 1, "committed": True, "tracker": {"kind": "github", "tick
             "runData": ".claude/workflow-runs", "verifySkill": "verify-demo"}
 ENV = dict(os.environ)
 ENV.pop("CLAUDE_CODE_SESSION_ID", None)
+
+
+def blocked_on(lock):
+    """The pids /proc/locks shows waiting for the flock on this open file."""
+    inode = os.fstat(lock.fileno()).st_ino
+    with open("/proc/locks") as f:
+        return {int(fields[5]) for fields in map(str.split, f)
+                if fields[1] == "->" and fields[6].rsplit(":", 1)[1] == str(inode)}
 
 GOOD_HANDOFF = """# 7 handoff: next is build
 
@@ -94,6 +106,37 @@ class StageBase(unittest.TestCase):
 
 
 class StartTest(StageBase):
+    @unittest.skipUnless(os.path.exists("/proc/locks"), "needs /proc/locks to see who waits for the lock")
+    def test_concurrent_session_cost_and_friction_updates(self):
+        self.ok("start", "7")
+        runs = Path(self.runs)
+        transcript = runs / "s1.jsonl"
+        transcript.touch()
+        retro = Path(CORE) / "skills/retro/scripts"
+        commands = [
+            [STAGE, "start", "7", "--session", "second"],
+            [retro / "cost.py", runs.parent, "7", transcript],
+            [retro / "log.py", "add", "7", "Build", "Delay", "Retry"],
+        ]
+        before = (runs / "7.md").read_text()
+        with (runs / "7.log.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            writers = [subprocess.Popen([sys.executable, "-I", *args], cwd=self.root, env=self.env,
+                                        stdout=subprocess.DEVNULL) for args in commands]
+            pids = {writer.pid for writer in writers}
+            deadline = time.time() + 30
+            while (blocked_on(lock) != pids and time.time() < deadline
+                   and all(writer.poll() is None for writer in writers)):
+                time.sleep(0.05)
+            self.assertEqual(blocked_on(lock), pids, "every writer waits for the log lock")
+            self.assertEqual((runs / "7.md").read_text(), before)
+        self.assertEqual([writer.wait(timeout=15) for writer in writers], [0, 0, 0])
+        log = (runs / "7.md").read_text()
+        self.assertIn("Sessions: s1, second", log)
+        self.assertIn("## Cost", log)
+        self.assertIn("| Build |  | Delay | Retry |", log)
+
+
     def test_start_creates_state_and_friction_log_and_names_the_phase(self):
         out = self.ok("start", "7")
         self.assertEqual(self.state()["phase"], "grill")
@@ -105,6 +148,14 @@ class StartTest(StageBase):
         self.assertIn("Sessions: s1", log)
         self.assertIn("Skill: implement", log)
         self.assertIn("## Friction log", log)
+
+    def test_start_creates_the_log_from_the_retro_template(self):
+        self.ok("start", "7")
+        with open(os.path.join(self.runs, "7.md")) as f:
+            log = f.read()
+        self.assertEqual(log, f"# 7: <summary>\n\nStarted: {date.today()}  Repo: {os.path.basename(self.root)}\n"
+                         "Sessions: s1\nSkill: implement\n\n## Friction log\n| Step | Type | What happened | Cost |\n"
+                         "|---|---|---|---|\n\n## Retro outcome\n| Lesson | Fix went to | Change |\n|---|---|---|\n")
 
     def test_start_prints_the_unfinished_jobs(self):
         jobs = os.path.join(CORE, "hooks", "jobs.py")
