@@ -81,6 +81,20 @@ class Jobs(unittest.TestCase):
         self.assertNotIn("T-2", out)
         self.assertFalse(os.path.exists(os.path.join(self.root, "runs", "jobs.md")))
 
+    def test_runs_show_their_owner_and_branch(self):
+        runs = os.path.join(self.root, "runs", "proj", "runs")
+        os.makedirs(runs)
+        states = {"T-1": {"run": "T-1", "phase": "build",
+                          "owner": {"host": "codex", "branch": "t1-x", "worktree": "/w/t1"}},
+                  "T-2": {"run": "T-2", "phase": "plan", "owner": {"host": "claude", "branch": None, "worktree": None}}}
+        for name, state in states.items():
+            with open(os.path.join(runs, f"{name}-implement.json"), "w") as f:
+                json.dump(state, f)
+        out = self.ok("list")
+        self.assertIn("run T-1 at its build phase, owner codex on t1-x (/w/t1)", out)
+        self.assertIn("run T-2 at its plan phase, owner claude on main checkout", out)
+        self.assertEqual(self.jobs("remind", stdin="").returncode, 0)
+
     def test_remind_prints_session_context_and_never_fails(self):
         self.assertEqual(self.jobs("remind", stdin="").stdout, "", "nothing to remind, nothing printed")
         self.ok("add", "Land the audit", "--next", "merge the PR")

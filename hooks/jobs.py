@@ -120,7 +120,12 @@ def open_runs(cwd=None):
             except (OSError, ValueError):
                 continue
             if not s.get("finished"):
-                out.append(f"run {s.get('run') or os.path.basename(f)[:-15]} at its {s.get('phase', '?')} phase "
+                owner = s.get("owner") or {}
+                who = ""
+                if owner.get("host"):
+                    where = f"{owner['branch']} ({owner['worktree']})" if owner.get("branch") else "main checkout"
+                    who = f", owner {owner['host']} on {where}"
+                out.append(f"run {s.get('run') or os.path.basename(f)[:-15]} at its {s.get('phase', '?')} phase{who} "
                            f"(stage.py start resumes it; finish closes it)")
     return out
 
