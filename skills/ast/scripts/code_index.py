@@ -87,7 +87,7 @@ def digest(root, relative):
 def extract(root, language, files):
     script, _ = EXTRACTORS[language]
     try:
-        r = subprocess.run(["node", script], input=json.dumps({"root": root, "files": [os.path.join(root, f) for f in files]}),
+        r = subprocess.run([settings.node_command(), script], input=json.dumps({"root": root, "files": [os.path.join(root, f) for f in files]}),
                            stdout=subprocess.PIPE, text=True)
     except FileNotFoundError:
         settings.fail("code_index.py: node is not installed or not on PATH")
