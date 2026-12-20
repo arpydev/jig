@@ -106,7 +106,7 @@ The caller triages, not the reviewers. Check every finding yourself, and confirm
 Then two more checks:
 
 - **AC-to-proof table:** one row per acceptance criterion: the code that meets it and the test or output that proves it. Draft new wording for any ticket text the change made stale (dropped approaches, changed behaviour). Draft only: posting is the caller's outward step.
-- **Fixes made after the review:** re-break each new or changed guard, as in the break table in `../implement-spec/references/tests.md`, and show it fail without the fix.
+- **Fixes made after the review:** re-break each new or changed guard, with `python3 ~/.claude/skills/implement-spec/scripts/mutate.py` (rules in `../implement-spec/references/tests.md`), and show it fail without the fix.
 
 ## Why separate axes
 

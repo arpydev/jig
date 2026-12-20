@@ -21,6 +21,6 @@ A test only ever seen passing may just describe the code rather than guard it.
 
 A test that passes only because an older check already holds is a "must not change" test; prove it by breaking that older check.
 
-**Scripting the breaks:** capture stdout and stderr (some test runners report failures on stderr), anchor each break on text that appears once in the file, and run the formatter before the harness. Restore from the backup copy only, never with `git checkout` or `git restore`: the file also holds your uncommitted change. A table with no red at all means the harness is broken until one break has been shown red by hand.
+**Scripting the breaks:** run the formatter first, then `python3 ~/.claude/skills/implement-spec/scripts/mutate.py <breaks.json> -- <test command>`. It restores each file from a backup copy (never `git checkout` or `git restore`: the file also holds your uncommitted change) and exits 1 when a break stays green or none went red. A table with no red at all means the harness is broken until one break has been shown red by hand. The breaks file format and flags are in the script's opening comment.
 
 **Keep output short.** Every line of output is re-sent on each later turn. Run tests with a terse reporter and keep the tail (`set -o pipefail; <test command> 2>&1 | tail -40`). When something fails, re-run just that file for its full output. Keep `pipefail`, or a failing run reads as a pass.
