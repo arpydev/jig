@@ -280,6 +280,21 @@ class PythonCliTest(unittest.TestCase):
         self.assertCountEqual([(e["from"], e["to"]) for e in graph["edges"]],
                               [("main", "create"), ("main", "read"), ("main", "write")])
 
+    def test_open_modes_by_letter_and_only_on_path_receivers(self):
+        result = self.extract(fixture("python-cli/open_modes.py"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        graph = json.loads(result.stdout)
+        self.assertCountEqual([(e["from"], e["to"]) for e in graph["edges"] if e["from"] != "main"],
+                              [("binary", "read"), ("append", "write"), ("both", "write"), ("both", "read"),
+                               ("text", "write"), ("keyword", "write"), ("exclusive", "create"),
+                               ("exclusive", "read")])
+
+    def test_label_without_equals_is_refused(self):
+        result = self.extract(fixture("python-cli/example.py"), "--label", "foo")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("--label foo: expected ID=TEXT", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_invalid_input(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "input.py")

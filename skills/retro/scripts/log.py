@@ -22,10 +22,9 @@ HEADER = """## Friction log
 |---|---|---|---|"""
 
 
-def start(path, run, repo):
-    session = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID") or "<session id>"
+def start(path, run, repo, session, skill="<the workflow skill running>"):
     if path.is_file():
-        return
+        return False
     with TemporaryDirectory(dir=path.parent) as folder:
         template = Path(folder) / path.name
         with template.open("x", encoding="utf-8") as log:
@@ -33,7 +32,7 @@ def start(path, run, repo):
 
 Started: {date.today()}  Repo: {repo}
 Sessions: {session}
-Skill: <the workflow skill running>
+Skill: {skill}
 
 {HEADER}
 
@@ -46,6 +45,8 @@ Skill: <the workflow skill running>
         except FileExistsError:
             if not path.is_file():
                 raise
+            return False
+    return True
 
 
 def add(path, args):
@@ -75,6 +76,12 @@ def add(path, args):
             log.writelines(lines)
         updated.chmod(path.stat().st_mode & 0o777)
         updated.replace(path)
+    row = lines[index].rstrip("\r\n")
+    with path.open(encoding="utf-8", newline="") as log:
+        written = log.readlines()
+    if index >= len(written) or written[index].rstrip("\r\n") != row:
+        raise ValueError(f"read-back of {path} doesn't hold the row just added")
+    return row
 
 
 def main():
@@ -97,9 +104,11 @@ def main():
     try:
         with log_lock(path):
             if args.command == "start":
-                start(path, args.run, Path(root).name)
+                session = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID") or "<session id>"
+                created = start(path, args.run, Path(root).name, session)
+                print(f"{'created' if created else 'exists, unchanged'} {path}")
             else:
-                add(path, args)
+                print(add(path, args))
     except (OSError, ValueError) as error:
         parser.error(str(error))
 

@@ -19,7 +19,7 @@ From the project repository, run `start` when the workflow begins. Replace `52` 
 python3 -I ~/.claude/skills/retro/scripts/log.py start 52
 ```
 
-`start` creates the folder and standard log at `<runData>/runs/<run>.md`. Fill in any placeholders in a new log. An existing log stays unchanged, including one started by `implement` or `implement-spec`. If available, use `set_session_title` with `session_id: "self"` to name the session `<run>: <short summary>` so the developer can find it in the sidebar.
+`start` creates the folder and standard log at `<runData>/runs/<run>.md` and prints `created <path>`. Fill in any placeholders in a new log. An existing log stays unchanged, including one started by `implement` or `implement-spec`, and `start` prints `exists, unchanged <path>`. If available, use `set_session_title` with `session_id: "self"` to name the session `<run>: <short summary>` so the developer can find it in the sidebar.
 
 As soon as friction occurs, use `add` with the run name, step, what happened and cost. Record only actual events. For example, a test timeout that required one retry would use this command.
 
@@ -27,7 +27,7 @@ As soon as friction occurs, use `add` with the run name, step, what happened and
 python3 -I ~/.claude/skills/retro/scripts/log.py add 52 "Build" "Test runner timed out" "One retry" --type "Stall"
 ```
 
-Omitting `--type` leaves the Type cell blank. When a category fits, use one of these names.
+`add` prints the row as read back from the log, and fails if the read-back doesn't match. Omitting `--type` leaves the Type cell blank. When a category fits, use one of these names.
 
 - **Correction**: the developer corrected something you got wrong. Pushback that turns into a discussion (weighing scope, now or a follow-up, how much a point matters) is part of the work, not friction, so don't log it.
 - **Wrong assumption**: something you stated or relied on turned out false.

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 
 CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -136,6 +137,14 @@ class StartTest(StageBase):
         self.assertIn("Sessions: s1", log)
         self.assertIn("Skill: implement", log)
         self.assertIn("## Friction log", log)
+
+    def test_start_creates_the_log_from_the_retro_template(self):
+        self.ok("start", "7")
+        with open(os.path.join(self.runs, "7.md")) as f:
+            log = f.read()
+        self.assertEqual(log, f"# 7: <summary>\n\nStarted: {date.today()}  Repo: {os.path.basename(self.root)}\n"
+                         "Sessions: s1\nSkill: implement\n\n## Friction log\n| Step | Type | What happened | Cost |\n"
+                         "|---|---|---|---|\n\n## Retro outcome\n| Lesson | Fix went to | Change |\n|---|---|---|\n")
 
     def test_start_prints_the_unfinished_jobs(self):
         jobs = os.path.join(CORE, "hooks", "jobs.py")

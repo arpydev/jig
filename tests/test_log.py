@@ -113,6 +113,23 @@ Skill: <the workflow skill running>
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(r"| A\|B | X\|Y | first<br>second \| third | 1<br>retry |", self.log.read_text().splitlines())
 
+    def test_start_says_whether_it_created_the_log(self):
+        first, second = self.start(), self.start()
+        self.assertEqual(first.stdout, f"created {self.log}\n")
+        self.assertEqual(second.stdout, f"exists, unchanged {self.log}\n")
+
+    def test_add_prints_the_row_it_wrote(self):
+        self.assertEqual(self.start().returncode, 0)
+        result = self.cli("add", "52", "Build", "a|b", "Retry", "--type", "Stall")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "| Build | Stall | a\\|b | Retry |\n")
+
+    def test_backslash_before_pipe_cannot_split_the_row(self):
+        self.assertEqual(self.start().returncode, 0)
+        result = self.cli("add", "52", "Build", r"a\|b", "Retry")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(r"| Build |  | a\\\|b | Retry |", self.log.read_text().splitlines())
+
     def test_failed_start_can_be_retried(self):
         result = subprocess.run(
             ["sh", "-c", 'ulimit -f 0 && exec "$@"', "sh", "python3", "-I", self.script, "start", "52"],

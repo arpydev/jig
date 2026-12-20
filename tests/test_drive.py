@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import re
@@ -303,6 +304,26 @@ class DriveTest(RunRepo):
         self.assertIn("Skill: implement-spec", log)
         self.assertIn("## Friction log", log)
         self.assertIn("## Retro outcome", log)
+
+    def test_start_waits_for_the_run_log_lock_before_writing_the_friction_log(self):
+        os.makedirs(self.runs)
+        path = os.path.join(self.runs, "s1.md")
+        with open(os.path.join(self.runs, "s1.log.lock"), "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            starter = subprocess.Popen([sys.executable, DRIVE, "start", "s1", "--tickets", self.tickets,
+                                        "--base", "main", "--repo", self.root],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ENV)
+            deadline = time.time() + 30
+            while not os.path.exists(os.path.join(self.runs, "s1-state.json")) and time.time() < deadline:
+                time.sleep(0.05)
+            time.sleep(0.5)
+            self.assertIsNone(starter.poll())
+            self.assertFalse(os.path.exists(path))
+            with open(path, "w") as f:
+                f.write("# s1: written by another session\n")
+        self.assertEqual(starter.wait(timeout=30), 0)
+        with open(path) as f:
+            self.assertEqual(f.read(), "# s1: written by another session\n")
 
     def test_notes_reach_status_by_kind(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
