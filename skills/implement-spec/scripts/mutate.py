@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Break harness: apply each deliberate break, run the tests, show which went red, restore the file.
 
-  mutate.py <breaks.json> [--only <name>] [--failed <regex>] [--out <file>] -- <test command>
+  mutate.py <breaks.json> [--only <name>] [--failed <regex>] [--out <file>] [--timeout <s>] -- <test command>
 
 <breaks.json> is a JSON list of {"name", "file", "find", "replace"}. `find` must occur exactly once
-in `file` (paths are relative to the current directory); one edit per break.
-The command runs unbroken first and a red baseline is refused. Each break is then applied, the
-command run (stdout and stderr both read), and the file restored from a backup copy, never git,
-and checked byte-identical, also on a crash or Ctrl-C.
-Failed test names come from pytest (`FAILED x::y`), unittest (`FAIL:`/`ERROR:`) and jest/vitest
-(`✕ name`) lines; --failed <regex> replaces that (group 1, or the whole match, is the name).
+in `file` (paths are relative to the current directory) and differ from `replace`; one edit per break.
+The command runs unbroken first and a red or hanging baseline is refused. Each break is then applied,
+the command run (stdout and stderr both read; a run past --timeout, 600s by default, counts as red),
+and the file restored from a backup copy, never git, and checked byte-identical, also on a crash,
+Ctrl-C or SIGTERM.
+Failed test names come from pytest (`FAILED`/`ERROR`/`SUBFAILED x::y`), unittest (`FAIL:`/`ERROR:`)
+and jest/vitest (`✕ name` or `× name`) lines; --failed <regex> replaces that (group 1, or the whole match, is the name).
 Prints a markdown break table, and writes it to --out too. Exit 1 when a break stays green, or
 when no break went red at all (the harness is broken until one break is shown red by hand).
 """
@@ -24,7 +25,13 @@ import sys
 import tempfile
 from pathlib import Path
 
-DEFAULT_FAILED = (r"^\s*FAILED (\S+::\S+)", r"^(?:FAIL|ERROR): (\S+)", r"^\s*\u2715 (.+?)(?: \(\d+ ?ms\))?$")
+DEFAULT_FAILED = (
+    r"^\s*(?:SUB)?(?:FAILED|ERROR)(?:\(.*?\))? (\S+::.+?)(?: - .*)?$",
+    r"^(?:FAIL|ERROR): (\S+)",
+    r"^\s*[\u2715\u00d7] (.+?)(?: \(?\d+ ?ms\)?)?$",
+)
+DEFAULT_TIMEOUT = 600
+SIGNALS = {signal.SIGINT, signal.SIGTERM}
 HEADER = "| Break | Result | Tests that went red |\n|---|---|---|"
 
 
@@ -33,8 +40,11 @@ def fail(message):
     sys.exit(1)
 
 
-def run(command):
-    done = subprocess.run(command, capture_output=True, text=True, errors="replace")
+def run(command, timeout):
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None, ""
     return done.returncode, done.stdout + done.stderr
 
 
@@ -70,20 +80,26 @@ def load_breaks(path, only):
         count = data.count(item["find"].encode())
         if item["find"] == "" or count != 1:
             fail(f"break {name}: find matches {count} times in {item['file']}, need exactly 1")
+        if item["find"] == item["replace"]:
+            fail(f"break {name}: find and replace are the same, so nothing would break")
     return breaks
 
 
-def run_break(item, command, patterns, backup_dir):
+def run_break(item, command, patterns, backup_dir, timeout):
     target = Path(item["file"])
     backup = Path(backup_dir) / "backup"
     shutil.copy2(target, backup)
     try:
         target.write_bytes(target.read_bytes().replace(item["find"].encode(), item["replace"].encode(), 1))
-        code, output = run(command)
+        code, output = run(command, timeout)
     finally:
+        pending = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
         shutil.copy2(backup, target)
+        signal.pthread_sigmask(signal.SIG_SETMASK, pending)
         if not filecmp.cmp(backup, target, shallow=False):
             fail(f"{target} differs from its backup after break {item['name']}")
+    if code is None:
+        return "red (timed out)", ""
     if code == 0:
         return "green", ""
     names = failed_names(output, patterns)
@@ -110,14 +126,19 @@ def main(argv):
     parser.add_argument("--only")
     parser.add_argument("--failed")
     parser.add_argument("--out")
+    parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)
     args = parser.parse_args(argv[:split])
     command = argv[split + 1:]
     if not command:
         fail("no test command after --")
+    if args.timeout <= 0:
+        fail("--timeout must be more than 0 seconds")
     patterns = (args.failed,) if args.failed else DEFAULT_FAILED
 
     breaks = load_breaks(args.breaks, args.only)
-    code, output = run(command)
+    code, output = run(command, args.timeout)
+    if code is None:
+        fail(f"baseline timed out after {args.timeout:g}s; raise --timeout or fix the hang")
     if code != 0:
         tail = "\n".join(output.splitlines()[-20:])
         fail(f"baseline is red; the tests must pass before any break.\n{tail}")
@@ -125,7 +146,7 @@ def main(argv):
     rows = []
     with tempfile.TemporaryDirectory() as backup_dir:
         for item in breaks:
-            result, names = run_break(item, command, patterns, backup_dir)
+            result, names = run_break(item, command, patterns, backup_dir, args.timeout)
             rows.append((item["name"], result, names))
     text = table(rows)
     print(text)

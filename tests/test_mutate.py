@@ -177,6 +177,50 @@ class MutateTest(unittest.TestCase):
                 self.assertNotIn("Traceback", result.stderr)
                 self.assertEqual(self.target.read_text(), TARGET)
 
+    def test_find_equal_to_replace_is_refused(self):
+        result = self.run_mutate([dict(ADD, replace="a + b")])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("add-minus", result.stderr)
+        self.assertIn("same", result.stderr)
+
+    def test_hanging_break_times_out_as_red_and_file_restored(self):
+        body = "if broken:\n    time.sleep(30)\n"
+        result = self.run_mutate([ADD], "--timeout", "1", command=script(body))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("red (timed out)", self.row(result.stdout, "add-minus"))
+        self.assertEqual(self.target.read_bytes(), TARGET.encode())
+
+    def test_hanging_baseline_is_refused(self):
+        result = self.run_mutate([ADD], "--timeout", "1", command=script("time.sleep(30)\n"))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("timed out", result.stderr)
+
+    def test_bad_timeout_is_refused(self):
+        result = self.run_mutate([ADD], "--timeout", "0")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("more than 0", result.stderr)
+
+    def test_other_runner_lines_parsed(self):
+        lines = {
+            "vitest": "  \\u00d7 renders thing 3ms",
+            "pytest id with spaces": "FAILED t.py::test_a[a b] - assert 1 == 2",
+            "pytest error": "ERROR t.py::test_fixture - RuntimeError",
+            "pytest subtest": "SUBFAILED(x=1) t.py::test_sub - assert 0",
+        }
+        expect = {
+            "vitest": "renders thing",
+            "pytest id with spaces": "t.py::test_a[a b]",
+            "pytest error": "t.py::test_fixture",
+            "pytest subtest": "t.py::test_sub",
+        }
+        for kind, line in lines.items():
+            with self.subTest(kind=kind):
+                body = f"if broken:\n    print('{line}')\nsys.exit(1 if broken else 0)\n"
+                result = self.run_mutate([ADD], command=script(body))
+                row = self.row(result.stdout, "add-minus")
+                self.assertIn(expect[kind], row)
+                self.assertNotIn("names not parsed", row)
+
     def test_only_runs_one_break(self):
         result = self.run_mutate([ADD, SUB], "--only", "sub-plus")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -212,7 +256,9 @@ class MutateTest(unittest.TestCase):
 
     def test_unittest_summary_line_is_not_a_test_name(self):
         result = self.run_mutate([ADD])
-        self.assertNotIn("failures=", self.row(result.stdout, "add-minus"))
+        row = self.row(result.stdout, "add-minus")
+        self.assertIn("red", row)
+        self.assertNotIn("failures=", row)
 
     def test_unittest_error_lines_parsed(self):
         body = ("if broken:\n"
