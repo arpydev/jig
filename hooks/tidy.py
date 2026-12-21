@@ -63,6 +63,15 @@ def default_branch(repo):
     return "main"
 
 
+def mid_operation(path):
+    """True while a rebase or bisect is stopped in this worktree: its detached HEAD is in use."""
+    for name in ("rebase-merge", "rebase-apply", "BISECT_LOG"):
+        where = git(path, "rev-parse", "--git-path", name)
+        if where and os.path.exists(os.path.join(path, where)):
+            return True
+    return False
+
+
 def base_ref(repo, default):
     return f"origin/{default}" if git(repo, "rev-parse", "--verify", "--quiet", f"origin/{default}") else default
 
@@ -129,6 +138,10 @@ class Repo:
             if t["branch"] in (None, self.default):
                 head = git(t["path"], "rev-parse", "HEAD")
                 why = "merged" if head and ok(self.path, "merge-base", "--is-ancestor", head, self.base) else None
+                if not why and not t["branch"] and head and not mid_operation(t["path"]):
+                    out = git(self.path, "branch", "--contains", head, "--format=%(refname:short)") or ""
+                    branches = [b for b in out.split("\n") if b and not b.startswith("(")]
+                    why = f"on branch {branches[0]}" if branches else None
             else:
                 why = self.done(t["branch"])
             if why:

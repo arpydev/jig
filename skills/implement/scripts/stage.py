@@ -68,6 +68,8 @@ SKILL = os.path.dirname(HERE)
 SKILLS = os.path.dirname(SKILL)
 sys.path.insert(0, os.path.join(SKILLS, "retro", "scripts"))
 import log as run_log  # noqa: E402
+sys.path.insert(0, HERE)
+from worktree import adopt, check_run_data, current_place, fail, git_out  # noqa: E402
 from log import log_lock  # noqa: E402
 
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
@@ -86,16 +88,12 @@ READ = {
     "review": os.path.join(SKILL, "references", "review.md"),
     "retro": "the retro skill's steps",
 }
+STAGE_MODEL = {"A": "opus", "B": "sonnet", "C": "sonnet", "D": "opus"}
 HANDOFF_MAX_BYTES = 6000
 HOSTS = ["claude", "codex"]
 LATE = PHASES.index("review")
 CODEX_LATE = ("Codex doesn't run the review phase or later (#68): a Codex-owned run hands over to Claude when it "
               "advances to review, and --take can't override that")
-
-
-def fail(msg):
-    print(f"stage.py: {msg}", file=sys.stderr)
-    sys.exit(1)
 
 
 def log_override(rule, reason, session, command):
@@ -153,12 +151,19 @@ def place_text(state):
 
 def brief(run, phase, state=None):
     owner = (state or {}).get("owner") or {}
-    where = owner.get("worktree") or "the repository"
     host = (state or {}).get("next_host") or owner.get("host") or "claude"
+    where = ("a new app worktree (`start` moves the run there)" if host == "claude"
+             else owner.get("worktree") or "the repository")
     return (f"Continue implement for {run.spec} at the {phase} phase. Run `python3 {SCRIPT} start {run.spec}` "
-            f"from {where}, then read {run.handoff} and {run.log_path}. Next host: {host}; {place_text(state)}.")
+            f"in {where}, then read {run.handoff} and {run.log_path}. Next host: {host}; {place_text(state)}.")
 
 
+def session_args(state, phase):
+    """The session-start arguments for the next stage (Claude host only)."""
+    owner = (state or {}).get("owner") or {}
+    if ((state or {}).get("next_host") or owner.get("host") or "claude") != "claude":
+        return ""
+    return f"\ncontext: fresh, model: {STAGE_MODEL[STAGE_OF[phase]]}"
 def detect_host(env, flag=None):
     """The host running this command: --host, else CODEX_THREAD_ID (codex) xor CLAUDECODE=1 (claude)."""
     if flag:
@@ -168,23 +173,6 @@ def detect_host(env, flag=None):
         return "codex" if codex else "claude"
     fail(f"can't tell which host runs this ({'both' if codex else 'neither'} of CODEX_THREAD_ID and CLAUDECODE=1 "
          "are set); pass --host claude|codex")
-
-
-def git_out(path, *args):
-    r = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True)
-    return r.stdout.rstrip() if r.returncode == 0 else None
-
-
-def current_place(repo):
-    """{branch, worktree} when <repo> is a linked worktree; None in the main checkout or outside git."""
-    top = git_out(repo, "rev-parse", "--show-toplevel")
-    listing = git_out(repo, "worktree", "list", "--porcelain")
-    if not top or not listing:
-        return None
-    main = listing.splitlines()[0].removeprefix("worktree ")
-    if os.path.realpath(top) == os.path.realpath(main):
-        return None
-    return {"branch": git_out(repo, "rev-parse", "--abbrev-ref", "HEAD"), "worktree": os.path.realpath(top)}
 
 
 def own(state, session, host, take, ticket, repo):
@@ -210,15 +198,18 @@ def own(state, session, host, take, ticket, repo):
             state["handovers"].append({"from": owner["host"], "to": host, "phase": state["phase"],
                                        "reason": take or "named next host"})
             owner["host"], took = host, True
+    live = [s for s in state["hosts"] if s != session and not ended(state, s)]
+    new_session = session not in state["hosts"]
     state["hosts"][session] = host
-    note_place(state, repo, took)
+    note_place(state, repo, took, adopt_ok=new_session, live=live)
     if take and host != named:
         log_override("take-run", take, session, f"start {ticket}: {was} -> {host}")
 
 
-def note_place(state, repo, may_move, phase=None):
+def note_place(state, repo, may_move, phase=None, adopt_ok=False, live=()):
     """Record the branch and worktree the first time a command runs in a linked worktree; after that refuse
-    another worktree, except the next host's first start, which may move the run to its own worktree."""
+    another worktree, except the next host's first start, which may move the run to its own worktree, and a
+    session new to the run, which adopts it into its own fresh worktree."""
     here = current_place(repo)
     owner = state.get("owner")
     if not owner:
@@ -233,6 +224,12 @@ def note_place(state, repo, may_move, phase=None):
     elif here["worktree"] != owner["worktree"]:
         if may_move and here["branch"] == owner["branch"]:
             owner["worktree"] = here["worktree"]
+            return
+        if adopt_ok and live:
+            fail(f"session {live[0]} hasn't ended and still works on {owner['branch']} in {owner['worktree']}. "
+                 "Advance or finish it there first; adopting now would detach its worktree.")
+        if adopt_ok:
+            adopt(owner, here, repo)
             return
         fail(f"this run builds on branch {owner['branch']} in {owner['worktree']}, and this is {here['worktree']} "
              f"({here['branch']}). Work in the recorded worktree. After a handover the next host's first `start` on "
@@ -290,6 +287,7 @@ def upstream_drift(repo):
 
 
 def cmd_start(run, session, repo, host, take):
+    check_run_data(run, repo)
     os.makedirs(run.runs, exist_ok=True)
     if os.path.exists(run.state_path):
         state = run.load()
@@ -607,7 +605,7 @@ def require_handoff(run, state, phase, why):
 
 def handover(run, phase, state):
     return (f"Handoff OK. Offer the fresh session with this brief (a fresh context, never a fork or an old "
-            f"session):\n{brief(run, phase, state)}\nThe stage-guard hook now blocks every other tool in this session.")
+            f"session):\n{brief(run, phase, state)}{session_args(state, phase)}\nThe stage-guard hook now blocks every other tool in this session.")
 
 
 def cmd_check(run):
@@ -615,7 +613,7 @@ def cmd_check(run):
     problems = handoff_problems(run, state["phase"])
     if problems:
         fail("handoff not ready:\n- " + "\n- ".join(problems))
-    print(f"Handoff OK ({os.path.getsize(run.handoff)} bytes). Brief for the fresh session:\n{brief(run, state['phase'], state)}")
+    print(f"Handoff OK ({os.path.getsize(run.handoff)} bytes). Brief for the fresh session:\n{brief(run, state['phase'], state)}{session_args(state, state['phase'])}")
 
 
 def cmd_stay(run, session):

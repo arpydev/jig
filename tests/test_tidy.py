@@ -174,6 +174,37 @@ class ListAndApply(TidyBase):
         self.assertFalse(os.path.exists(wt))
         self.assertEqual(self.git("branch", "--show-current"), "main")
 
+    def test_a_clean_detached_worktree_whose_head_is_on_a_branch_is_listed_then_removed(self):
+        self.branch("claude/b")
+        wt = self.worktree("old", "claude/b")
+        self.git("checkout", "-q", "--detach", cwd=wt)
+        self.assertIn(f"worktree {wt} (detached): on branch claude/b", self.tidy())
+        self.tidy("--apply")
+        self.assertFalse(os.path.exists(wt))
+        self.assertIn("claude/b", self.branches())
+
+    def test_a_detached_worktree_whose_head_is_on_no_branch_is_kept(self):
+        self.branch("claude/b")
+        wt = self.worktree("old", "claude/b")
+        self.git("checkout", "-q", "--detach", cwd=wt)
+        self.git("commit", "-q", "--allow-empty", "-m", "only here", cwd=wt)
+        self.assertNotIn(wt, self.tidy())
+
+    def test_a_detached_worktree_in_the_middle_of_a_bisect_is_kept(self):
+        self.branch("claude/b")
+        wt = self.worktree("old", "claude/b")
+        self.git("checkout", "-q", "--detach", cwd=wt)
+        self.git("bisect", "start", cwd=wt)
+        self.assertNotIn(wt, self.tidy())
+
+    def test_a_dirty_detached_worktree_on_a_branch_is_kept(self):
+        self.branch("claude/b")
+        wt = self.worktree("old", "claude/b")
+        self.git("checkout", "-q", "--detach", cwd=wt)
+        with open(os.path.join(wt, "a.txt"), "w") as f:
+            f.write("x")
+        self.assertNotIn(wt, self.tidy())
+
     def test_a_prunable_worktree_is_pruned(self):
         self.branch("claude/a")
         wt = self.worktree("gone", "claude/a")
