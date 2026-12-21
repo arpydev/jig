@@ -473,8 +473,10 @@ def report(paths, scripts_only=False, scripts=None):
 
 def resolve_transcripts(args):
     """Each argument as a transcript path: an existing file as is, a bare session id as the one
-    `<projects>/*/<id>.jsonl` (projects is $CLAUDE_PROJECTS_DIR or ~/.claude/projects). Exits on no match or several."""
+    `<projects>/*/<id>.jsonl` (projects is $CLAUDE_PROJECTS_DIR or ~/.claude/projects) or a Codex thread id as the one
+    `$CODEX_HOME/sessions/*/*/*/rollout-*-<id>.jsonl` (CODEX_HOME defaults to ~/.codex). Exits on no match or several."""
     projects = os.environ.get("CLAUDE_PROJECTS_DIR") or os.path.expanduser("~/.claude/projects")
+    codex = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
     resolved, missing = [], []
     for arg in args:
         if os.path.isfile(arg):
@@ -483,6 +485,7 @@ def resolve_transcripts(args):
             missing.append(arg)
         else:
             found = sorted(glob(os.path.join(escape(projects), "*", escape(arg) + ".jsonl")))
+            found += sorted(glob(os.path.join(escape(codex), "sessions", "*", "*", "*", f"rollout-*-{escape(arg)}.jsonl")))
             if len(found) > 1:
                 sys.exit(f"Session id {arg} matches {len(found)} transcripts: {', '.join(found)}")
             if found:

@@ -178,6 +178,36 @@ class LookupsTest(unittest.TestCase):
             lookups.resolve_transcripts(["abc-123"])
         self.assertIn("abc-123 matches 2 transcripts", str(raised.exception))
 
+    def codex_home(self, *rollouts):
+        root = tempfile.mkdtemp()
+        for day, thread in rollouts:
+            folder = os.path.join(root, "sessions", "2026", "12", day)
+            os.makedirs(folder, exist_ok=True)
+            open(os.path.join(folder, f"rollout-2026-12-{day}T10-00-00-{thread}.jsonl"), "w").close()
+        os.environ["CODEX_HOME"] = root
+        self.addCleanup(os.environ.pop, "CODEX_HOME")
+        return root
+
+    def test_resolve_turns_a_codex_thread_id_into_its_rollout(self):
+        self.projects()
+        root = self.codex_home(("20", "019b-aaaa"), ("21", "019b-bbbb"))
+        self.assertEqual(lookups.resolve_transcripts(["019b-bbbb"]),
+                         [os.path.join(root, "sessions", "2026", "12", "21", "rollout-2026-12-21T10-00-00-019b-bbbb.jsonl")])
+
+    def test_resolve_ambiguous_codex_thread_id_fails_loudly(self):
+        self.projects()
+        self.codex_home(("20", "019b-aaaa"), ("21", "019b-aaaa"))
+        with self.assertRaises(SystemExit) as raised:
+            lookups.resolve_transcripts(["019b-aaaa"])
+        self.assertIn("019b-aaaa matches 2 transcripts", str(raised.exception))
+
+    def test_resolve_unknown_id_still_fails_when_codex_has_other_threads(self):
+        self.projects()
+        self.codex_home(("20", "019b-aaaa"))
+        with self.assertRaises(SystemExit) as raised:
+            lookups.resolve_transcripts(["nope-999"])
+        self.assertIn("No such transcript: nope-999", str(raised.exception))
+
     def test_missing_transcript_fails_loudly(self):
         run = subprocess.run([sys.executable, "-I", os.path.join(HERE, "lookups.py"), "/no/such.jsonl"],
                              capture_output=True, text=True)
