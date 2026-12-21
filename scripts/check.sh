@@ -13,6 +13,15 @@ python3 skills/setup-workflow/scripts/parallel_tests.py tests || failed+=(tests)
 ruff check . || failed+=(ruff)
 git ls-files -z '*.sh' ':!:**/upstream/**' | xargs -0 shellcheck || failed+=(shellcheck)
 
+if command -v cargo >/dev/null; then
+  cargo fmt --check || failed+=(rustfmt)
+  cargo clippy --all-targets -- -D warnings || failed+=(clippy)
+  cargo test -q || failed+=(cargo-test)
+  python3 scripts/bench.py --check || failed+=(bench)
+else
+  echo "cargo is not installed: skipping the Rust checks and bench.py --check (https://rustup.rs)"
+fi
+
 if [ ${#failed[@]} -gt 0 ]; then
   echo "FAILED: ${failed[*]}"
   exit 1
