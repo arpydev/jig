@@ -90,6 +90,20 @@ _Avoid_: evidence chart, diff diagram
 The developer's own record across their work repositories, worked out from git, gh, the knowledge map and the grade ledger on each run, by the `track-record` skill. Kept in `~/.claude/report/` as a page and a CV-safe snapshot; the only hand-kept part is one impact line per PR.
 _Avoid_: performance review, stats
 
+**Enforced**
+A guarantee the host blocks before the action happens even if the agent never calls Jig, shown by a probe: the stand-in hook logged a deny and the effect is absent. A model refusal without the hook firing is not enforced.
+_Avoid_: guaranteed, blocked
+
+**Advisory**
+A guarantee that rests on instructions or driver checks the agent must choose to run, such as `stage.py`, unless a host hook calls it.
+_Avoid_: soft, best-effort
+
+**Unsupported**
+A guarantee the host cannot give: the stand-in hook logged a deny or ask and the effect happened anyway, or the data Jig needs is not supplied.
+
+**Unverified**
+A guarantee no probe settled: the run failed, the hook never fired on the probed action, or the effect could not be told.
+
 **Break table**
 A table from `mutate.py`, one row per deliberate break, showing which tests went red. Proves each new test catches something real.
 _Avoid_: mutation report

@@ -72,6 +72,32 @@ A rule is any command that prints one breach per line. The ratchet keeps a per-f
 
 **Why:** the retro can add a rule to existing code without fixing every old breach first, and the count can only fall.
 
+### What Codex 0.179.0 can enforce (#68)
+
+Probed with `scripts/codex_probe.py --live` in unattended `codex exec` (`approval_policy=never`, `workspace-write`), stand-in hooks only, pinned to Codex 0.179.0. Interactive Codex is unverified.
+
+| Guarantee | Claude hook it stands for | Codex 0.179.0 |
+|---|---|---|
+| Direct edits | docs-guard | enforced |
+| Shell commands | inline-guard | enforced |
+| Commits | git-guard | enforced |
+| Pushes | git-guard | enforced |
+| Outward approval | outbound-guard | unsupported |
+| Session identity | stage-guard | advisory |
+| Isolated grading | run-guard | advisory |
+| Transcript access | context-guard | advisory |
+
+- Reproduce: `python3 scripts/codex_probe.py` (offline table, nothing run), `python3 scripts/codex_probe.py --live --out table.md` (needs a Codex login; the login is copied, mode 0600, into a temporary `CODEX_HOME` for the run and removed after, and the table header shows the Codex version that ran). A run that fails, times out or never fires the hook is `unverified`, not `unsupported`. Sandbox limits can also stop an effect, so `enforced` means the hook logged a deny and the effect is absent, with no no-hook control run.
+- Source for the hook interface: the [official Codex hooks page](https://developers.openai.com/codex/hooks). It treats tool hooks as a guardrail rather than a complete boundary, and hosted tools such as web search never reach them.
+- A PreToolUse hook blocks `apply_patch` and Bash (deny by JSON or exit 2). `ask` is not supported: the call goes ahead, so any guard that asks the developer (outbound-guard) can only deny or allow on Codex.
+- Session identity (`session_id`, `CODEX_THREAD_ID`), a subagent with a fresh context (`fork_turns:"none"`) and `transcript_path` exist, but Jig must choose to use them: advisory.
+- Hooks need trust by hash. The probes pass `--dangerously-bypass-hook-trust` because the docs don't say where trust is stored; unattended runs need a way to pre-trust the real guards.
+- Recommended first Codex scope: build and verify phases, with the ported git, edit and shell guards as Codex hooks; review, the PR and outward actions stay on Claude.
+- Blocks unattended work: outward approval, until Codex supports `ask`; and hook trust, since a new or changed hook is skipped until trusted and the probes only ran by bypassing it.
+- Open for #69: whether interactive Codex enforces the same; how to pre-trust hooks without the bypass flag; whether the real `stage.py` can be called from a Codex hook to make session identity enforced; the transcript format is documented as unstable.
+
+**Why:** a guarantee only counts as enforced when the host stopped the action and a probe showed it, so porting effort goes where it holds.
+
 ### References are checked
 
 A test fails when a skill names a script, reference file, step file or skill that doesn't exist.
