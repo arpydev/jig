@@ -1,0 +1,191 @@
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+CORE = Path(__file__).resolve().parents[1]
+SETUP = CORE / "scripts/codex_setup.py"
+
+
+class CodexSetup(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.home = self.root / "codex home"
+        self.home.mkdir()
+        self.config = self.home / "hooks.json"
+        self.original = {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "true"}]}]}}
+        self.config.write_text(json.dumps(self.original))
+        self.env = dict(os.environ, CODEX_HOME=str(self.home), HOME=str(self.root),
+                        CLAUDE_HOME=str(self.root / ".claude"), CODEX_THREAD_ID="sample")
+        self.repo = self.root / "other project"
+        self.git(self.root, "init", "-q", str(self.repo))
+        (self.repo / ".claude").mkdir()
+        (self.repo / ".claude/workflow.json").write_text('{"runData":"runs"}')
+
+    def git(self, cwd, *args):
+        subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", *args],
+                       cwd=cwd, check=True, capture_output=True, env=self.env)
+
+    def setup_cli(self, action, repo=None, script=SETUP, status=0):
+        result = subprocess.run([sys.executable, "-I", script, action], cwd=repo or self.repo,
+                                env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+        return result.stdout + result.stderr
+
+    def commands(self):
+        return [item["command"] for group in json.loads(self.config.read_text())["hooks"]["PreToolUse"]
+                for item in group["hooks"] if item["command"] != "true"]
+
+    def test_opt_in(self):
+        saved = [self.home / "config.toml", self.root / ".claude/settings.json",
+                 self.root / ".claude/workflow-packs", self.root / ".claude/preferences.md",
+                 self.repo / "runs/runs/sample-implement.json"]
+        for path in saved:
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_text("preserve")
+        pack = self.root / "installed pack"
+        pack.mkdir()
+        (self.root / ".claude/workflow-packs").write_text(str(pack))
+        before = {path: path.read_bytes() for path in saved}
+        self.assertIn("/hooks", self.setup_cli("install"))
+        first = self.config.read_bytes()
+        self.setup_cli("install")
+        self.assertEqual(first, self.config.read_bytes())
+        self.assertEqual(len(self.commands()), 1)
+        self.assertIn(str(self.repo), shlex.split(self.commands()[0]))
+        self.assertEqual(set(json.loads(first)["hooks"]),
+                         {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse"})
+        self.setup_cli("remove")
+        self.setup_cli("remove")
+        self.assertEqual(json.loads(self.config.read_text()), self.original)
+        for path in saved:
+            self.assertEqual(path.read_bytes(), before[path])
+
+    def replay(self, command, repo, tool="pwd", source="cli", **fields):
+        transcript = self.root / "events"
+        transcript.write_text(json.dumps({"type": "session_meta", "payload": {"id": "sample", "source": source}}))
+        payload = dict(hook_event_name="PreToolUse", cwd=str(repo), session_id="sample",
+                       transcript_path=str(transcript), tool_name="Bash", tool_input={"command": tool})
+        result = subprocess.run(shlex.split(command), input=json.dumps(payload | fields), text=True,
+                                cwd=repo, env=self.env, capture_output=True, check=True)
+        return json.loads(result.stdout or "{}").get("hookSpecificOutput", {})
+
+    def test_scoped_delivery(self):
+        self.setup_cli("install")
+        other, = self.commands()
+        self.assertEqual(self.replay(other, CORE, "touch denied"), {})
+        self.setup_cli("install", CORE)
+        other, jig = self.commands()
+        self.assertEqual(self.replay(jig, self.repo, "touch denied"), {})
+        self.assertEqual(self.replay(jig, CORE, "touch denied")["permissionDecision"], "deny")
+        linked = self.root / "linked"
+        linked.mkdir()
+        gitdir = self.repo / ".git/worktrees/linked"
+        gitdir.mkdir(parents=True)
+        (gitdir / "commondir").write_text("../..")
+        (linked / ".git").write_text(f"gitdir: {gitdir}\n")
+        self.assertEqual(self.replay(other, linked), {})
+        for fields in [dict(source="exec"), dict(agent_id="worker"), dict(transcript_path=None)]:
+            self.assertEqual(self.replay(other, linked, **fields)["permissionDecision"], "deny")
+        self.setup_cli("remove", CORE)
+        self.assertEqual(self.commands(), [other])
+
+    def test_local_update(self):
+        upstream = self.root / "upstream"
+        for folder in ("scripts", "hooks"):
+            shutil.copytree(CORE / folder, upstream / folder, ignore=shutil.ignore_patterns("__pycache__"))
+        self.git(upstream, "init", "-q")
+        self.git(upstream, "add", ".")
+        self.git(upstream, "commit", "-qm", "initial")
+        clone = self.root / "clone"
+        self.git(self.root, "clone", "-q", str(upstream), str(clone))
+        cli = clone / "scripts/codex_setup.py"
+        self.setup_cli("install", script=cli)
+        old, = self.commands()
+        self.assertEqual(self.replay(old, self.repo), {})
+        first = self.config.read_bytes()
+        self.env["CODEX_HOME"] = str(self.root / "second")
+        self.setup_cli("update", script=cli, status=1)
+        self.assertFalse((self.root / "second/hooks.json").exists())
+        self.setup_cli("install", script=cli)
+        self.env["CODEX_HOME"] = str(self.home)
+        with (upstream / "scripts/codex_events.py").open("a") as stream:
+            stream.write("\n")
+        self.git(upstream, "commit", "-qam", "update")
+        self.git(clone, "pull", "--ff-only")
+        self.assertEqual(self.replay(old, self.repo)["permissionDecision"], "deny")
+        self.setup_cli("update", script=cli)
+        new, = self.commands()
+        self.assertNotEqual(old, new)
+        self.assertNotEqual(self.config.read_bytes(), first)
+        self.assertEqual(self.replay(new, self.repo), {})
+        self.assertIn(old, (self.root / "second/hooks.json").read_text())
+
+    def test_doctor(self):
+        self.assertIn("missing", self.setup_cli("doctor", status=1))
+        self.setup_cli("install")
+        report = self.setup_cli("doctor", status=1)
+        self.assertIn("offline replay passed", report)
+        self.assertIn("worker delivery unverified", report)
+        self.assertIn("automation blocked", report)
+        self.assertIn("/hooks", report)
+        config = json.loads(self.config.read_text())
+        config["hooks"]["SessionStart"] *= 2
+        self.config.write_text(json.dumps(config))
+        self.assertIn("SessionStart", self.setup_cli("doctor", status=1))
+        self.setup_cli("update")
+        self.assertIn("offline replay passed", self.setup_cli("doctor", status=1))
+        self.config.write_text("{")
+        self.setup_cli("install", status=1)
+        self.assertEqual(self.config.read_text(), "{")
+
+    def test_resume_without_approval(self):
+        self.setup_cli("install")
+        command, = self.commands()
+        runs = self.repo / "runs/runs"
+        runs.mkdir(parents=True)
+        state = {"sessions": ["sample"], "run": "fixture", "phase": "build",
+                 "owner": {"worktree": str(self.repo), "branch": "topic", "host": "codex"}}
+        (runs / "fixture-implement.json").write_text(json.dumps(state))
+        before = (runs / "fixture-implement.json").read_bytes()
+        result = self.replay(command, self.repo, "gh pr create --body private-draft")
+        reason = result["permissionDecisionReason"]
+        self.assertIn("stage.py start fixture", reason)
+        self.assertIn("fixture-handoff.md", reason)
+        self.assertIn("build", reason)
+        self.assertIn("topic", reason)
+        self.assertNotIn("private-draft", reason)
+        self.assertNotIn("Approve only", reason)
+        self.assertNotIn("--take", reason)
+        self.assertEqual(before, (runs / "fixture-implement.json").read_bytes())
+        notice = self.replay(command, self.repo, hook_event_name="SessionStart", tool_name=None)
+        self.assertIn("automation blocked", notice["additionalContext"])
+        notice = self.replay(command, self.repo, hook_event_name="SessionStart", transcript_path=None)
+        self.assertIn("Claude", notice["additionalContext"])
+
+    def test_missing_controls(self):
+        self.setup_cli("install")
+        cmd, = self.commands()
+        settings = self.repo / ".claude/workflow.json"
+        settings.write_text("null")
+        self.assertEqual(self.replay(cmd, self.repo)["permissionDecision"], "deny")
+        self.setup_cli("update", status=1)
+        settings.write_text("{}")
+        pack = self.root / "pack/hooks"
+        pack.mkdir(parents=True)
+        (pack / "hooks.json").write_text(json.dumps({"files": ["outbound-checks/sample.py"]}))
+        home = Path(self.env["CLAUDE_HOME"])
+        home.mkdir()
+        (home / "workflow-packs").write_text(str(pack.parent))
+        self.assertIn("sample.py", self.setup_cli("doctor", status=1))
+        self.assertEqual(self.replay(cmd, self.repo)["permissionDecision"], "deny")
+        self.setup_cli("remove")
+        self.assertEqual(json.loads(self.config.read_text()), self.original)

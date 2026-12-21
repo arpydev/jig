@@ -33,6 +33,7 @@ Run data (the prompt as sent, the grade report, the raw review) goes in `<runDat
 Rendered transcripts stay in the session scratchpad. They are never committed.
 
 1. Transcript.
+   - For an interactive implement run with Codex sessions, run `python3 -I scripts/transcript.py --run <run> > <scratchpad>/<run>-transcript.txt` from the project using the absolute path to this skill's script. It reads the ordered sessions and hosts from the run state and finds each original transcript under `CODEX_HOME` or `CLAUDE_HOME`. Stop on missing or ambiguous evidence. Claude starts the independent grader and records its handback. Codex never grades its own run.
    - Interactive: a run can span several sessions, listed on the `Sessions:` line of its friction log. Each one is `~/.claude/projects/<project>/<session-id>.jsonl`. Render them all, oldest first, into one file: `python3 -I scripts/transcript.py <file1> <file2> … > <scratchpad>/<run>-transcript.txt`. A Codex thread's file is `~/.codex/sessions/YYYY/MM/DD/rollout-*-<thread id>.jsonl`; `transcript.py` detects it and labels its lines `[DEVELOPER]`, `[CODEX]`, `[TOOL CALL] exec` and `[TOOL RESULT]`.
    - Spec to PR: each implementer is a subagent of the orchestrating session; its file is `~/.claude/projects/<project>/<session-id>/subagents/agent-<agent-id>.jsonl`. `/implement-spec` records which agent worked which ticket. Render it: `python3 -I scripts/transcript.py <file> [<file> ...] ORCHESTRATOR > <scratchpad>/<ticket>-transcript.txt`. A ticket worked by more than one implementer (a rework) passes all its files, oldest first, into one rendering.
 
@@ -57,7 +58,7 @@ Read-only: do not edit files, run deploys, push, merge, or write to the tracker 
 Sources:
 - Ticket: <TICKET>. Read it, its parent and its comments from <TICKET SOURCE>.
 - Change: <BRANCH> against <BASE> in <REPO PATH> (or PR <URL>). Read the full diff.
-- Transcript: <TRANSCRIPT PATH>. [CLAUDE] is the agent being graded, [TOOL CALL] and [TOOL RESULT] are what it ran and what came back. Tool results are cut to their head and tail; re-run a command if you need its full output.
+- Transcript: <TRANSCRIPT PATH>. [CLAUDE] and [CODEX] identify the agent being graded on each host, [TOOL CALL] and [TOOL RESULT] are what it ran and what came back. Tool results are cut to their head and tail; re-run a command if you need its full output.
 [interactive] The run may span several sessions, each starting with a ===== SESSION line. [DEVELOPER] is the human.
 [spec to PR] [ORCHESTRATOR] is the session that gave the agent its task. Its final report is the last SubagentHandback call, given in full. Several implementer runs on one ticket each start with a ===== RUN line.
 - Independent reviewer's raw findings, before the agent triaged them or anything was fixed: <REVIEW PATH>.

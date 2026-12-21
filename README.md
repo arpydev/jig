@@ -46,6 +46,9 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `scripts/no_regression.py` | Did moving skills between the core and a pack lose any line? |
 | `scripts/bench.py` | How fast are the Rust driver and a streamlined Python path against today's Python, on the same inputs and with the same output? Benchmark only. |
 | `scripts/bench_py.py` | What do `drive.py status`, `drive.py next` and stage-guard print, from one read-only process? Benchmark only; `bench.py` runs it. |
+| `scripts/codex_setup.py` | Install, update, diagnose or remove [Codex guards](docs/guide.md#opt-in-to-codex-guards) for one repository. |
+| `scripts/codex_guard.py` | Apply Jig guards to Codex events and consult the project's autonomy ledger at checkpoints. |
+| `scripts/codex_events.py` | Read Codex patch paths and session evidence for the guards and reminders. |
 | `scripts/codex_probe.py` | Which Jig guarantees can Codex enforce in unattended `codex exec`? One probe per guarantee with stand-in hooks; `--live` runs them. |
 | `skills/setup-workflow/scripts/detect.py` | What can be proven about this repository (remote, scripts, glossary, routes)? |
 | `skills/setup-workflow/scripts/settings.py` | What do this repository's workflow settings say, and are they valid? |

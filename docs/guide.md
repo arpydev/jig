@@ -82,6 +82,32 @@ It checks that every entry in the core's and each installed pack's `hooks/hooks.
 
 If the offline check passes and the smoke test doesn't, the hooks are registered but not delivered: look for a project or managed setting that overrides them.
 
+### Opt in to Codex guards
+
+From Jig or another repository with `.claude/workflow.json`, set `JIG` to the absolute path of a stable Jig checkout. Run these commands in a terminal.
+
+```bash
+python3 -I "$JIG/scripts/codex_setup.py" install
+python3 -I "$JIG/scripts/codex_setup.py" doctor
+```
+
+This registers four commands in `$CODEX_HOME/hooks.json` (default `~/.codex/hooks.json`). Each registration covers the chosen repository and its linked worktrees. Repeat for each repository. Keep the checkout available. Claude installation and pack management stay separate.
+
+Open [`/hooks`](https://learn.chatgpt.com/docs/hooks) in a fresh local Codex session and review the commands before trusting them. Doctor checks the registration and replays synthetic inputs without executing requested actions. It exits nonzero while interactive and worker delivery remain unverified. Missing or untrusted hooks may never run. Keep unattended work and workers disabled, including when the offline replay passes.
+
+For a delivery check, opt in a disposable workflow repository. In a fresh session confirm the Jig startup reminder, then request `pwd` and a direct `touch jig-smoke` call. Check the hook log for an allowed read and a Jig denial and confirm the file is absent. A sandbox denial alone proves nothing about the hook. Repeat after changes. If controls are unavailable, stop and hand the run to Claude through the existing stage and project checkpoints. A denial grants no approval.
+
+This preview accepts a limited set of read commands, in-directory patches, Jira issue reads and Jig stage commands. Use `stage.py start` and `stage.py check` with `--session "$CODEX_THREAD_ID"`. The hook checks session ownership and the project gate on stage advances. Unsupported actions including shell writes stop for Claude.
+
+After each passing layer, run `python3 -I "$JIG/scripts/codex_guard.py" gate layer` from the project. It calls the existing ledger. At level 0 stop for the developer. Levels 1 and 2 allow the next passing layer. A missing or unreadable ledger means wait. Keep grill, plan and outward approvals with the developer. Hand review, integration merges and PR work to Claude even when the ledger permits them. The hook cannot accept an approval on the developer's behalf. When it blocks a transition, have the developer perform the approved step from the recorded worktree or arrange a Claude handoff. After updating your Jig checkout, refresh the registration, run doctor and review changed hooks again.
+
+```bash
+python3 -I "$JIG/scripts/codex_setup.py" update
+python3 -I "$JIG/scripts/codex_setup.py" doctor
+```
+
+To remove only this project's registration, run `python3 -I "$JIG/scripts/codex_setup.py" remove` from that project.
+
 ## Set up a repository
 
 Run `/setup-workflow` in the repository. Its scripts find what they can (the tracker, the check command, the glossary), and it asks you only the rest. It writes `.claude/workflow.json`:
