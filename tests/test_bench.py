@@ -183,12 +183,27 @@ class Harness(Scratch):
         self.assertEqual(code, 0, out)
         self.assertIn("streamlined: ok", out)
 
-    def test_launch_reports_output_exit_code_time_and_peak_memory(self):
+    def test_launch_reports_output_exit_code_and_time(self):
         r = bench.launch([[sys.executable, "-c", "import sys; sys.stdout.write('hi'); sys.exit(3)"]], self.tmp,
                          dict(os.environ))
         self.assertEqual((r["stdout"], r["code"]), ("hi", 3))
         self.assertGreater(r["ns"], 0)
-        self.assertGreater(r["rss_kb"], 1000)
+        self.assertIsNone(r["rss_kb"])
+
+    @unittest.skipUnless(bench.gnu_time(), "GNU time not installed")
+    def test_peak_memory_is_the_paths_own_even_when_the_harness_is_large(self):
+        large_harness = bytearray(100 << 20)
+        small = bench.launch([["true"]], self.tmp, dict(os.environ), rss_dir=self.tmp)
+        big = bench.launch([["true"], [sys.executable, "-c", "x = bytearray(60 << 20)"]], self.tmp,
+                           dict(os.environ), rss_dir=self.tmp)
+        del large_harness
+        self.assertLess(small["rss_kb"], 20_000)
+        self.assertGreater(big["rss_kb"], 60_000)
+
+    def test_without_gnu_time_peak_memory_is_left_blank(self):
+        with mock.patch.object(bench, "gnu_time", return_value=None):
+            r = bench.launch([["true"]], self.tmp, dict(os.environ), rss_dir=self.tmp)
+        self.assertIsNone(r["rss_kb"])
 
     def test_launch_passes_stdin(self):
         r = bench.launch([[sys.executable, "-c", "import sys; print(sys.stdin.read().upper())"]], self.tmp,
@@ -235,6 +250,19 @@ class Harness(Scratch):
         header = text.splitlines()[0]
         self.assertEqual([c.strip() for c in header.strip("|").split("|")], COLUMNS)
         self.assertIn("| c | p | timed | 1.50 | 2.00 | 3.00 | 2.0 | 1 | none |", text)
+
+    def test_the_report_names_the_machine_and_the_rust_build_profile(self):
+        with mock.patch.object(bench, "rustc_version", return_value="rustc 1.99.0"):
+            bench.report([], 2, 1, out=self.tmp)
+        with open(os.path.join(self.tmp, "bench.json")) as f:
+            meta = json.load(f)
+        self.assertTrue(meta["cpu"])
+        self.assertEqual(meta["cores"], os.cpu_count())
+        self.assertEqual(meta["rust"], "release profile, rustc 1.99.0")
+        with open(os.path.join(self.tmp, "bench.md")) as f:
+            head = f.read().split("|", 1)[0]
+        self.assertIn(meta["cpu"], head)
+        self.assertIn("release profile, rustc 1.99.0", head)
 
 
 CHECK_SH = os.path.join(CORE, "scripts", "check.sh")

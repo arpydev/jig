@@ -159,7 +159,7 @@ REFERENCE = "python-current"
 WARMUP = 3
 LIMITS = ["WSL2 or a laptop is noisy: compare medians, not single runs.",
           "The page cache is not dropped, so cold means no bytecode cache or a fresh binary copy, not a cold disk.",
-          "Peak RSS is the largest single process in the path (wait4), not the sum.",
+          "Peak RSS is the largest single process in the path, from a separate GNU time run; blank without GNU time.",
           "Process counts come from a separate strace run, never from a timed one."]
 
 
@@ -210,27 +210,47 @@ def count_children(trace):
         return sum(1 for line in f if "execve(" in line and re.search(r"= 0$", line.rstrip()))
 
 
-def launch(argvs, cwd, env, stdin=None, trace_dir=None):
-    """Run each argv in turn on the same stdin; total wall time, largest peak RSS, last stdout and exit code."""
-    result = {"stdout": "", "code": 0, "ns": 0, "rss_kb": 0, "processes": None}
+def gnu_time():
+    """GNU time's path, or None. It forks the path from its own small process, so the peak it reports is the
+    path's: wait4 on a child of this harness would report the harness's memory, which the child inherits."""
+    found = shutil.which("time")
+    if not found:
+        return None
+    probe = subprocess.run([found, "--version"], capture_output=True, text=True)
+    return found if "GNU" in probe.stdout + probe.stderr else None
+
+
+def peak_kb(rss_file):
+    with open(rss_file) as f:
+        return int(f.read().split()[-1])
+
+
+def launch(argvs, cwd, env, stdin=None, trace_dir=None, rss_dir=None):
+    """Run each argv in turn on the same stdin; total wall time, last stdout and exit code. With trace_dir, the
+    process count; with rss_dir, the largest peak RSS of any argv (None without GNU time)."""
+    result = {"stdout": "", "code": 0, "ns": 0, "rss_kb": None, "processes": None}
+    timer = gnu_time() if rss_dir else None
     traced = 0
     for i, argv in enumerate(argvs):
         trace = os.path.join(trace_dir, f"trace-{i}") if trace_dir else None
         if trace:
             argv = ["strace", "-f", "-qq", "-e", "trace=execve", "-o", trace] + argv
+        rss_file = os.path.join(rss_dir, f"rss-{i}") if timer else None
+        if rss_file:
+            argv = [timer, "-f", "%M", "-o", rss_file] + argv
         with tempfile.TemporaryFile("w+") as out:
             start = time.perf_counter_ns()
             p = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=out,
                                  stderr=subprocess.DEVNULL, text=True)
             p.stdin.write(stdin or "")
             p.stdin.close()
-            _, status, usage = os.wait4(p.pid, 0)
+            p.wait()
             result["ns"] += time.perf_counter_ns() - start
-            p.returncode = os.waitstatus_to_exitcode(status)
             out.seek(0)
             result["stdout"] = out.read()
         result["code"] = p.returncode
-        result["rss_kb"] = max(result["rss_kb"], usage.ru_maxrss)
+        if rss_file:
+            result["rss_kb"] = max(result["rss_kb"] or 0, peak_kb(rss_file))
         if trace:
             traced += count_children(trace)
     if trace_dir:
@@ -310,8 +330,8 @@ def measure(case, argvs, root, home, samples, cold, scratch):
     if shutil.which("strace"):
         trace_dir = tempfile.mkdtemp(dir=scratch)
         processes = launch(argvs, root, env, stdin, trace_dir=trace_dir)["processes"]
-    return {"warm": [r["ns"] for r in warm], "cold": cold_ns,
-            "rss_kb": max((r["rss_kb"] for r in warm), default=0), "processes": processes}
+    rss_kb = launch(argvs, root, env, stdin, rss_dir=tempfile.mkdtemp(dir=scratch))["rss_kb"]
+    return {"warm": [r["ns"] for r in warm], "cold": cold_ns, "rss_kb": rss_kb, "processes": processes}
 
 
 def median(values):
@@ -344,14 +364,37 @@ def report(rows, samples, cold, out=None):
     text = "\n".join(lines) + "\n"
     if out:
         os.makedirs(out, exist_ok=True)
-        meta = (f"{samples} warm samples after {WARMUP} discarded, {cold} cold; {platform.platform()}, "
-                f"Python {platform.python_version()}.")
+        m = machine()
+        meta = (f"{samples} warm samples after {WARMUP} discarded, {cold} cold; {m['cpu']}, {m['cores']} cores, "
+                f"{m['platform']}; Python {m['python']}; Rust {m['rust']}.")
         with open(os.path.join(out, "bench.md"), "w") as f:
             f.write(f"# Benchmark\n\n{meta}\n\n{text}\nLimits:\n\n" + "".join(f"- {x}\n" for x in LIMITS))
         with open(os.path.join(out, "bench.json"), "w") as f:
-            f.write(dumps({"samples": samples, "cold": cold, "warmup": WARMUP, "platform": platform.platform(),
-                           "python": platform.python_version(), "limits": LIMITS, "rows": rows}))
+            f.write(dumps(dict(m, samples=samples, cold=cold, warmup=WARMUP, limits=LIMITS, rows=rows)))
     return text
+
+
+def rustc_version():
+    if not shutil.which("rustc"):
+        return None
+    return subprocess.run(["rustc", "--version"], capture_output=True, text=True).stdout.strip() or None
+
+
+def cpu_model():
+    try:
+        with open("/proc/cpuinfo") as f:
+            for line in f:
+                if line.startswith("model name"):
+                    return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return platform.processor() or platform.machine()
+
+
+def machine():
+    rustc = rustc_version()
+    return {"cpu": cpu_model(), "cores": os.cpu_count(), "platform": platform.platform(),
+            "python": platform.python_version(), "rust": f"release profile, {rustc}" if rustc else "not built"}
 
 
 def build_rust():
@@ -388,7 +431,7 @@ def main(argv):
                 print(f"{case['name']} | {name}: {v['result']}")
                 refused = refused or v["result"].startswith("refused")
                 row = {"case": case["name"], "path": name, "result": v["result"], "warm": [], "cold": [],
-                       "rss_kb": 0, "processes": None, "wrote": v["wrote"]}
+                       "rss_kb": None, "processes": None, "wrote": v["wrote"]}
                 if v["result"] == "ok" and not args.check:
                     row.update(measure(case, PATHS[name](case), root, home, args.samples, args.cold, scratch),
                                result="timed")
