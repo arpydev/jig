@@ -34,6 +34,14 @@ _Avoid_: orchestrator
 The agent product a session runs in, such as Claude Code or Codex. It supplies the conversation, model and tools; Jig supplies the rules and the run's state.
 _Avoid_: agent (any worker, subagents included), provider
 
+**Host adapter**
+The code that launches a session on one host and turns that host's events into Jig events. Workflow code never imports it.
+_Avoid_: runner, launcher
+
+**Brief**
+What a stage's session starts from, built by the driver from the run's saved state: the agreed criteria, the plan, what is done, the sections the stage needs, and the model's handoff of decisions and open questions.
+_Avoid_: prompt, context dump
+
 **Owner**
 The host that holds a run: the only one that commits to its branch until the run is handed over. A handover passes the branch name, so the owner's work is always committed.
 _Avoid_: assignee

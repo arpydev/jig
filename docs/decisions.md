@@ -36,6 +36,18 @@ In spec to PR, `drive.py` owns the order of the run: the ticket graph, worktrees
 
 **Why:** a script does the same steps the same way every time, costs no tokens, and can't skip a step it was told about.
 
+### The driver builds each stage's brief (#108)
+
+Each stage's session starts from a brief the driver puts together from the run's saved state, not from a handoff written by the model. The model's handoff carries only decisions and open questions, up to 2 KB. A brief prints its size and sources and is refused over 12 KB without an override.
+
+**Why:** a model-written handoff loses some things and pads others, and nobody can see what a session loaded. A brief built from state is small, repeatable and auditable. The cost is that the driver must know where each part lives.
+
+### Rewrite code meets an enforced standard (#107)
+
+New code in the runtime rewrite is held to the ratchet: files up to 400 lines, functions up to 50, complexity up to 10, clippy pedantic, and no core module importing a host adapter. Only the judgement calls are written down.
+
+**Why:** the old driver grew into scripts of a thousand lines because nothing stopped it. A check stays correct where prose drifts.
+
 ### A Rust driver, grown one command at a time (#72)
 
 A single Rust package (`jig`, serde_json only, private modules) is the seed of the driver. It ships no command yet: hidden `bench-*` subcommands port status, next and the stage-guard Bash decision so `scripts/bench.py` can compare it with today's Python and with a streamlined one-process Python path (`scripts/bench_py.py`). Nothing installs or calls it. `bench.py` runs each path on fresh inputs and refuses to time a path whose output, deny reason (apart from the override note) or exit code differs from today's, or that writes; a difference that fixes a known defect of today's is flagged and timed, never taken as expected output. It has no timing gate; `bench.py --check` runs in `check.sh` and CI with `cargo fmt`, `clippy -D warnings` and `cargo test`.
