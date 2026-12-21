@@ -87,6 +87,10 @@ class RolloutTest(unittest.TestCase):
                 'await eval(load(""))("git status; echo \\"hi\\"")\n')
         self.assertEqual(rollout.command_of(code), 'git status; echo "hi"')
 
+    def test_a_literal_json_cannot_read_is_kept_as_written(self):
+        code = 'await eval(load(""))("printf \'a\nb\'; grep \\d x")\n'
+        self.assertEqual(rollout.command_of(code), "printf 'a\nb'; grep \\d x")
+
     def test_tokens_per_response_split_cached_from_fresh_input(self):
         usage = {}
         for e in rollout.entries(MAIN):
@@ -96,6 +100,22 @@ class RolloutTest(unittest.TestCase):
         self.assertEqual(list(usage), ["resp_1", "resp_2", "resp_3", "resp_4", "resp_5"])
         self.assertEqual(usage["resp_2"], {"input_tokens": 500, "cache_read_input_tokens": 1000,
                                            "cache_creation_input_tokens": 100, "output_tokens": 80})
+
+    def test_a_response_with_only_reasoning_still_counts_its_tokens(self):
+        lines = [{"type": "session_meta", "payload": {"id": "t"}},
+                 {"type": "response_item", "timestamp": "2026-12-21T10:00:00Z",
+                  "payload": {"type": "reasoning", "summary": []}},
+                 {"type": "token_usage_record", "timestamp": "2026-12-21T10:00:01Z",
+                  "payload": {"response_id": "resp_r", "usage": {"input_tokens": 10, "output_tokens": 2}}}]
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "rollout-2026-12-21T10-00-00-t.jsonl")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("".join(json.dumps(line) + "\n" for line in lines))
+            entries = list(rollout.entries(path))
+        self.assertEqual([(e["type"], e["message"]["id"], e["message"]["content"]) for e in entries],
+                         [("assistant", "resp_r", [])])
+        self.assertEqual(entries[0]["message"]["usage"]["input_tokens"], 10)
+        self.assertEqual(entries[0]["timestamp"], "2026-12-21T10:00:01Z")
 
     def test_a_response_with_text_and_a_call_shares_one_message_id(self):
         entries = [e for e in rollout.entries(MAIN) if e["type"] == "assistant"]

@@ -35,7 +35,7 @@ wall-clock minutes (between the entries of each session, leaving out idle gaps o
 (calls to code_index.py).
 
 A Codex session (a rollout, read through rollout.py) is left out of the lookup counts, since every Codex call is an
-`exec`; the report says "Lookups: not available for Codex (<thread id>)" and --record adds no row for it.
+`exec`; the report says "Lookups: not available for Codex (<thread id>)", and --record leaves them out (a run that is Codex only gets no row).
 
 --record adds the run's row to the code index trial's table and --checked marks the table checked;
 see trial.py.
@@ -511,9 +511,9 @@ def main(argv):
         if len(rest) < 3:
             sys.exit("Usage: lookups.py --record <runData> <run> [--baseline] <session id or .jsonl> [...]")
         paths, codex = split_codex(resolve_transcripts(rest[2:]))
-        if codex:
-            print(not_available(codex))
-        if paths or not codex:
+        if codex and not paths:
+            print("Code index trial: nothing recorded, the run is Codex only")
+        else:
             print(trial.record(os.path.expanduser(rest[0]), rest[1], lambda: explore(paths)["cost"], baseline))
         return
     scripts_only = "--scripts-only" in argv

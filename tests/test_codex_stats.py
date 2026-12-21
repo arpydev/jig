@@ -95,7 +95,8 @@ class CodexRunStatsTest(unittest.TestCase):
 
     def test_a_codex_thread_id_gets_cost_and_timing_and_lookups_say_not_available(self):
         out = self.run_stats(MAIN_ID).stdout
-        self.assertIn(f"Lookups: not available for Codex ({MAIN_ID})", out)
+        self.assertEqual(out.count(f"Lookups: not available for Codex ({MAIN_ID})"), 1)
+        self.assertIn("Code index trial: nothing recorded, the run is Codex only", out)
         self.assertIn("| 0000a001 | unlabelled | 5 | 2,500 | 7,600 | 190 | 1,000 / 2,020 / 3,000 |", out)
         self.assertIn("| ↳ 0000a002 | unlabelled | 1 | 400 | 100 | 40 |", out)
         self.assertNotIn("Exploration calls", out)
@@ -103,7 +104,7 @@ class CodexRunStatsTest(unittest.TestCase):
 
     def test_a_mixed_run_counts_only_the_claude_session_in_lookups(self):
         out = self.run_stats(self.claude_session(), MAIN_ID).stdout
-        self.assertIn(f"Lookups: not available for Codex ({MAIN_ID})", out)
+        self.assertEqual(out.count(f"Lookups: not available for Codex ({MAIN_ID})"), 1)
         self.assertIn("Exploration calls: 1", out)
         self.assertEqual(len(self.code_index_rows()), 1)
         self.assertIn("| 0000a001 |", out)

@@ -68,9 +68,17 @@ def text_parts(content):
     return "\n".join(p["text"] for p in content or [] if isinstance(p, dict) and isinstance(p.get("text"), str))
 
 
+def unquote(raw):
+    """A JavaScript string literal's text; one JSON can't read (a raw newline, `\\d`) stays as written."""
+    try:
+        return json.loads(f'"{raw}"')
+    except ValueError:
+        return raw
+
+
 def command_of(code):
     """The shell command an `exec` script runs: its string literals, leaving out the helper's own source."""
-    literals = [json.loads(f'"{raw}"') for raw in STRING_LITERAL.findall(code)]
+    literals = [unquote(raw) for raw in STRING_LITERAL.findall(code)]
     commands = [s for s in literals if s and "tools.exec_command" not in s]
     return "\n".join(commands) or code
 
@@ -97,6 +105,8 @@ def entries(path):
             continue
         kind, payload, at = raw.get("type"), raw["payload"], raw.get("timestamp")
         if kind == "token_usage_record":
+            reasoning_only = [record("assistant", at, thread, [])]
+            pending = pending or reasoning_only
             for entry in pending:
                 entry["message"]["id"] = payload.get("response_id")
                 entry["message"]["usage"] = usage_of(payload.get("usage") or {})
