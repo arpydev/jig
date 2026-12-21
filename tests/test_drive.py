@@ -673,6 +673,35 @@ class DiagramTest(RunRepo):
         self.assertIn('n1["Check"]', details.group(1))
         self.assertIn("class n1 added", details.group(1))
 
+    def relabelled_proof(self, kind):
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
+        self.plan()
+        return self.drive("diagram", "s1", "proof", self.graph("current.json"), self.graph("after-relabelled.json"),
+                          "--ticket", "1", "--kind", kind)
+
+    def test_a_code_proof_takes_the_plans_labels_for_planned_nodes(self):
+        r = self.relabelled_proof("call-tree")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(os.path.join(self.runs, "s1-1-proof.json")) as f:
+            labels = {n["id"]: n["label"] for n in json.load(f)["nodes"]}
+        self.assertEqual(labels, {"start": "Start", "check": "Check", "finish": "Finish", "helper": "helper",
+                          "legacy": "Legacy"})
+        with open(os.path.join(self.runs, "s1-1-pr.md")) as f:
+            self.assertIn("Check", f.read())
+
+    def test_a_non_code_proof_keeps_its_own_labels_and_fails_on_them(self):
+        r = self.relabelled_proof("status-flow")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("changed node Start: label Start, now start()", r.stdout)
+
+    def test_drive_and_compare_agree_on_the_code_kinds(self):
+        def kinds(path, pattern):
+            with open(os.path.join(CORE, *path)) as f:
+                return re.search(pattern, f.read()).group(1)
+        js = kinds(("skills", "diagram", "scripts", "compare.mjs"), r"CODE_KINDS = \[(.*?)\]")
+        py = kinds(("skills", "implement-spec", "scripts", "drive.py"), r"CODE_KINDS = \((.*?)\)")
+        self.assertEqual(re.findall(r'"([\w-]+)"', js), re.findall(r'"([\w-]+)"', py))
+
 
 class CertifyTest(RunRepo):
     """The checks step certifies only the trees that passed, for git-guard's push check."""
