@@ -2,7 +2,7 @@ use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub fn main_checkout(cwd: &Path) -> Option<PathBuf> {
+fn main_checkout(cwd: &Path) -> Option<PathBuf> {
     let mut folder = fs::canonicalize(cwd).ok()?;
     loop {
         let dot_git = folder.join(".git");
@@ -30,7 +30,7 @@ pub fn main_checkout(cwd: &Path) -> Option<PathBuf> {
     }
 }
 
-pub fn expand_user(path: &str) -> PathBuf {
+fn expand_user(path: &str) -> PathBuf {
     if path == "~" || path.starts_with("~/") {
         if let Ok(home) = std::env::var("HOME") {
             return PathBuf::from(home).join(path.trim_start_matches('~').trim_start_matches('/'));

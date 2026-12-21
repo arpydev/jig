@@ -80,6 +80,14 @@ class FunctionSizeRuleTest(RepoTest):
         self.write("x/upstream/u.py", function("long", 60))
         self.assertEqual(self.run_rule("py-function-size"), ["src/c.py:52", "src/c.py:53"])
 
+    def test_a_long_function_nested_in_a_long_function_counts_each_line_once(self):
+        inner = "".join("    " + line + "\n" for line in function("inner", 55).splitlines())
+        outer = "def outer():\n" + inner + "    return 1\n"
+        self.write("src/n.py", outer)
+        lines = self.run_rule("py-function-size")
+        self.assertEqual(len(lines), len(set(lines)))
+        self.assertEqual(lines, [f"src/n.py:{n}" for n in range(51, 58)])
+
     def test_a_file_that_does_not_parse_is_skipped(self):
         self.write("src/bad.py", "def (:\n")
         self.write("src/a.py", function("long", 51))
@@ -104,6 +112,14 @@ class CoreImportsHostRuleTest(RepoTest):
         self.write("src/hosts/mod.rs", "use crate::hosts::codex;\n")
         self.write("src/main.rs", "use crate::hosts::claude;\n")
         self.assertEqual(self.run_rule("core-imports-host"), ["src/status/mod.rs:1:use crate::hosts::claude;"])
+
+    def test_an_aliased_or_grouped_import_and_a_mod_line_are_breaches(self):
+        self.write("src/a/mod.rs", "use crate::hosts as adapter;\n")
+        self.write("src/b/mod.rs", "use crate::{hosts, repo};\n")
+        self.write("src/c/mod.rs", "mod hosts;\n")
+        self.write("src/d/mod.rs", "// the hosts of the party\nfn f() {}\n")
+        self.assertEqual(sorted(line.split(":")[0] for line in self.run_rule("core-imports-host")),
+                         ["src/a/mod.rs", "src/b/mod.rs", "src/c/mod.rs"])
 
     def test_the_real_crate_is_clean(self):
         r = subprocess.run(rule("core-imports-host")["command"], shell=True, cwd=CORE, capture_output=True,
@@ -138,6 +154,34 @@ class RatchetHoldsTest(RepoTest):
         r = self.check()
         self.assertEqual(r.returncode, 1)
         self.assertIn("src/new.py: 1 (allowed 0)", r.stdout)
+
+
+class EveryRuleRatchetsTest(RepoTest):
+    """A file frozen at one breach passes holding it and fails at two, for each rule."""
+
+    def freeze(self, name, one, two, path="src/old.py"):
+        self.write(path, one)
+        os.makedirs(os.path.join(self.root, ".ratchet"), exist_ok=True)
+        r = subprocess.run([sys.executable, RATCHET, "add", name, "--command", rule(name)["command"],
+                            "--reason", "r"], cwd=self.root, capture_output=True, text=True,
+                           env={**os.environ, "PATH": PATH})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.check().returncode, 0)
+        self.write(path, two)
+        self.assertEqual(self.check().returncode, 1)
+
+    def check(self):
+        return subprocess.run([sys.executable, RATCHET, "check"], cwd=self.root, capture_output=True, text=True,
+                              env={**os.environ, "PATH": PATH})
+
+    def test_py_function_size(self):
+        self.freeze("py-function-size", function("f", 51), function("f", 52))
+
+    def test_py_complexity(self):
+        self.freeze("py-complexity", branchy("f", 10), branchy("f", 10) + "\n\n" + branchy("g", 10))
+
+    def test_core_imports_host(self):
+        self.freeze("core-imports-host", "use crate::hosts::a;\n", "use crate::hosts::a;\nuse crate::hosts::b;\n", "src/old.rs")
 
 
 BREACHES = """fn main() {

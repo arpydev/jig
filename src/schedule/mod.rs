@@ -78,10 +78,7 @@ fn overlaps(a: &Value, b: &Value) -> bool {
     })
 }
 
-pub fn frontier(
-    tickets: &Map<String, Value>,
-    limit: Option<usize>,
-) -> (Vec<String>, BTreeSet<String>) {
+fn frontier(tickets: &Map<String, Value>, limit: Option<usize>) -> (Vec<String>, BTreeSet<String>) {
     let stuck = blocked_by_dependency(tickets);
     let mut taken: Vec<&Value> = tickets
         .values()
@@ -117,7 +114,7 @@ pub fn stage_a_over(tickets: &Map<String, Value>) -> bool {
         .all(|(id, t)| ["merged", "blocked"].contains(&status(t)) || stuck.contains(id))
 }
 
-pub fn next_step(state: &Value) -> &'static str {
+fn next_step(state: &Value) -> &'static str {
     STEPS
         .iter()
         .filter(|(k, _)| *k != "explore")
@@ -141,7 +138,7 @@ pub fn brief(spec: &str, step: &str) -> String {
     )
 }
 
-pub fn free_slots(tickets: &Map<String, Value>, implementers: usize) -> usize {
+fn free_slots(tickets: &Map<String, Value>, implementers: usize) -> usize {
     implementers.saturating_sub(
         tickets
             .values()

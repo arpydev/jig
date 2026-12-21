@@ -29,7 +29,7 @@ fn lists(state: &Value, key: &str, session: &str) -> bool {
         .is_some_and(|a| a.iter().any(|s| s == session))
 }
 
-pub fn deny_reason(event: &Value, cwd_fallback: &Path) -> Option<String> {
+fn deny_reason(event: &Value, cwd_fallback: &Path) -> Option<String> {
     let session = event
         .get("session_id")
         .and_then(Value::as_str)

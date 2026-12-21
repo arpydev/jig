@@ -37,6 +37,14 @@ def long_files(paths):
             print(f"{path}:{n}")
 
 
+def past_limit(tree):
+    lines = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            lines.update(range(node.lineno + FUNCTION_LIMIT, node.end_lineno + 1))
+    return lines
+
+
 def long_functions(paths):
     for path in paths:
         if not path.endswith(".py") or path.split("/")[0] == "tests":
@@ -45,10 +53,8 @@ def long_functions(paths):
             tree = ast.parse(read(path))
         except SyntaxError:
             continue
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                for n in range(node.lineno + FUNCTION_LIMIT, node.end_lineno + 1):
-                    print(f"{path}:{n}")
+        for n in sorted(past_limit(tree)):
+            print(f"{path}:{n}")
 
 
 def main(argv):

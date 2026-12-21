@@ -16,6 +16,6 @@ How code in this repository should be written. The review's Standards check read
 
 ## Limits
 
-- Rust: Clippy's pedantic lints, a 50-line function limit and a cognitive complexity of 10 are errors (`Cargo.toml` `[lints]`, `clippy.toml`). Only `src/hosts/` and `src/main.rs` name a host.
-- Python and shell: file size, function size, complexity and comments are held by the ratchet in `.ratchet/`; a file's count can only go down, and a new file starts at zero.
+- Rust: Clippy's pedantic lints, a 50-line function limit and a cognitive complexity of 10 are errors (`Cargo.toml` `[lints]`, `clippy.toml`).
+- The ratchet in `.ratchet/` holds file size (Python, Rust, shell), Python function size and complexity, comments, and that only `src/hosts/` and `src/main.rs` name a host; a file's count can only go down, and a new file starts at zero.
 - `scripts/check.sh` runs both.
