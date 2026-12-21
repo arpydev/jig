@@ -462,6 +462,15 @@ class RetroNeedsPrTest(StageBase):
         os.chmod(path, 0o755)
         self.ok("advance", "7", "retro")
 
+    def test_a_pr_on_another_branch_holding_the_runs_head_commit_advances(self):
+        path = os.path.join(self.bin, "gh")
+        with open(path, "w") as f:
+            f.write('#!/bin/sh\ncase "$1 $2" in\n'
+                    '  "pr list") case "$*" in *"--search $(git rev-parse HEAD)"*) echo OPEN ;; esac ;;\n'
+                    '  *) echo "no pull requests found" >&2; exit 1 ;;\nesac\n')
+        os.chmod(path, 0o755)
+        self.ok("advance", "7", "retro")
+
     def test_a_closed_pr_refuses(self):
         self.fake_gh("CLOSED")
         self.assertIn("CLOSED", self.refused("advance", "7", "retro"))

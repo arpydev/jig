@@ -10,7 +10,7 @@ Call the Skill tool with `review-change`: the fixed point is the branch base, th
 
 ## Checks
 
-Fix only what the developer agrees to, then run the project's full checks (`python3 ~/.claude/skills/setup-workflow/scripts/settings.py get checks`), the variants CI runs rather than the fixers.
+Fix only what the developer agrees to, then run the project's full checks with `python3 ~/.claude/skills/setup-workflow/scripts/checks.py`: it runs the `checks` setting (the variants CI runs rather than the fixers) and records the tree, which git-guard needs before it allows a push.
 
 ## Before the PR
 

@@ -30,7 +30,7 @@ blocks this one; a run started before the snapshot existed checks only branches 
 ticket. `--accept-unmerged "<reason>"` finishes anyway and logs the reason. Once finished, it prints what
 `tidy.py` (core hooks/tidy.py) would remove from the run's repository; that never blocks.
 
-Advancing to retro is refused unless the branch, or failing that a PR closing the run's GitHub issue, has
+Advancing to retro is refused unless the branch, or failing that a PR holding its head commit or closing the run's GitHub issue, has
 an open (or merged) pull request (`gh pr view`), so the retro runs after sign-off; `--no-pr "<reason>"` advances anyway. When the project sets `signedOff`
 (a command given the run key), it must also exit 0; `--not-signed-off "<reason>"` advances anyway.
 `--skip-diagram "<reason>"` gets
@@ -367,13 +367,21 @@ def cmd_knowledge(run, session, repo, paths):
 
 
 def pr_state(repo, ticket):
-    """The current branch's PR state, or, when that isn't open or merged (the checkout is back on main
-    after the merge), the state of an open or merged PR that closes the run's GitHub issue."""
+    """The current branch's PR state, or, when that isn't open or merged, the state of an open or merged
+    PR that holds the checkout's head commit (the work moved to another branch), or that closes the
+    run's GitHub issue (the checkout is back on main after the merge)."""
     def gh(*args):
         r = subprocess.run(["gh", *args], cwd=repo, capture_output=True, text=True)
         return r.stdout.strip() if r.returncode == 0 else None
     state = gh("pr", "view", "--json", "state", "-q", ".state")
-    if state in ("OPEN", "MERGED") or not ticket.isdigit():
+    if state in ("OPEN", "MERGED"):
+        return state
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
+    holding = gh("pr", "list", "--state", "all", "--search", head, "--json", "state", "-q", ".[].state") if head else None
+    for found in (holding or "").split():
+        if found in ("OPEN", "MERGED"):
+            return found
+    if not ticket.isdigit():
         return state
     closing = gh("issue", "view", ticket, "--json", "closedByPullRequestsReferences",
                  "-q", ".closedByPullRequestsReferences[].number") or ""
