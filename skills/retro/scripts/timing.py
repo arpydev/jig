@@ -257,7 +257,7 @@ def analyse(paths, scripts=None):
     scripts = lookups.workflow_scripts(lookups.skill_roots()) if scripts is None else scripts
     paths = list(dict.fromkeys(paths))
     transcripts = [(t, main) for path in paths for t, main in [(path, True)] + [
-        (sub, False) for sub in rollout.subagents_of(path) if sub not in paths]]
+        (sub, False) for sub in rollout.subagents_not_given(path, paths)]]
     scanned = {t: lookups.scan([t]) for t, _ in transcripts}
     notified = {}
     for _, _, _, spend in scanned.values():

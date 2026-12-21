@@ -39,7 +39,7 @@ class CodexTimingTest(unittest.TestCase):
     def test_tokens_count_per_response_with_the_subagent_apart(self):
         tokens = self.main["tokens"]
         self.assertEqual((tokens["calls"], tokens["cache_read"], tokens["cache_write"], tokens["output"]),
-                         (5, 7600, 2500, 190))
+                         (5, 7600, 2400, 190))
         self.assertEqual((tokens["first"], tokens["peak"]), (1000, 3000))
         self.assertEqual((self.child["tokens"]["calls"], self.child["tokens"]["cache_read"],
                           self.child["tokens"]["cache_write"], self.child["tokens"]["output"]), (1, 100, 400, 40))
@@ -51,13 +51,21 @@ class CodexCostTest(unittest.TestCase):
             found = cost.rows(data, "r", [MAIN], given={MAIN_ID: "build"})
         self.assertEqual([(r["name"], r["phase"], r["main"], r["calls"]) for r in found],
                          [("0000a001", "build", True, 5), ("0000a002", "build", False, 1)])
-        self.assertEqual((found[0]["average"], found[0]["total"]), (2020, 10290))
+        self.assertEqual((found[0]["average"], found[0]["total"]), (2000, 10190))
 
     def test_a_subagent_is_not_counted_twice_when_both_rollouts_are_given(self):
         with tempfile.TemporaryDirectory() as data:
             found = cost.rows(data, "r", [MAIN, CHILD], given={})
         self.assertEqual(sum(r["calls"] for r in found), 6)
-        self.assertEqual(sum(r["total"] for r in found), 10290 + 540)
+        self.assertEqual(sum(r["total"] for r in found), 10190 + 540)
+
+    def test_a_subagent_is_not_counted_twice_when_both_rollouts_are_given_as_relative_paths(self):
+        given = [os.path.relpath(MAIN), os.path.relpath(CHILD)]
+        with tempfile.TemporaryDirectory() as data:
+            found = cost.rows(data, "r", given, given={})
+        self.assertEqual(len(found), 2)
+        self.assertEqual(sum(r["calls"] for r in found), 6)
+        self.assertEqual(len(timing.analyse(given, scripts={"lookups.py"})["agents"]), 2)
 
 
 class CodexRunStatsTest(unittest.TestCase):
@@ -97,7 +105,7 @@ class CodexRunStatsTest(unittest.TestCase):
         out = self.run_stats(MAIN_ID).stdout
         self.assertEqual(out.count(f"Lookups: not available for Codex ({MAIN_ID})"), 1)
         self.assertIn("Code index trial: nothing recorded, the run is Codex only", out)
-        self.assertIn("| 0000a001 | unlabelled | 5 | 2,500 | 7,600 | 190 | 1,000 / 2,020 / 3,000 |", out)
+        self.assertIn("| 0000a001 | unlabelled | 5 | 2,400 | 7,600 | 190 | 1,000 / 2,000 / 3,000 |", out)
         self.assertIn("| ↳ 0000a002 | unlabelled | 1 | 400 | 100 | 40 |", out)
         self.assertNotIn("Exploration calls", out)
         self.assertEqual(self.code_index_rows(), [])

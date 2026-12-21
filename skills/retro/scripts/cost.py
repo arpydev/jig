@@ -77,9 +77,8 @@ def rows(run_data, run, paths, given=None):
         label = "unlabelled" if labels is None else labels.get(sid, "other")
         label = (given or {}).get(sid, label)
         transcripts.append((path, rollout.label_of(path, True), label, True))
-        for sub in rollout.subagents_of(path):
-            if sub not in paths:
-                transcripts.append((sub, rollout.label_of(sub, False), label, False))
+        for sub in rollout.subagents_not_given(path, paths):
+            transcripts.append((sub, rollout.label_of(sub, False), label, False))
     out = []
     for (path, name, label, main), tokens in zip(transcripts, timing.tokens_of([t[0] for t in transcripts])):
         calls = tokens["calls"]

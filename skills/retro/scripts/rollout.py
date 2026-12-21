@@ -9,8 +9,8 @@ Claude one. A rollout's records map as follows:
   function_call -> a tool_use under its own name with its parsed arguments.
 - response_item custom_tool_call_output, function_call_output -> a user tool_result with the same call id.
 - token_usage_record -> the usage of the assistant records since the previous one, all given its response_id as
-  message id: cache read = cached_input_tokens, input_tokens = the rest of the input, cache creation =
-  cache_write_input_tokens, output = output_tokens.
+  message id: cache read = cached_input_tokens, cache creation = cache_write_input_tokens (both part of
+  input_tokens), input_tokens = the rest of the input, output = output_tokens.
 Everything else (session_meta, developer and AGENTS messages, reasoning, world_state, token_count) is metadata.
 
 A subagent's rollout names its parent in session_meta.parent_thread_id; subagents() finds them beside the rollout.
@@ -22,7 +22,7 @@ import re
 from glob import escape, glob
 
 FILE_NAME = re.compile(r"^rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-(.+)\.jsonl$")
-STRING_LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"')
+STRING_LITERAL = re.compile(r"""(["'`])((?:(?!\1)[^\\]|\\.)*)\1""", re.DOTALL)
 
 
 def json_lines(path):
@@ -68,17 +68,20 @@ def text_parts(content):
     return "\n".join(p["text"] for p in content or [] if isinstance(p, dict) and isinstance(p.get("text"), str))
 
 
-def unquote(raw):
-    """A JavaScript string literal's text; one JSON can't read (a raw newline, `\\d`) stays as written."""
+def unquote(quote, raw):
+    """A JavaScript string literal's text, in any of its three quotes; one JSON can't read (a raw newline, `\\d`)
+    stays as written."""
+    if quote != '"':
+        raw = re.sub(r'(?<!\\)"', r'\\"', raw.replace("\\" + quote, quote))
     try:
         return json.loads(f'"{raw}"')
     except ValueError:
-        return raw
+        return raw.replace('\\"', '"') if quote != '"' else raw
 
 
 def command_of(code):
     """The shell command an `exec` script runs: its string literals, leaving out the helper's own source."""
-    literals = [unquote(raw) for raw in STRING_LITERAL.findall(code)]
+    literals = [unquote(quote, raw) for quote, raw in STRING_LITERAL.findall(code)]
     commands = [s for s in literals if s and "tools.exec_command" not in s]
     return "\n".join(commands) or code
 
@@ -87,9 +90,9 @@ def usage_of(usage):
     def count(key):
         return usage[key] if isinstance(usage.get(key), int) else 0
 
-    cached = count("cached_input_tokens")
-    return {"input_tokens": max(count("input_tokens") - cached, 0), "cache_read_input_tokens": cached,
-            "cache_creation_input_tokens": count("cache_write_input_tokens"), "output_tokens": count("output_tokens")}
+    cached, written = count("cached_input_tokens"), count("cache_write_input_tokens")
+    return {"input_tokens": max(count("input_tokens") - cached - written, 0), "cache_read_input_tokens": cached,
+            "cache_creation_input_tokens": written, "output_tokens": count("output_tokens")}
 
 
 def record(kind, at, thread, content, **message):
@@ -180,6 +183,12 @@ def subagents_of(path):
     if is_rollout(path):
         return subagents(path)
     return sorted(glob(os.path.join(escape(os.path.splitext(path)[0]), "subagents", "*.jsonl")))
+
+
+def subagents_not_given(path, paths):
+    """subagents_of(path) less any already among paths, however each path is written."""
+    given = {os.path.abspath(p) for p in paths}
+    return [sub for sub in subagents_of(path) if os.path.abspath(sub) not in given]
 
 
 def subagents(path):

@@ -87,18 +87,29 @@ class RolloutTest(unittest.TestCase):
                 'await eval(load(""))("git status; echo \\"hi\\"")\n')
         self.assertEqual(rollout.command_of(code), 'git status; echo "hi"')
 
+    def test_a_single_quoted_command_keeps_its_inner_double_quotes(self):
+        code = """await eval(load("g"))('python3 skills/retro/scripts/lookups.py abc | grep "Lookups"')\n"""
+        self.assertIn('python3 skills/retro/scripts/lookups.py abc | grep "Lookups"', rollout.command_of(code).split("\n"))
+
+    def test_a_single_quoted_command_unescapes_its_quotes(self):
+        self.assertEqual(rollout.command_of("""x('echo \\'hi\\'')"""), "echo 'hi'")
+
+    def test_a_backtick_command_keeps_its_inner_single_quotes(self):
+        code = "text((await tools.exec_command({cmd:`cd skills/retro/scripts; sed -n '1,5p' timing.py`})).output)\n"
+        self.assertEqual(rollout.command_of(code), "cd skills/retro/scripts; sed -n '1,5p' timing.py")
+
     def test_a_literal_json_cannot_read_is_kept_as_written(self):
         code = 'await eval(load(""))("printf \'a\nb\'; grep \\d x")\n'
         self.assertEqual(rollout.command_of(code), "printf 'a\nb'; grep \\d x")
 
-    def test_tokens_per_response_split_cached_from_fresh_input(self):
+    def test_tokens_per_response_split_cached_and_written_from_fresh_input(self):
         usage = {}
         for e in rollout.entries(MAIN):
             u = e["message"].get("usage")
             if u:
                 usage[e["message"]["id"]] = u
         self.assertEqual(list(usage), ["resp_1", "resp_2", "resp_3", "resp_4", "resp_5"])
-        self.assertEqual(usage["resp_2"], {"input_tokens": 500, "cache_read_input_tokens": 1000,
+        self.assertEqual(usage["resp_2"], {"input_tokens": 400, "cache_read_input_tokens": 1000,
                                            "cache_creation_input_tokens": 100, "output_tokens": 80})
 
     def test_a_response_with_only_reasoning_still_counts_its_tokens(self):
