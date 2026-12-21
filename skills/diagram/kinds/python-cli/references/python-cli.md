@@ -32,6 +32,6 @@ with exactly one of `r`, `w`, `a`, `x`; `b` and `t` are ignored.
 | A mode with `+` | also `write` for `r`, also `read` otherwise |
 
 A non-literal or other mode gives no operation. Functions use their names as IDs, with a `function:`
-prefix for names that coincide with operation IDs. Repeat `--label 'read=Read log'`
-with the planned labels for the relevant IDs; a `--label` without `=` gives exit code 2. Labels only affect existing nodes.
+prefix for names that coincide with operation IDs. `--label 'read=Read log'` sets a label for an ID; a `--label`
+without `=` gives exit code 2, and labels only affect existing nodes. The proof step copies the plan's labels onto the proof, so planned labels need not be repeated.
 Missing files, invalid syntax and a missing top-level `main` give exit code 2.
