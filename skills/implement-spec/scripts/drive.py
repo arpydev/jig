@@ -95,6 +95,7 @@ from log import log_lock  # noqa: E402
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
 LEDGER = os.path.join(SKILLS, "grade-run", "scripts", "ledger.py")
 DIAGRAM = os.path.join(SKILLS, "diagram", "scripts")
+CODE_KINDS = ("python-cli", "call-tree")
 PR_BODY = os.path.join(os.path.dirname(HERE), "references", "pr-body.md")
 STEPS = {
     "explore": "2: exploration subagent (optional)",
@@ -746,6 +747,22 @@ def write_pr_section(run, tid, kind, proof, pr):
     return f"{result}\nPR body section: {pr}"
 
 
+def adopt_plan_labels(plan, proof):
+    labels = {n["id"]: n["label"] for n in read_graph(plan)["nodes"] if "label" in n}
+    graph = read_graph(proof)
+    for n in graph["nodes"]:
+        if n["id"] in labels:
+            n["label"] = labels[n["id"]]
+    return graph
+
+
+def write_adopted_labels(plan, proof):
+    if read_graph(proof).get("kind") in CODE_KINDS:
+        graph = adopt_plan_labels(plan, proof)
+        with open(proof, "w") as f:
+            json.dump(graph, f, indent=2)
+
+
 def cmd_diagram(run, which, first, second, tid, kind):
     t = None
     if tid:
@@ -758,6 +775,7 @@ def cmd_diagram(run, which, first, second, tid, kind):
             os.remove(pr)
         print(f"plan diagram graph: {plan}\n{draw_page(plan, True)}")
         if os.path.exists(proof):
+            write_adopted_labels(plan, proof)
             lines = compare_graphs(plan, proof)
             if lines:
                 print("The existing proof diagram doesn't match this plan:\n  " + "\n  ".join(lines))
@@ -775,7 +793,7 @@ def cmd_diagram(run, which, first, second, tid, kind):
     if not os.path.exists(plan):
         fail(f"no plan diagram for this {'ticket' if tid else 'run'}: write one with `drive.py diagram {run.spec} plan`")
     merge_graphs(first, second, proof)
-    graph = {**read_graph(proof), "kind": kind}
+    graph = {**(adopt_plan_labels(plan, proof) if kind in CODE_KINDS else read_graph(proof)), "kind": kind}
     with open(proof, "w") as f:
         json.dump(graph, f, indent=2)
     lines = compare_graphs(plan, proof)

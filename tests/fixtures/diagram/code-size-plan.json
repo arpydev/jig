@@ -1,0 +1,63 @@
+{
+  "title": "scripts/code_size.py",
+  "groups": [],
+  "nodes": [
+    {
+      "label": "code_size.py: files | functions",
+      "id": "main",
+      "mark": "added"
+    },
+    {
+      "label": "tracked: git ls-files, upstream and tests filtered",
+      "id": "tracked",
+      "mark": "added"
+    },
+    {
+      "label": "long_files: path:line per line past 400",
+      "id": "long_files",
+      "mark": "added"
+    },
+    {
+      "label": "long_functions: path:line per line past 50 (ast)",
+      "id": "long_functions",
+      "mark": "added"
+    },
+    {
+      "label": "Read source file",
+      "id": "read",
+      "mark": "added"
+    }
+  ],
+  "edges": [
+    {
+      "label": "",
+      "from": "main",
+      "to": "tracked",
+      "mark": "added"
+    },
+    {
+      "label": "",
+      "from": "main",
+      "to": "long_files",
+      "mark": "added"
+    },
+    {
+      "label": "",
+      "from": "main",
+      "to": "long_functions",
+      "mark": "added"
+    },
+    {
+      "label": "",
+      "from": "long_files",
+      "to": "read",
+      "mark": "added"
+    },
+    {
+      "label": "",
+      "from": "long_functions",
+      "to": "read",
+      "mark": "added"
+    }
+  ]
+}

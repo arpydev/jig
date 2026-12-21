@@ -1,0 +1,1 @@
+{"title": "Proof", "kind": "call-tree", "nodes": [{"id": "main"}, {"id": "run"}, {"id": "save"}, {"id": "h"}], "edges": [{"from": "main", "to": "run", "mark": "removed"}, {"from": "main", "to": "h", "mark": "added"}, {"from": "h", "to": "run", "mark": "added"}, {"from": "run", "to": "save"}]}

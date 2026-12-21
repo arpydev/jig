@@ -1,0 +1,1 @@
+{"title": "Calls from start in flow.ts", "nodes": [{"id": "start", "label": "start()"}, {"id": "check", "label": "check"}, {"id": "finish", "label": "finish"}, {"id": "helper", "label": "helper"}], "edges": [{"from": "start", "to": "check"}, {"from": "check", "to": "helper"}, {"from": "helper", "to": "finish"}]}

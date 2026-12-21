@@ -15,31 +15,67 @@ function kindOf(path) {
   }
 }
 
+/** @typedef {{ from: string, to: string, mark?: string }} PlannedEdge */
+
+/**
+ * @param {Graph} proof
+ * @param {Set<string>} planned
+ * @param {PlannedEdge} edge
+ */
+function reaches(proof, planned, edge) {
+  const needAdded = edge.mark === "added";
+  const seen = new Set([`${edge.from} false`]);
+  /** @type {[string, boolean][]} */
+  const queue = [[edge.from, false]];
+  while (queue.length) {
+    const [here, sawAdded] = /** @type {[string, boolean]} */ (queue.shift());
+    for (const e of proof.edges) {
+      if (e.from !== here || e.mark === "removed") continue;
+      const saw = sawAdded || e.mark === "added";
+      if (e.to === edge.to) {
+        if (saw || !needAdded) return true;
+        continue;
+      }
+      const key = `${e.to} ${saw}`;
+      if (planned.has(e.to) || seen.has(key)) continue;
+      seen.add(key);
+      queue.push([e.to, saw]);
+    }
+  }
+  return false;
+}
+
 /**
  * @param {Graph} plan
  * @param {Graph} proof
- * @param {boolean} helpersFree
+ * @param {boolean} code
  */
-function compare(plan, proof, helpersFree) {
+function compare(plan, proof, code) {
   /** @type {string[]} */
   const lines = [];
   const planned = new Set(plan.nodes.map((n) => n.id));
+  /** @param {object} before */
+  const excused = (before) => code && "from" in before && /** @type {PlannedEdge} */ (before).mark !== "removed" &&
+    reaches(proof, planned, /** @type {PlannedEdge} */ (before));
   for (const [kind, key, idOf, fields] of SECTIONS) {
     const pairs = pair(plan, proof, key, idOf);
     for (const [, before, item] of pairs) {
-      if (!item && before) lines.push(`missing ${describe(plan, kind, before)}`);
+      if (!item && before && !(kind === "edge" && excused(before))) lines.push(`missing ${describe(plan, kind, before)}`);
     }
     for (const [, before, item] of pairs) {
       if (!item) continue;
       if (!before) {
         const helper = kind === "node" || (kind === "edge" && "from" in item && !(planned.has(item.from) && planned.has(item.to)));
-        if (helpersFree && helper) continue;
+        if (code && helper) continue;
         lines.push(`extra ${describe(proof, kind, item)}`);
         continue;
       }
       const was = /** @type {Record<string, unknown>} */ (before);
       const now = /** @type {Record<string, unknown>} */ (item);
+      const rerouted = kind === "edge" && now.mark === "removed" && excused(before);
       const changes = fields
+        .filter((f) => !(code && f === "label"))
+        .filter((f) => !(rerouted && f === "mark"))
         .filter((f) => (was[f] ?? "") !== (now[f] ?? ""))
         .map((f) => `${f} ${was[f] ?? "(none)"}, now ${now[f] ?? "(none)"}`);
       const name = describe(plan, kind, kind === "edge" ? { ...before, label: "" } : before);

@@ -1,7 +1,8 @@
 {
   "version": 1,
   "ast": {
-    "python": "python3 -m ast"
+    "python": "python3 -m ast",
+    "typescript": "skills/diagram/node_modules/typescript"
   },
   "committed": true,
   "tracker": {
@@ -15,6 +16,6 @@
     "glossary": "GLOSSARY.md",
     "adr": "docs/decisions.md"
   },
-  "runData": ".claude/workflow-runs",
+  "runData": "~/.jig/runs/jig",
   "verifySkill": "verify-jig"
 }

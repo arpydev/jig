@@ -1,0 +1,75 @@
+{
+  "title": "code_size.py",
+  "groups": [],
+  "nodes": [
+    {
+      "label": "code_size.py",
+      "id": "main",
+      "mark": "added"
+    },
+    {
+      "label": "tracked",
+      "id": "tracked",
+      "mark": "added"
+    },
+    {
+      "label": "long_files",
+      "id": "long_files",
+      "mark": "added"
+    },
+    {
+      "label": "long_functions",
+      "id": "long_functions",
+      "mark": "added"
+    },
+    {
+      "label": "read",
+      "id": "function:read",
+      "mark": "added"
+    },
+    {
+      "label": "read",
+      "id": "read",
+      "mark": "added"
+    }
+  ],
+  "edges": [
+    {
+      "label": "",
+      "from": "main",
+      "to": "tracked",
+      "mark": "added"
+    },
+    {
+      "label": "",
+      "from": "main",
+      "to": "long_files",
+      "mark": "added"
+    },
+    {
+      "label": "",
+      "from": "main",
+      "to": "long_functions",
+      "mark": "added"
+    },
+    {
+      "label": "",
+      "from": "long_files",
+      "to": "function:read",
+      "mark": "added"
+    },
+    {
+      "label": "",
+      "from": "long_functions",
+      "to": "function:read",
+      "mark": "added"
+    },
+    {
+      "label": "",
+      "from": "function:read",
+      "to": "read",
+      "mark": "added"
+    }
+  ],
+  "kind": "python-cli"
+}

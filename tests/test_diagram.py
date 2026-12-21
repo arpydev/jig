@@ -148,6 +148,63 @@ class CompareTest(NodeTest):
         self.assertEqual((r.returncode, r.stdout), (1, "changed edge Draft -> In review: label submit, now send\n"),
                          r.stderr)
 
+    def code_compare_plan(self, plan, proof):
+        return node("compare.mjs", fixture(plan), fixture(proof))
+
+    def test_code_graph_ignores_node_labels(self):
+        r = self.code_compare("code-proof-labels.json")
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+
+    def test_code_graph_ignores_group_and_edge_labels(self):
+        r = node("compare.mjs", fixture("code-plan-grouped.json"), fixture("code-proof-grouped.json"))
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+
+    def test_non_code_graph_still_fails_a_changed_node_label(self):
+        r = node("compare.mjs", fixture("plan.json"), fixture("status-proof-labels.json"))
+        self.assertEqual((r.returncode, r.stdout), (1, "changed node Draft: label Draft, now Draft!\n"), r.stderr)
+
+    def test_code_graph_passes_a_planned_edge_reached_through_a_helper(self):
+        r = self.code_compare("code-proof-via-helper.json")
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+
+    def test_code_graph_fails_a_planned_edge_reached_only_through_a_planned_node(self):
+        r = self.code_compare("code-proof-via-planned.json")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("missing edge main -> run\n", r.stdout)
+
+    def test_code_graph_fails_a_planned_edge_with_no_path(self):
+        r = self.code_compare("code-proof-no-path.json")
+        self.assertEqual((r.returncode, r.stdout), (1, "missing edge run -> save\n"), r.stderr)
+
+    def test_code_graph_ignores_a_path_over_a_removed_edge(self):
+        r = self.code_compare("code-proof-removed-path.json")
+        self.assertEqual((r.returncode, r.stdout), (1, "missing edge run -> save\n"), r.stderr)
+
+    def test_the_real_code_size_pair_passes(self):
+        r = self.code_compare_plan("code-size-plan.json", "code-size-proof.json")
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+
+    def test_code_graph_does_not_excuse_a_removed_planned_edge_through_a_helper(self):
+        r = self.code_compare_plan("code-plan-removed-edge.json", "code-proof-removed-edge-via-helper.json")
+        self.assertEqual((r.returncode, r.stdout), (1, "missing edge main -> run\n"), r.stderr)
+
+    def test_code_graph_passes_a_planned_call_rerouted_through_a_new_helper(self):
+        r = self.code_compare("code-proof-rerouted.json")
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+
+    def test_code_graph_fails_a_planned_call_dropped_with_no_path(self):
+        r = self.code_compare("code-proof-dropped.json")
+        self.assertEqual((r.returncode, r.stdout), (1, "changed edge main -> run: mark unchanged, now removed\n"),
+                         r.stderr)
+
+    def test_code_graph_fails_an_added_planned_edge_reached_only_over_old_calls(self):
+        r = self.code_compare_plan("code-plan-added-edge.json", "code-proof-added-via-old.json")
+        self.assertEqual((r.returncode, r.stdout), (1, "missing edge main -> run\n"), r.stderr)
+
+    def test_code_graph_passes_an_added_planned_edge_reached_over_a_new_call(self):
+        r = self.code_compare_plan("code-plan-added-edge.json", "code-proof-added-via-new.json")
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+
 
 class MergeTest(NodeTest):
     """merge.mjs writes one graph from a before and an after graph, marking what was added and removed."""
