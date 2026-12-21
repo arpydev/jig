@@ -16,6 +16,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 HOOKS = Path(__file__).resolve().parents[1] / "hooks"
 
 
+class IdentityError(ValueError):
+    pass
+
+
 def normalize(data):
     from codex_events import edits, session_matches
 
@@ -68,10 +72,12 @@ def normalize(data):
         for name in ("public-push", "knowledge", "brevity"):
             if not (checks / f"{name}.py").is_file():
                 raise ValueError("Missing outbound check")
-    if data.get("agent_id") or data.get("agent_type") or data["session_id"] != os.getenv("CODEX_THREAD_ID"):
-        raise ValueError("Worker identity unavailable")
+    if data.get("agent_id") or data.get("agent_type"):
+        raise IdentityError("Worker identity unavailable")
+    if "CODEX_THREAD_ID" in os.environ and data["session_id"] != os.environ["CODEX_THREAD_ID"]:
+        raise IdentityError("Thread identity mismatch")
     if not session_matches(data):
-        raise ValueError("Unconfirmed session")
+        raise IdentityError("Unconfirmed session transcript")
     if data["hook_event_name"] in ("UserPromptSubmit", "PostToolUse", "SessionStart"):
         return [data]
     if data["hook_event_name"] == "PreToolUse" and data["tool_name"] == "apply_patch":
@@ -207,6 +213,8 @@ def main():
         event = data["hook_event_name"]
         actions = normalize(data)
         reason = evaluate(actions)
+    except IdentityError as error:
+        reason = f"Jig guard unavailable ({error}). Unattended automation blocked. Contact Claude."
     except Exception as error:
         reason = f"Jig guard unavailable ({type(error).__name__}). Unattended automation blocked. Contact Claude."
     respond(reason, event, data.get("_resume", ""))

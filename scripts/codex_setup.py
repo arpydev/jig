@@ -97,9 +97,13 @@ def doctor(config, root):
             raise ValueError(f"{event} registration missing, duplicated or changed. Run install and review /hooks.")
     command = expected["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
     with tempfile.TemporaryDirectory() as tmp:
-        transcript = Path(tmp) / "events"
-        transcript.write_text(json.dumps({"type": "session_meta", "payload": {"id": "doctor", "source": "cli"}}))
-        env = dict(os.environ, CODEX_THREAD_ID="doctor", CLAUDE_HOME=tmp, HOME=tmp)
+        transcript = Path(tmp) / "sessions/2026/12/21/rollout-date-doctor.jsonl"
+        transcript.parent.mkdir(parents=True)
+        meta = dict(id="doctor", source="vscode", thread_source="agent_created_thread")
+        transcript.write_text(json.dumps({"type": "session_meta", "payload": meta}))
+        env = dict(os.environ, CODEX_HOME=tmp, CLAUDE_HOME=tmp, HOME=tmp)
+        env.pop("CODEX_THREAD_ID", None)
+        env.pop("CODEX_SESSION_ID", None)
         for tool, fields, denied in [("pwd", {}, False), ("touch blocked", {}, True),
                                      ("pwd", {"agent_id": "worker"}, True)]:
             payload = dict(hook_event_name="PreToolUse", session_id="doctor", transcript_path=str(transcript),

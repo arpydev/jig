@@ -78,6 +78,31 @@ class CodexSetup(unittest.TestCase):
                                 cwd=repo, env=self.env, capture_output=True, check=True)
         return json.loads(result.stdout or "{}").get("hookSpecificOutput", {})
 
+    def test_desktop_hook_identity(self):
+        self.setup_cli("install")
+        command, = self.commands()
+        self.env.pop("CODEX_THREAD_ID")
+        self.env.pop("CODEX_SESSION_ID", None)
+        path = self.home / "sessions/2026/12/21/rollout-date-sample.jsonl"
+        path.parent.mkdir(parents=True)
+        meta = dict(id="sample", session_id="sample", source="vscode", thread_source="agent_created_thread")
+
+        def replay(**fields):
+            path.write_text(json.dumps(dict(type="session_meta", payload=meta)) + "\n")
+            return self.replay(command, self.repo, transcript_path=str(path), **fields)
+
+        self.assertEqual(replay(), {})
+        self.assertIn("Unsupported shell", replay(tool="touch jig-smoke")["permissionDecisionReason"])
+        self.assertIn("Worker", replay(agent_id="worker")["permissionDecisionReason"])
+        self.assertIn("transcript", self.replay(command, self.repo)["permissionDecisionReason"])
+        for change in (dict(thread_source="subagent"), dict(id="other"), dict(source="exec")):
+            original = meta.copy()
+            meta.update(change)
+            self.assertEqual(replay()["permissionDecision"], "deny")
+            meta = original
+        self.env["CODEX_THREAD_ID"] = "different"
+        self.assertIn("mismatch", replay()["permissionDecisionReason"])
+
     def test_scoped_delivery(self):
         self.setup_cli("install")
         other, = self.commands()

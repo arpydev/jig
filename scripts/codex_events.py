@@ -118,6 +118,15 @@ def session_matches(data):
     path = data.get("transcript_path")
     if not path:
         return False
+    session = data["session_id"]
+    if "CODEX_THREAD_ID" not in os.environ:
+        home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+        try:
+            relative = Path(path).resolve(strict=True).relative_to((home / "sessions").resolve())
+        except (OSError, ValueError):
+            return False
+        if len(relative.parts) != 4 or not relative.match(f"rollout-*-{session}.jsonl"):
+            return False
     with open(path) as stream:
         row = json.loads(stream.readline())
     meta = row["payload"]
