@@ -1,0 +1,1 @@
+{"title": "Proof", "kind": "call-tree", "groups": [{"id": "g", "label": "a.ts"}], "nodes": [{"id": "main", "label": "main", "group": "g"}, {"id": "run", "label": "run", "group": "g"}], "edges": [{"from": "main", "to": "run"}]}

@@ -74,7 +74,7 @@ function compare(plan, proof, code) {
       const now = /** @type {Record<string, unknown>} */ (item);
       const rerouted = kind === "edge" && now.mark === "removed" && excused(before);
       const changes = fields
-        .filter((f) => !(code && kind === "node" && f === "label"))
+        .filter((f) => !(code && f === "label"))
         .filter((f) => !(rerouted && f === "mark"))
         .filter((f) => (was[f] ?? "") !== (now[f] ?? ""))
         .map((f) => `${f} ${was[f] ?? "(none)"}, now ${now[f] ?? "(none)"}`);

@@ -155,6 +155,10 @@ class CompareTest(NodeTest):
         r = self.code_compare("code-proof-labels.json")
         self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
 
+    def test_code_graph_ignores_group_and_edge_labels(self):
+        r = node("compare.mjs", fixture("code-plan-grouped.json"), fixture("code-proof-grouped.json"))
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+
     def test_non_code_graph_still_fails_a_changed_node_label(self):
         r = node("compare.mjs", fixture("plan.json"), fixture("status-proof-labels.json"))
         self.assertEqual((r.returncode, r.stdout), (1, "changed node Draft: label Draft, now Draft!\n"), r.stderr)

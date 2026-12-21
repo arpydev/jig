@@ -751,8 +751,16 @@ def adopt_plan_labels(plan, proof):
     labels = {n["id"]: n["label"] for n in read_graph(plan)["nodes"] if "label" in n}
     graph = read_graph(proof)
     for n in graph["nodes"]:
-        n["label"] = labels.get(n["id"], n.get("label"))
+        if n["id"] in labels:
+            n["label"] = labels[n["id"]]
     return graph
+
+
+def write_adopted_labels(plan, proof):
+    if read_graph(proof).get("kind") in CODE_KINDS:
+        graph = adopt_plan_labels(plan, proof)
+        with open(proof, "w") as f:
+            json.dump(graph, f, indent=2)
 
 
 def cmd_diagram(run, which, first, second, tid, kind):
@@ -767,6 +775,7 @@ def cmd_diagram(run, which, first, second, tid, kind):
             os.remove(pr)
         print(f"plan diagram graph: {plan}\n{draw_page(plan, True)}")
         if os.path.exists(proof):
+            write_adopted_labels(plan, proof)
             lines = compare_graphs(plan, proof)
             if lines:
                 print("The existing proof diagram doesn't match this plan:\n  " + "\n  ".join(lines))

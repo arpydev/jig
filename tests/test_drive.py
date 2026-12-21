@@ -689,6 +689,21 @@ class DiagramTest(RunRepo):
         with open(os.path.join(self.runs, "s1-1-pr.md")) as f:
             self.assertIn("Check", f.read())
 
+    def test_a_replan_gives_an_existing_code_proof_the_new_plans_labels(self):
+        self.relabelled_proof("call-tree")
+        with open(self.graph("expected.json")) as f:
+            expected = json.load(f)
+        for n in expected["nodes"]:
+            if n["id"] == "check":
+                n["label"] = "Checked"
+        newer = os.path.join(self.root, "newer.json")
+        with open(newer, "w") as f:
+            json.dump(expected, f)
+        self.ok("diagram", "s1", "plan", self.graph("current.json"), newer, "--ticket", "1")
+        with open(os.path.join(self.runs, "s1-1-proof.json")) as f:
+            labels = {n["id"]: n["label"] for n in json.load(f)["nodes"]}
+        self.assertEqual(labels["check"], "Checked")
+
     def test_a_non_code_proof_keeps_its_own_labels_and_fails_on_them(self):
         r = self.relabelled_proof("status-flow")
         self.assertEqual(r.returncode, 1)
