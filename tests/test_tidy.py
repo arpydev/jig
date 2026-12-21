@@ -190,6 +190,13 @@ class ListAndApply(TidyBase):
         self.git("commit", "-q", "--allow-empty", "-m", "only here", cwd=wt)
         self.assertNotIn(wt, self.tidy())
 
+    def test_a_detached_worktree_in_the_middle_of_a_bisect_is_kept(self):
+        self.branch("claude/b")
+        wt = self.worktree("old", "claude/b")
+        self.git("checkout", "-q", "--detach", cwd=wt)
+        self.git("bisect", "start", cwd=wt)
+        self.assertNotIn(wt, self.tidy())
+
     def test_a_dirty_detached_worktree_on_a_branch_is_kept(self):
         self.branch("claude/b")
         wt = self.worktree("old", "claude/b")

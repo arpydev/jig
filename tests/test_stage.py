@@ -755,8 +755,17 @@ class OwnerTest(StageBase):
         self.git("commit", "-q", "--allow-empty", "-m", "own work", cwd=path)
         return path
 
-    def fresh_worktree(self, name="wt2", branch="fresh"):
-        """What the app makes for a new session: a linked worktree on a new branch with no commits of its own."""
+    def end_stage(self):
+        state = self.state()
+        state["ended_sessions"] = list(state["hosts"])
+        with open(os.path.join(self.runs, "7-implement.json"), "w") as f:
+            json.dump(state, f)
+
+    def fresh_worktree(self, name="wt2", branch="fresh", live=False):
+        """What the app makes for a new session once the previous stage has ended: a linked worktree on a new
+        branch with no commits of its own."""
+        if not live:
+            self.end_stage()
         path = os.path.join(self.root, name)
         self.git("worktree", "add", "-q", path, "-b", branch, cwd=self.root)
         return path
@@ -980,6 +989,25 @@ class OwnerTest(StageBase):
         self.at(wt2, "start", "7", session="s2", expect=1)
         self.assertIn("other", self.branches())
         self.assertEqual(self.owner()["worktree"], os.path.realpath(self.wt1))
+
+    def test_adopt_refuses_while_the_previous_session_has_not_ended(self):
+        self.to_build(self.wt1)
+        wt2 = self.fresh_worktree(live=True)
+        err = self.at(wt2, "start", "7", session="s2", expect=1)
+        self.assertIn("hasn't ended", err)
+        self.assertEqual(self.git("branch", "--show-current", cwd=self.wt1).strip(), "7-run")
+        self.assertEqual(self.owner()["worktree"], os.path.realpath(self.wt1))
+
+    def test_adopt_works_when_the_default_branch_is_not_main_or_master(self):
+        self.git("branch", "-m", "trunk", cwd=self.root)
+        self.git("update-ref", "refs/remotes/origin/trunk", "trunk", cwd=self.root)
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk", cwd=self.root)
+        self.to_build(self.wt1)
+        self.git("commit", "-q", "--allow-empty", "-m", "newer", cwd=self.root)
+        wt2 = self.fresh_worktree()
+        self.at(wt2, "start", "7", session="s2")
+        self.assertEqual(self.git("branch", "--show-current", cwd=wt2).strip(), "7-run")
+        self.assertNotIn("fresh", self.branches())
 
     def test_adopt_refuses_when_the_new_worktree_is_dirty(self):
         self.to_build(self.wt1)

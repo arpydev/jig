@@ -235,11 +235,17 @@ def own(state, session, host, take, ticket, repo):
             state["handovers"].append({"from": owner["host"], "to": host, "phase": state["phase"],
                                        "reason": take or "named next host"})
             owner["host"], took = host, True
+    live = [s for s in state["hosts"] if s != session and not ended(state, s)]
     new_session = session not in state["hosts"]
     state["hosts"][session] = host
-    note_place(state, repo, took, adopt_ok=new_session)
+    note_place(state, repo, took, adopt_ok=new_session, live=live)
     if take and host != named:
         log_override("take-run", take, session, f"start {ticket}: {was} -> {host}")
+
+
+def default_names(repo):
+    ref = git_out(repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+    return list(dict.fromkeys(([ref.rsplit("/", 1)[-1]] if ref else []) + ["main", "master"]))
 
 
 def adopt(owner, here, repo):
@@ -255,8 +261,8 @@ def adopt(owner, here, repo):
     if changes:
         fail(f"can't adopt the run: {old} has uncommitted changes, and the branch moves here:\n{changes}\n"
              "Commit them there, then rerun.")
-    bases = [owner["branch"], *(b for b in (f"origin/{d}" for d in ("main", "master")) if git_out(repo, "rev-parse", "--verify", "-q", b)),
-             *(d for d in ("main", "master") if git_out(repo, "rev-parse", "--verify", "-q", d))]
+    defaults = default_names(repo)
+    bases = [owner["branch"], *(b for d in defaults for b in (f"origin/{d}", d) if git_out(repo, "rev-parse", "--verify", "-q", b))]
     if not any(subprocess.run(["git", "-C", here["worktree"], "merge-base", "--is-ancestor", "HEAD", b],
                               capture_output=True).returncode == 0 for b in bases):
         fail(f"this run builds on branch {owner['branch']} in {old}, and this is {here['worktree']} "
@@ -272,12 +278,12 @@ def adopt(owner, here, repo):
     if switched.returncode:
         fail(f"can't adopt the run: git couldn't switch {here['worktree']} to {owner['branch']}: "
              f"{switched.stderr.strip()}")
-    if here["branch"] and here["branch"] not in (owner["branch"], "main", "master", "HEAD"):
+    if here["branch"] and here["branch"] not in (owner["branch"], "HEAD", *defaults):
         git_out(repo, "branch", "-D", here["branch"])
     owner["worktree"] = here["worktree"]
 
 
-def note_place(state, repo, may_move, phase=None, adopt_ok=False):
+def note_place(state, repo, may_move, phase=None, adopt_ok=False, live=()):
     """Record the branch and worktree the first time a command runs in a linked worktree; after that refuse
     another worktree, except the next host's first start, which may move the run to its own worktree, and a
     session new to the run, which adopts it into its own fresh worktree."""
@@ -296,6 +302,9 @@ def note_place(state, repo, may_move, phase=None, adopt_ok=False):
         if may_move and here["branch"] == owner["branch"]:
             owner["worktree"] = here["worktree"]
             return
+        if adopt_ok and live:
+            fail(f"session {live[0]} hasn't ended and still works on {owner['branch']} in {owner['worktree']}. "
+                 "Advance or finish it there first; adopting now would detach its worktree.")
         if adopt_ok:
             adopt(owner, here, repo)
             return
