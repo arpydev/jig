@@ -12,6 +12,8 @@ developer (from Claude's last message to the developer's reply, main sessions on
 minutes are idle gaps, left out. Subagents are the transcripts in <session-id>/subagents/, linked to the
 Agent call that started them by the toolUseId in their .meta.json; that Agent call is left out of the lane
 totals and the slowest labels, since its time is the subagent's own calls.
+A Codex rollout reads the same through rollout.py (an `exec` is a Bash call); its subagents are the rollouts naming
+its thread as parent, with no swimlane parent.
 
 It writes <runData>/runs/<run>-timing.html (one self-contained page: a swimlane per agent, bars by phase
 and by script and subcommand, and the trend across runs), puts the run's line in <runData>/timing.jsonl

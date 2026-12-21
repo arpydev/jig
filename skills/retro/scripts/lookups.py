@@ -34,6 +34,9 @@ subagents' transcripts in <session-id>/subagents/ next to each session), its
 wall-clock minutes (between the entries of each session, leaving out idle gaps over 30 minutes) and its code index queries
 (calls to code_index.py).
 
+A Codex session (a rollout, read through rollout.py) is left out of the lookup counts, since every Codex call is an
+`exec`; the report says "Lookups: not available for Codex (<thread id>)" and --record adds no row for it.
+
 --record adds the run's row to the code index trial's table and --checked marks the table checked;
 see trial.py.
 """

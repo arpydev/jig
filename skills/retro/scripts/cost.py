@@ -11,6 +11,9 @@ lists without phases, is "unlabelled". Each subagent (<session-id>/subagents/*.j
 session and counts towards that session's phase. Tokens are read the way timing.py reads them: once per message
 id across every file, with uncached input counted as fresh input alongside cache writes.
 
+A Codex session (its thread id or rollout path) is read through rollout.py: a model call is a response with a
+token_usage_record, and its subagents' rollouts get ↳ rows. Codex names show a thread id's last 8 characters.
+
 Columns: turns (model calls), fresh input, cache read, output, and the context at the first call, on average
 and at the peak. Then each phase's total and share of the run, and flags: a phase over PHASE_SHARE of the run,
 and a session whose average context is above the context guard's hand-off point (THRESHOLD in
