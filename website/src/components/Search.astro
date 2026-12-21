@@ -43,9 +43,9 @@
     list.innerHTML = hits.length
       ? hits
           .map(
-            (h, i) => `<li role="option" id="search-opt-${i}"><a href="${escape(h.href)}" tabindex="-1">
+            (h, i) => `<li role="option" id="search-opt-${i}"><div class="search-hit" data-href="${escape(h.href)}">
               <span class="search-where">${escape(h.entry.page)}${h.entry.heading ? ` <span aria-hidden="true">›</span> ${escape(h.entry.heading)}` : ""}</span>
-              <span class="search-snippet">${h.snippet}</span></a></li>`,
+              <span class="search-snippet">${h.snippet}</span></div></li>`,
           )
           .join("")
       : `<li class="search-empty">No matches for “${escape(query)}”</li>`;
@@ -102,9 +102,13 @@
   });
   list.addEventListener("click", (e) => {
     const li = (e.target as HTMLElement).closest("[role=option]");
-    if (!li || (e as MouseEvent).metaKey || (e as MouseEvent).ctrlKey) return;
-    e.preventDefault();
-    go(hits[Number(li.id.replace("search-opt-", ""))]);
+    if (!li) return;
+    const hit = hits[Number(li.id.replace("search-opt-", ""))];
+    if ((e as MouseEvent).metaKey || (e as MouseEvent).ctrlKey) {
+      if (hit) window.open(hit.href, "_blank", "noopener");
+      return;
+    }
+    go(hit);
   });
 
   // A click on the backdrop closes the palette.
