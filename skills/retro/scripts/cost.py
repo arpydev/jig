@@ -11,6 +11,9 @@ lists without phases, is "unlabelled". Each subagent (<session-id>/subagents/*.j
 session and counts towards that session's phase. Tokens are read the way timing.py reads them: once per message
 id across every file, with uncached input counted as fresh input alongside cache writes.
 
+A Codex session (its thread id or rollout path) is read through rollout.py: a model call is a response with a
+token_usage_record, and its subagents' rollouts get ↳ rows. Codex names show a thread id's last 8 characters.
+
 Columns: turns (model calls), fresh input, cache read, output, and the context at the first call, on average
 and at the peak. Then each phase's total and share of the run, and flags: a phase over PHASE_SHARE of the run,
 and a session whose average context is above the context guard's hand-off point (THRESHOLD in
@@ -25,10 +28,10 @@ import json
 import os
 import re
 import sys
-from glob import glob
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
+import rollout  # noqa: E402
 import timing  # noqa: E402
 from log import log_lock  # noqa: E402
 
@@ -61,20 +64,21 @@ def phases_of(run_data, run):
 
 
 def session_id(path):
-    return os.path.basename(path)[: -len(".jsonl")]
+    return rollout.session_of(path)
 
 
 def rows(run_data, run, paths, given=None):
     """[row] in the order given, each session followed by its subagents."""
     labels = phases_of(run_data, run)
     transcripts = []
-    for path in dict.fromkeys(paths):
+    paths = list(dict.fromkeys(paths))
+    for path in paths:
         sid = session_id(path)
         label = "unlabelled" if labels is None else labels.get(sid, "other")
         label = (given or {}).get(sid, label)
-        transcripts.append((path, sid[:8], label, True))
-        for sub in sorted(glob(os.path.join(os.path.splitext(path)[0], "subagents", "*.jsonl"))):
-            transcripts.append((sub, session_id(sub)[:14], label, False))
+        transcripts.append((path, rollout.label_of(path, True), label, True))
+        for sub in rollout.subagents_not_given(path, paths):
+            transcripts.append((sub, rollout.label_of(sub, False), label, False))
     out = []
     for (path, name, label, main), tokens in zip(transcripts, timing.tokens_of([t[0] for t in transcripts])):
         calls = tokens["calls"]

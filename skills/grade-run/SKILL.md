@@ -33,7 +33,7 @@ Run data (the prompt as sent, the grade report, the raw review) goes in `<runDat
 Rendered transcripts stay in the session scratchpad. They are never committed.
 
 1. Transcript.
-   - Interactive: a run can span several sessions, listed on the `Sessions:` line of its friction log. Each one is `~/.claude/projects/<project>/<session-id>.jsonl`. Render them all, oldest first, into one file: `python3 -I scripts/transcript.py <file1> <file2> … > <scratchpad>/<run>-transcript.txt`.
+   - Interactive: a run can span several sessions, listed on the `Sessions:` line of its friction log. Each one is `~/.claude/projects/<project>/<session-id>.jsonl`. Render them all, oldest first, into one file: `python3 -I scripts/transcript.py <file1> <file2> … > <scratchpad>/<run>-transcript.txt`. A Codex thread's file is `~/.codex/sessions/YYYY/MM/DD/rollout-*-<thread id>.jsonl`; `transcript.py` detects it and labels its lines `[DEVELOPER]`, `[CODEX]`, `[TOOL CALL] exec` and `[TOOL RESULT]`.
    - Spec to PR: each implementer is a subagent of the orchestrating session; its file is `~/.claude/projects/<project>/<session-id>/subagents/agent-<agent-id>.jsonl`. `/implement-spec` records which agent worked which ticket. Render it: `python3 -I scripts/transcript.py <file> [<file> ...] ORCHESTRATOR > <scratchpad>/<ticket>-transcript.txt`. A ticket worked by more than one implementer (a rework) passes all its files, oldest first, into one rendering.
 
    Tool results are cut to their first and last 200 characters, which keeps the command's opening and its pass/fail summary. If the grader needs more of a result, it can re-run the command.

@@ -34,6 +34,9 @@ subagents' transcripts in <session-id>/subagents/ next to each session), its
 wall-clock minutes (between the entries of each session, leaving out idle gaps over 30 minutes) and its code index queries
 (calls to code_index.py).
 
+A Codex session (a rollout, read through rollout.py) is left out of the lookup counts, since every Codex call is an
+`exec`; the report says "Lookups: not available for Codex (<thread id>)", and --record leaves them out (a run that is Codex only gets no row).
+
 --record adds the run's row to the code index trial's table and --checked marks the table checked;
 see trial.py.
 """
@@ -69,6 +72,7 @@ USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_t
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
+import rollout  # noqa: E402
 import trial  # noqa: E402
 
 
@@ -343,62 +347,53 @@ def scan(paths):
     spend = {"usage": {}, "spans": [], "last": None, "ends": {}, "notified": {}, "task ids": {}, "tool messages": set()}
     for path in paths:
         times = []
-        with open(path, encoding="utf-8") as handle:
-            for line in handle:
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                at = at_of(entry)
-                if at:
-                    times.append(at)
-                add_usage(entry, spend["usage"])
-                content = (entry.get("message") or {}).get("content")
-                if entry.get("type") == "user":
-                    blocks = content if isinstance(content, list) else []
-                    tool_results = [b for b in blocks if isinstance(b, dict) and b.get("type") == "tool_result"]
-                    for block in tool_results:
-                        text = text_of(block.get("content"))
-                        results[block.get("tool_use_id")] = len(text)
-                        spend["ends"][block.get("tool_use_id")] = at
-                        task = TASK_ID.search(text)
-                        if task:
-                            spend["task ids"][block.get("tool_use_id")] = task.group(1)
-                        events.append(("result", block.get("tool_use_id"), at))
-                    if not tool_results:
-                        text = text_of(content)
-                        if is_task_notification(text):
-                            note_notification(text, at, spend["notified"])
-                        if not entry.get("isMeta"):
-                            events.append(("developer", one_line(text, DEVELOPER_CHARS), at))
-                elif entry.get("type") == "attachment":
-                    prompt = (entry.get("attachment") or {}).get("prompt")
-                    if isinstance(prompt, str) and is_task_notification(prompt):
-                        note_notification(prompt, at, spend["notified"])
-                        events.append(("notice", None, at))
-                elif entry.get("type") == "assistant" and isinstance(content, list):
-                    used_tool = False
-                    for block in content:
-                        if isinstance(block, dict) and block.get("type") == "tool_use":
-                            calls[block.get("id")] = (block.get("name", ""), block.get("input"))
-                            events.append(("call", block.get("id"), at))
-                            used_tool = True
-                    message_id = entry["message"].get("id")
-                    if used_tool and message_id:
-                        spend["tool messages"].add(message_id)
-                    if not used_tool:
-                        events.append(("reply", message_id, at))
+        for entry in rollout.records(path):
+            at = at_of(entry)
+            if at:
+                times.append(at)
+            add_usage(entry, spend["usage"])
+            content = (entry.get("message") or {}).get("content")
+            if entry.get("type") == "user":
+                blocks = content if isinstance(content, list) else []
+                tool_results = [b for b in blocks if isinstance(b, dict) and b.get("type") == "tool_result"]
+                for block in tool_results:
+                    text = text_of(block.get("content"))
+                    results[block.get("tool_use_id")] = len(text)
+                    spend["ends"][block.get("tool_use_id")] = at
+                    task = TASK_ID.search(text)
+                    if task:
+                        spend["task ids"][block.get("tool_use_id")] = task.group(1)
+                    events.append(("result", block.get("tool_use_id"), at))
+                if not tool_results:
+                    text = text_of(content)
+                    if is_task_notification(text):
+                        note_notification(text, at, spend["notified"])
+                    if not entry.get("isMeta"):
+                        events.append(("developer", one_line(text, DEVELOPER_CHARS), at))
+            elif entry.get("type") == "attachment":
+                prompt = (entry.get("attachment") or {}).get("prompt")
+                if isinstance(prompt, str) and is_task_notification(prompt):
+                    note_notification(prompt, at, spend["notified"])
+                    events.append(("notice", None, at))
+            elif entry.get("type") == "assistant" and isinstance(content, list):
+                used_tool = False
+                for block in content:
+                    if isinstance(block, dict) and block.get("type") == "tool_use":
+                        calls[block.get("id")] = (block.get("name", ""), block.get("input"))
+                        events.append(("call", block.get("id"), at))
+                        used_tool = True
+                message_id = entry["message"].get("id")
+                if used_tool and message_id:
+                    spend["tool messages"].add(message_id)
+                if not used_tool:
+                    events.append(("reply", message_id, at))
         times.sort()
         if times:
             spend["last"] = max(spend["last"] or times[-1], times[-1])
         spend["spans"] += [(a, b) for a, b in zip(times, times[1:]) if (b - a).total_seconds() <= IDLE_SECONDS]
-        for subagent in sorted(glob(os.path.join(os.path.splitext(path)[0], "subagents", "*.jsonl"))):
-            with open(subagent, encoding="utf-8") as handle:
-                for line in handle:
-                    try:
-                        add_usage(json.loads(line), spend["usage"])
-                    except json.JSONDecodeError:
-                        continue
+        for subagent in rollout.subagents_of(path):
+            for entry in rollout.records(subagent):
+                add_usage(entry, spend["usage"])
     return events, calls, results, spend
 
 
@@ -473,8 +468,10 @@ def report(paths, scripts_only=False, scripts=None):
 
 def resolve_transcripts(args):
     """Each argument as a transcript path: an existing file as is, a bare session id as the one
-    `<projects>/*/<id>.jsonl` (projects is $CLAUDE_PROJECTS_DIR or ~/.claude/projects). Exits on no match or several."""
+    `<projects>/*/<id>.jsonl` (projects is $CLAUDE_PROJECTS_DIR or ~/.claude/projects) or a Codex thread id as the one
+    `$CODEX_HOME/sessions/*/*/*/rollout-*-<id>.jsonl` (CODEX_HOME defaults to ~/.codex). Exits on no match or several."""
     projects = os.environ.get("CLAUDE_PROJECTS_DIR") or os.path.expanduser("~/.claude/projects")
+    codex = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
     resolved, missing = [], []
     for arg in args:
         if os.path.isfile(arg):
@@ -483,6 +480,7 @@ def resolve_transcripts(args):
             missing.append(arg)
         else:
             found = sorted(glob(os.path.join(escape(projects), "*", escape(arg) + ".jsonl")))
+            found += sorted(glob(os.path.join(escape(codex), "sessions", "*", "*", "*", f"rollout-*-{escape(arg)}.jsonl")))
             if len(found) > 1:
                 sys.exit(f"Session id {arg} matches {len(found)} transcripts: {', '.join(found)}")
             if found:
@@ -494,6 +492,15 @@ def resolve_transcripts(args):
     return resolved
 
 
+def split_codex(paths):
+    """(Claude transcripts, Codex rollouts): every Codex call is an `exec`, so its lookups can't be told apart."""
+    return [p for p in paths if not rollout.is_rollout(p)], [p for p in paths if rollout.is_rollout(p)]
+
+
+def not_available(codex):
+    return "Lookups: not available for Codex (" + ", ".join(rollout.thread_id(p) for p in codex) + ")"
+
+
 def main(argv):
     if argv[:1] == ["--checked"] and len(argv) == 2:
         print(trial.checked(os.path.expanduser(argv[1])))
@@ -503,15 +510,21 @@ def main(argv):
         rest = [a for a in argv[1:] if a != "--baseline"]
         if len(rest) < 3:
             sys.exit("Usage: lookups.py --record <runData> <run> [--baseline] <session id or .jsonl> [...]")
-        paths = resolve_transcripts(rest[2:])
-        print(trial.record(os.path.expanduser(rest[0]), rest[1], lambda: explore(paths)["cost"], baseline))
+        paths, codex = split_codex(resolve_transcripts(rest[2:]))
+        if codex and not paths:
+            print("Code index trial: nothing recorded, the run is Codex only")
+        else:
+            print(trial.record(os.path.expanduser(rest[0]), rest[1], lambda: explore(paths)["cost"], baseline))
         return
     scripts_only = "--scripts-only" in argv
     paths = [a for a in argv if a != "--scripts-only"]
     if not paths:
         sys.exit("Usage: lookups.py [--scripts-only] <session id or .jsonl> [...]")
-    paths = resolve_transcripts(paths)
-    print(report(paths, scripts_only))
+    paths, codex = split_codex(resolve_transcripts(paths))
+    if paths or not codex:
+        print(report(paths, scripts_only))
+    if codex:
+        print(not_available(codex))
 
 
 if __name__ == "__main__":

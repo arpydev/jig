@@ -9,6 +9,10 @@ starts with a ===== RUN line). They are rendered into one transcript. USER_LABEL
 messages: DEVELOPER for a session the developer drove (the default), ORCHESTRATOR for an
 implementer subagent, whose prompt came from the orchestrating session.
 
+A Codex rollout (first record session_meta) is rendered the same way, with its own small reader: [DEVELOPER] from
+the UserMessage events, [CODEX] for its text, [TOOL CALL] exec and [TOOL RESULT]. Its prompts, reasoning and state
+are metadata.
+
 Keeps the developer's messages, Claude's text, every tool call with its input, and the head and
 tail of each tool result (the command's opening and its pass/fail summary), so the grader can
 check each claim against the tool output that backs it without reading every line of output.
@@ -84,6 +88,73 @@ def assistant_lines(content):
     return None
 
 
+def parts_text(content):
+    """The text of a Codex content list of {"text": ...} parts, or of a plain string."""
+    if isinstance(content, str):
+        return content
+    return "\n".join(p["text"] for p in content or [] if isinstance(p, dict) and isinstance(p.get("text"), str))
+
+
+def is_rollout(raw):
+    """Whether the first record of the file's lines is a Codex rollout's session_meta."""
+    for line in raw:
+        if line.strip():
+            try:
+                first = json.loads(line)
+            except json.JSONDecodeError:
+                return False
+            return isinstance(first, dict) and first.get("type") == "session_meta"
+    return False
+
+
+def rollout_lines(entry, user_label):
+    """The lines a Codex record renders as, [] for metadata (prompts, reasoning, state, token counts)."""
+    payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+    kind, sub = entry.get("type"), payload.get("type")
+    if kind == "event_msg" and sub == "item_completed" and (payload.get("item") or {}).get("type") == "UserMessage":
+        text = parts_text(payload["item"].get("content"))
+    elif kind == "event_msg" and sub == "user_message":
+        text = payload.get("message") or ""
+    else:
+        text = None
+    if text is not None:
+        return [f"[{user_label}]\n{text}\n"] if text.strip() else []
+    if kind != "response_item":
+        return []
+    if sub == "message" and payload.get("role") == "assistant":
+        text = parts_text(payload.get("content"))
+        return [f"[CODEX]\n{text}\n"] if text.strip() else []
+    if sub == "custom_tool_call":
+        return [f"[TOOL CALL] {payload.get('name')}\n{str(payload.get('input'))[:INPUT_CHARS]}\n"]
+    if sub == "function_call":
+        return [f"[TOOL CALL] {payload.get('name')}\n{str(payload.get('arguments'))[:INPUT_CHARS]}\n"]
+    if sub in ("custom_tool_call_output", "function_call_output"):
+        return [f"[TOOL RESULT]\n{trimmed(parts_text(payload.get('output')))}\n"]
+    return []
+
+
+def render_rollout(raw, user_label):
+    """Render a Codex rollout's lines the way render() renders a Claude transcript."""
+    lines, records, malformed, kinds = [], 0, 0, set()
+    for line in raw:
+        if not line.strip():
+            continue
+        records += 1
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            entry = None
+        if isinstance(entry, dict):
+            lines.extend(rollout_lines(entry, user_label))
+            kinds.add(str(entry.get("type")))
+        else:
+            malformed += 1
+    if lines:
+        return lines, None
+    return [], (f"no usable transcript evidence in {records} records ({malformed} malformed, "
+                f"{records - malformed} metadata: {', '.join(sorted(kinds))}); {EVIDENCE_HINT}")
+
+
 def render(path, user_label):
     """Return (lines, problem): the rendered lines, or a diagnostic naming why the file holds no evidence."""
     lines, records, malformed, unsupported, metadata = [], 0, 0, 0, {}
@@ -92,6 +163,8 @@ def render(path, user_label):
             raw = handle.readlines()
     except (OSError, UnicodeDecodeError) as error:
         return [], f"cannot read ({error})"
+    if is_rollout(raw):
+        return render_rollout(raw, user_label)
     for line in raw:
         if not line.strip():
             continue

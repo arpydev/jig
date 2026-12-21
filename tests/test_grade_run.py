@@ -518,6 +518,68 @@ with open(os.path.join(os.environ["FAKE_ISSUES"], n + ".json")) as f:
 """
 
 
+CODEX_ROLLOUT = os.path.join(CORE, "tests", "fixtures", "codex", "sessions", "2026", "12", "21",
+                             "rollout-2026-12-21T10-00-00-019b0000-0000-7000-8000-00000000a001.jsonl")
+
+
+class CodexTranscriptTest(unittest.TestCase):
+    def render(self, *args):
+        return run("-I", os.path.join(SCRIPTS, "transcript.py"), *args)
+
+    def test_renders_a_rollout_with_codex_labels_in_order(self):
+        r = self.render(CODEX_ROLLOUT)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        labels = re.findall(r"^\[(DEVELOPER|CODEX|TOOL CALL|TOOL RESULT)\]", r.stdout, re.M)
+        self.assertEqual(labels, ["DEVELOPER", "CODEX", "TOOL CALL", "TOOL RESULT", "TOOL CALL", "TOOL RESULT",
+                                  "TOOL CALL", "TOOL RESULT", "CODEX", "DEVELOPER", "CODEX"])
+        self.assertIn("[DEVELOPER]\nBuild the thing", r.stdout)
+        self.assertIn("[CODEX]\nI will read the README first.", r.stdout)
+        self.assertIn("[TOOL CALL] exec\n", r.stdout)
+        self.assertIn("Hello from the README.", r.stdout)
+
+    def test_leaves_out_prompts_reasoning_and_metadata(self):
+        out = self.render(CODEX_ROLLOUT).stdout
+        for text in ("AGENTS.md", "secret-reasoning", "You are Codex", "token_count", "task_complete"):
+            self.assertNotIn(text, out)
+
+    def test_cuts_a_long_call_and_a_long_result(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "rollout-2026-12-21T10-00-00-abc.jsonl")
+            records = [
+                {"type": "session_meta", "payload": {"id": "abc"}},
+                {"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec", "call_id": "c1",
+                                                      "input": "x" * 1000}},
+                {"type": "response_item", "payload": {"type": "custom_tool_call_output", "call_id": "c1",
+                                                      "output": [{"type": "input_text", "text": "A" * 300 + "B" * 300}]}},
+            ]
+            with open(path, "w", encoding="utf-8") as f:
+                f.writelines(json.dumps(r) + "\n" for r in records)
+            out = self.render(path).stdout
+        self.assertIn("x" * 300 + "\n", out)
+        self.assertNotIn("x" * 301, out)
+        self.assertIn("[... 200 characters cut ...]", out)
+
+    def test_a_rollout_with_no_evidence_exits_1_with_nothing_on_stdout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = os.path.join(temp, "rollout-2026-12-21T10-00-00-abc.jsonl")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"type": "session_meta", "payload": {"id": "abc"}}) + "\n")
+                f.write(json.dumps({"type": "event_msg", "payload": {"type": "task_started"}}) + "\n")
+            r = self.render(path)
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+        self.assertIn("no usable transcript evidence", r.stderr)
+
+    def test_a_rollout_and_a_claude_transcript_render_together(self):
+        with tempfile.TemporaryDirectory() as temp:
+            claude = os.path.join(temp, "c.jsonl")
+            with open(claude, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"type": "user", "message": {"content": "hello claude"}}) + "\n")
+            out = self.render(claude, CODEX_ROLLOUT).stdout
+        self.assertIn("[DEVELOPER]\nhello claude", out)
+        self.assertIn("[CODEX]", out)
+        self.assertNotIn("[CLAUDE]", out)
+
+
 class TicketTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

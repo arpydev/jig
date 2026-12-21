@@ -12,6 +12,8 @@ developer (from Claude's last message to the developer's reply, main sessions on
 minutes are idle gaps, left out. Subagents are the transcripts in <session-id>/subagents/, linked to the
 Agent call that started them by the toolUseId in their .meta.json; that Agent call is left out of the lane
 totals and the slowest labels, since its time is the subagent's own calls.
+A Codex rollout reads the same through rollout.py (an `exec` is a Bash call); its subagents are the rollouts naming
+its thread as parent, with no swimlane parent.
 
 It writes <runData>/runs/<run>-timing.html (one self-contained page: a swimlane per agent, bars by phase
 and by script and subcommand, and the trend across runs), puts the run's line in <runData>/timing.jsonl
@@ -31,11 +33,11 @@ import json
 import os
 import re
 import sys
-from glob import glob
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import lookups  # noqa: E402
+import rollout  # noqa: E402
 
 LANES = ("model", "script", "tool", "developer")
 KINDS = ("cache_read", "cache_write", "output")
@@ -199,36 +201,29 @@ def read_usage(path):
     """{message id: usage} for the assistant messages in a transcript, in order. One message can span several
     lines that repeat its usage, so the last line wins; a line with no id is its own message, in this file only."""
     out = {}
-    with open(path, encoding="utf-8") as f:
-        for number, line in enumerate(f):
-            try:
-                entry = json.loads(line)
-            except ValueError:
-                continue
-            message = entry.get("message") if isinstance(entry, dict) else None
-            usage = message.get("usage") if isinstance(message, dict) else None
-            if entry.get("type") != "assistant" or not isinstance(usage, dict):
-                continue
-            read, write = count_of(usage, "cache_read_input_tokens"), count_of(usage, "cache_creation_input_tokens")
-            uncached = count_of(usage, "input_tokens")
-            out[message.get("id") or ("line", path, number)] = {
-                "cache_read": read, "cache_write": write + uncached, "output": count_of(usage, "output_tokens"),
-                "context": read + write + uncached}
+    for number, entry in enumerate(rollout.records(path)):
+        message = entry.get("message") if isinstance(entry, dict) else None
+        usage = message.get("usage") if isinstance(message, dict) else None
+        if entry.get("type") != "assistant" or not isinstance(usage, dict):
+            continue
+        read, write = count_of(usage, "cache_read_input_tokens"), count_of(usage, "cache_creation_input_tokens")
+        uncached = count_of(usage, "input_tokens")
+        out[message.get("id") or ("line", path, number)] = {
+            "cache_read": read, "cache_write": write + uncached, "output": count_of(usage, "output_tokens"),
+            "context": read + write + uncached}
     return out
 
 
 def started(path):
     """When the transcript's own session began: its first entry carrying its own session id, as a fork's copied
     history keeps its parent's id and times, or else its first entry."""
-    own_id, first = os.path.basename(path)[:-len(".jsonl")], ""
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            entry = parsed(line)
-            if not isinstance(entry, dict) or not isinstance(entry.get("timestamp"), str):
-                continue
-            if entry.get("sessionId") == own_id:
-                return entry["timestamp"]
-            first = first or entry["timestamp"]
+    own_id, first = rollout.session_of(path), ""
+    for entry in rollout.records(path):
+        if not isinstance(entry, dict) or not isinstance(entry.get("timestamp"), str):
+            continue
+        if entry.get("sessionId") == own_id:
+            return entry["timestamp"]
+        first = first or entry["timestamp"]
     return first
 
 
@@ -261,8 +256,8 @@ def tokens_of(transcripts):
 def analyse(paths, scripts=None):
     scripts = lookups.workflow_scripts(lookups.skill_roots()) if scripts is None else scripts
     paths = list(dict.fromkeys(paths))
-    transcripts = [(t, main) for path in paths for t, main in [(path, True)] + [(sub, False) for sub in sorted(
-        glob(os.path.join(os.path.splitext(path)[0], "subagents", "*.jsonl")))]]
+    transcripts = [(t, main) for path in paths for t, main in [(path, True)] + [
+        (sub, False) for sub in rollout.subagents_not_given(path, paths)]]
     scanned = {t: lookups.scan([t]) for t, _ in transcripts}
     notified = {}
     for _, _, _, spend in scanned.values():
@@ -271,8 +266,7 @@ def analyse(paths, scripts=None):
     agents = []
     for transcript, main in transcripts:
         calls, steps, messages = agent_calls(scanned[transcript], scripts, main, notified)
-        name = os.path.basename(transcript)[:-len(".jsonl")]
-        agents.append({"name": name[:8] if main else name[:14], "parent": None if main else read_meta(transcript),
+        agents.append({"name": rollout.label_of(transcript, main), "parent": None if main else read_meta(transcript),
                        "calls": calls, "steps": steps, "messages": messages, "main": main})
     for a, row in zip(agents, tokens_of([t for t, _ in transcripts])):
         a["tokens"] = row
