@@ -86,6 +86,7 @@ READ = {
     "review": os.path.join(SKILL, "references", "review.md"),
     "retro": "the retro skill's steps",
 }
+STAGE_MODEL = {"A": "opus", "B": "sonnet", "C": "sonnet", "D": "opus"}
 HANDOFF_MAX_BYTES = 6000
 HOSTS = ["claude", "codex"]
 LATE = PHASES.index("review")
@@ -153,10 +154,34 @@ def place_text(state):
 
 def brief(run, phase, state=None):
     owner = (state or {}).get("owner") or {}
-    where = owner.get("worktree") or "the repository"
     host = (state or {}).get("next_host") or owner.get("host") or "claude"
+    where = ("a new app worktree (`start` moves the run there)" if host == "claude"
+             else owner.get("worktree") or "the repository")
     return (f"Continue implement for {run.spec} at the {phase} phase. Run `python3 {SCRIPT} start {run.spec}` "
-            f"from {where}, then read {run.handoff} and {run.log_path}. Next host: {host}; {place_text(state)}.")
+            f"in {where}, then read {run.handoff} and {run.log_path}. Next host: {host}; {place_text(state)}.")
+
+
+def session_args(state, phase):
+    """The session-start arguments the next stage needs, for the Claude host only. Never `use_worktree: false`
+    or `cwd`: under WSL the desktop app gives a session started in an existing worktree no trust attestation."""
+    owner = (state or {}).get("owner") or {}
+    if ((state or {}).get("next_host") or owner.get("host") or "claude") != "claude":
+        return ""
+    return f"\ncontext: fresh, model: {STAGE_MODEL[STAGE_OF[phase]]}"
+
+
+def check_run_data(run, repo):
+    """Refuse runData inside the .claude/ of any checkout: the app blocks a session started by another session
+    from editing there, so the handoff can't be written."""
+    listing = git_out(repo, "worktree", "list", "--porcelain") or ""
+    runs = os.path.realpath(run.runs)
+    for line in listing.splitlines():
+        if line.startswith("worktree "):
+            claude = os.path.realpath(os.path.join(line.removeprefix("worktree "), ".claude"))
+            if runs == claude or runs.startswith(claude + os.sep):
+                fail(f"runData resolves to {run.runs}, inside {claude}, where the desktop app blocks a session "
+                     f"started by another session from writing. Set runData to ~/.jig/runs/{os.path.basename(run.main)} "
+                     "in .claude/workflow.json and move the run files there.")
 
 
 def detect_host(env, flag=None):
@@ -210,15 +235,52 @@ def own(state, session, host, take, ticket, repo):
             state["handovers"].append({"from": owner["host"], "to": host, "phase": state["phase"],
                                        "reason": take or "named next host"})
             owner["host"], took = host, True
+    new_session = session not in state["hosts"]
     state["hosts"][session] = host
-    note_place(state, repo, took)
+    note_place(state, repo, took, adopt_ok=new_session)
     if take and host != named:
         log_override("take-run", take, session, f"start {ticket}: {was} -> {host}")
 
 
-def note_place(state, repo, may_move, phase=None):
+def adopt(owner, here, repo):
+    """Move the run into this session's fresh worktree: detach the old worktree (when it still exists), switch
+    this one to the run's branch and delete the empty branch the app made. Refuses unless both worktrees are
+    clean and this branch holds no commit of its own."""
+    clean_here = git_out(here["worktree"], "status", "--porcelain")
+    if clean_here:
+        fail(f"can't adopt run into {here['worktree']}: it has uncommitted changes:\n{clean_here}")
+    old = owner["worktree"]
+    gone = not os.path.isdir(old)
+    changes = None if gone else git_out(old, "status", "--porcelain")
+    if changes:
+        fail(f"can't adopt the run: {old} has uncommitted changes, and the branch moves here:\n{changes}\n"
+             "Commit them there, then rerun.")
+    bases = [owner["branch"], *(b for b in (f"origin/{d}" for d in ("main", "master")) if git_out(repo, "rev-parse", "--verify", "-q", b)),
+             *(d for d in ("main", "master") if git_out(repo, "rev-parse", "--verify", "-q", d))]
+    if not any(subprocess.run(["git", "-C", here["worktree"], "merge-base", "--is-ancestor", "HEAD", b],
+                              capture_output=True).returncode == 0 for b in bases):
+        fail(f"this run builds on branch {owner['branch']} in {old}, and this is {here['worktree']} "
+             f"({here['branch']}), which has commits of its own (not reachable from {owner['branch']} or the "
+             "default branch), so the run can't move here. Work in the recorded worktree.")
+    if gone:
+        git_out(repo, "worktree", "prune")
+    elif git_out(old, "rev-parse", "--abbrev-ref", "HEAD") == owner["branch"]:
+        if git_out(old, "checkout", "--detach") is None:
+            fail(f"can't adopt the run: git couldn't detach {old}")
+    switched = subprocess.run(["git", "-C", here["worktree"], "switch", "-q", owner["branch"]],
+                              capture_output=True, text=True)
+    if switched.returncode:
+        fail(f"can't adopt the run: git couldn't switch {here['worktree']} to {owner['branch']}: "
+             f"{switched.stderr.strip()}")
+    if here["branch"] and here["branch"] not in (owner["branch"], "main", "master", "HEAD"):
+        git_out(repo, "branch", "-D", here["branch"])
+    owner["worktree"] = here["worktree"]
+
+
+def note_place(state, repo, may_move, phase=None, adopt_ok=False):
     """Record the branch and worktree the first time a command runs in a linked worktree; after that refuse
-    another worktree, except the next host's first start, which may move the run to its own worktree."""
+    another worktree, except the next host's first start, which may move the run to its own worktree, and a
+    session new to the run, which adopts it into its own fresh worktree."""
     here = current_place(repo)
     owner = state.get("owner")
     if not owner:
@@ -233,6 +295,9 @@ def note_place(state, repo, may_move, phase=None):
     elif here["worktree"] != owner["worktree"]:
         if may_move and here["branch"] == owner["branch"]:
             owner["worktree"] = here["worktree"]
+            return
+        if adopt_ok:
+            adopt(owner, here, repo)
             return
         fail(f"this run builds on branch {owner['branch']} in {owner['worktree']}, and this is {here['worktree']} "
              f"({here['branch']}). Work in the recorded worktree. After a handover the next host's first `start` on "
@@ -290,6 +355,7 @@ def upstream_drift(repo):
 
 
 def cmd_start(run, session, repo, host, take):
+    check_run_data(run, repo)
     os.makedirs(run.runs, exist_ok=True)
     if os.path.exists(run.state_path):
         state = run.load()
@@ -607,7 +673,7 @@ def require_handoff(run, state, phase, why):
 
 def handover(run, phase, state):
     return (f"Handoff OK. Offer the fresh session with this brief (a fresh context, never a fork or an old "
-            f"session):\n{brief(run, phase, state)}\nThe stage-guard hook now blocks every other tool in this session.")
+            f"session):\n{brief(run, phase, state)}{session_args(state, phase)}\nThe stage-guard hook now blocks every other tool in this session.")
 
 
 def cmd_check(run):
@@ -615,7 +681,7 @@ def cmd_check(run):
     problems = handoff_problems(run, state["phase"])
     if problems:
         fail("handoff not ready:\n- " + "\n- ".join(problems))
-    print(f"Handoff OK ({os.path.getsize(run.handoff)} bytes). Brief for the fresh session:\n{brief(run, state['phase'], state)}")
+    print(f"Handoff OK ({os.path.getsize(run.handoff)} bytes). Brief for the fresh session:\n{brief(run, state['phase'], state)}{session_args(state, state['phase'])}")
 
 
 def cmd_stay(run, session):

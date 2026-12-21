@@ -18,7 +18,7 @@ HANDOFF_TEMPLATE = os.path.join(CORE, "skills", "implement", "references", "hand
 FIXTURES = os.path.join(CORE, "tests", "fixtures", "diagram", "run")
 SETTINGS = {"version": 1, "committed": True, "tracker": {"kind": "github", "tickets": "gh issue view"},
             "checks": "true", "docs": {"glossary": "GLOSSARY.md", "adr": "docs/adr"},
-            "runData": ".claude/workflow-runs", "verifySkill": "verify-demo"}
+            "runData": "workflow-runs", "verifySkill": "verify-demo"}
 ENV = dict(os.environ)
 ENV.pop("CLAUDE_CODE_SESSION_ID", None)
 ENV.pop("CODEX_THREAD_ID", None)
@@ -63,7 +63,7 @@ class StageBase(unittest.TestCase):
         os.makedirs(os.path.join(self.root, ".claude"))
         with open(os.path.join(self.root, ".claude", "workflow.json"), "w") as f:
             json.dump(SETTINGS, f)
-        self.runs = os.path.join(self.root, ".claude", "workflow-runs", "runs")
+        self.runs = os.path.join(self.root, "workflow-runs", "runs")
         self.home = os.path.join(self.root, "home")
         os.makedirs(self.home)
         self.env = dict(ENV, CLAUDE_HOME=self.home, WORKFLOW_CORE=os.path.join(self.root, "no-core"),
@@ -748,6 +748,30 @@ class OwnerTest(StageBase):
     def owner(self):
         return self.state()["owner"]
 
+    def own_work_worktree(self, name, branch):
+        """A linked worktree on a new branch that holds a commit of its own."""
+        path = os.path.join(self.root, name)
+        self.git("worktree", "add", "-q", path, "-b", branch, cwd=self.root)
+        self.git("commit", "-q", "--allow-empty", "-m", "own work", cwd=path)
+        return path
+
+    def fresh_worktree(self, name="wt2", branch="fresh"):
+        """What the app makes for a new session: a linked worktree on a new branch with no commits of its own."""
+        path = os.path.join(self.root, name)
+        self.git("worktree", "add", "-q", path, "-b", branch, cwd=self.root)
+        return path
+
+    def branches(self):
+        return self.git("branch", "--format=%(refname:short)", cwd=self.root).split()
+
+    def set_run_data(self, value):
+        path = os.path.join(self.root, ".claude", "workflow.json")
+        with open(path) as f:
+            data = json.load(f)
+        data["runData"] = value
+        with open(path, "w") as f:
+            json.dump(data, f)
+
     def deploy_handoff(self):
         self.write_handoff(GOOD_HANDOFF.replace("next is build", "next is deploy"))
 
@@ -796,8 +820,7 @@ class OwnerTest(StageBase):
 
     def test_start_from_another_worktree_refuses_and_names_the_recorded_one(self):
         self.at(self.wt1, "start", "7")
-        wt2 = os.path.join(self.root, "wt2")
-        self.git("worktree", "add", "-q", wt2, "-b", "other", cwd=self.root)
+        wt2 = self.own_work_worktree("wt2", "other")
         err = self.at(wt2, "start", "7", session="s2", expect=1)
         self.assertIn(os.path.realpath(self.wt1), err)
         self.assertIn("7-run", err)
@@ -911,8 +934,7 @@ class OwnerTest(StageBase):
 
     def test_a_refused_take_start_is_not_logged(self):
         self.at(self.wt1, "start", "7")
-        wt2 = os.path.join(self.root, "wt2")
-        self.git("worktree", "add", "-q", wt2, "-b", "other", cwd=self.root)
+        wt2 = self.own_work_worktree("wt2", "other")
         self.at(wt2, "start", "7", "--take", "x", session="s2", env=self.CODEX, expect=1)
         self.assertFalse(os.path.exists(self.env["JIG_OVERRIDES_LOG"]))
 
@@ -931,6 +953,94 @@ class OwnerTest(StageBase):
         self.assertIn("7-run", out)
         self.assertIn(os.path.realpath(self.wt1), out)
         self.assertIn("claude", out)
+
+    def test_a_session_new_to_the_run_adopts_it_into_its_own_fresh_worktree(self):
+        self.to_build(self.wt1)
+        wt2 = self.fresh_worktree()
+        out = self.at(wt2, "start", "7", session="s2")
+        self.assertEqual((self.owner()["branch"], self.owner()["worktree"]), ("7-run", os.path.realpath(wt2)))
+        self.assertEqual(self.git("branch", "--show-current", cwd=wt2).strip(), "7-run")
+        self.assertEqual(self.git("branch", "--show-current", cwd=self.wt1).strip(), "")
+        self.assertNotIn("fresh", self.branches())
+        self.assertIn(os.path.realpath(wt2), out)
+
+    def test_adopt_refuses_while_the_old_worktree_has_uncommitted_changes(self):
+        self.to_build(self.wt1)
+        with open(os.path.join(self.wt1, "new.txt"), "w") as f:
+            f.write("x")
+        wt2 = self.fresh_worktree()
+        err = self.at(wt2, "start", "7", session="s2", expect=1)
+        self.assertIn("new.txt", err)
+        self.assertEqual(self.owner()["worktree"], os.path.realpath(self.wt1))
+        self.assertIn("fresh", self.branches())
+
+    def test_adopt_refuses_when_the_new_branch_has_its_own_commits_and_keeps_it(self):
+        self.to_build(self.wt1)
+        wt2 = self.own_work_worktree("wt2", "other")
+        self.at(wt2, "start", "7", session="s2", expect=1)
+        self.assertIn("other", self.branches())
+        self.assertEqual(self.owner()["worktree"], os.path.realpath(self.wt1))
+
+    def test_adopt_refuses_when_the_new_worktree_is_dirty(self):
+        self.to_build(self.wt1)
+        wt2 = self.fresh_worktree()
+        with open(os.path.join(wt2, "mine.txt"), "w") as f:
+            f.write("x")
+        self.assertIn("mine.txt", self.at(wt2, "start", "7", session="s2", expect=1))
+        self.assertEqual(self.owner()["worktree"], os.path.realpath(self.wt1))
+
+    def test_adopt_works_when_the_old_worktree_is_gone(self):
+        self.to_build(self.wt1)
+        shutil.rmtree(self.wt1)
+        wt2 = self.fresh_worktree()
+        self.at(wt2, "start", "7", session="s2")
+        self.assertEqual(self.owner()["worktree"], os.path.realpath(wt2))
+        self.assertEqual(self.git("branch", "--show-current", cwd=wt2).strip(), "7-run")
+
+    def test_a_later_start_from_a_session_already_in_the_run_does_not_adopt(self):
+        self.to_build(self.wt1)
+        self.at(self.wt1, "start", "7", session="s2")
+        wt2 = self.fresh_worktree()
+        self.at(wt2, "start", "7", session="s2", expect=1)
+        self.assertEqual(self.owner()["worktree"], os.path.realpath(self.wt1))
+        self.assertIn("fresh", self.branches())
+
+    def test_a_start_in_the_main_checkout_still_refuses_after_adopt(self):
+        self.to_build(self.wt1)
+        wt2 = self.fresh_worktree()
+        self.at(wt2, "start", "7", session="s2")
+        self.at(self.root, "start", "7", session="s3", expect=1)
+
+    def test_the_brief_asks_for_a_new_app_worktree_and_not_the_old_one(self):
+        self.to_build(self.wt1)
+        self.write_handoff(GOOD_HANDOFF)
+        out = self.at(self.wt1, "check", "7")
+        self.assertIn("new app worktree", out)
+        self.assertNotIn(f"from {os.path.realpath(self.wt1)}", out)
+
+    def test_advance_names_the_stage_model_and_never_use_worktree_false(self):
+        self.to_build(self.wt1)
+        self.deploy_handoff()
+        out = self.at(self.wt1, "advance", "7", "deploy", "--skip-diagram", "n/a")
+        self.assertIn("context: fresh, model: sonnet", out)
+        self.assertNotIn("use_worktree", out)
+        self.assertNotIn("cwd", out)
+        self.at(self.wt1, "start", "7", session="c")
+        self.review_handoff()
+        out = self.at(self.wt1, "advance", "7", "review", "--skip-diagram", "n/a", session="c")
+        self.assertIn("context: fresh, model: opus", out)
+
+    def test_a_codex_host_prints_no_session_args(self):
+        self.to_build(self.wt1, env=self.CODEX)
+        self.write_handoff(GOOD_HANDOFF)
+        self.assertNotIn("context: fresh", self.at(self.wt1, "check", "7", env=self.CODEX))
+
+    def test_start_refuses_run_data_inside_a_checkouts_dot_claude(self):
+        for bad in (".claude/workflow-runs", ".claude"):
+            self.set_run_data(bad)
+            self.assertIn("~/.jig/runs/", self.at(self.root, "start", "7", expect=1))
+        self.set_run_data("outside-runs")
+        self.at(self.root, "start", "7")
 
     def test_loop_backs_are_not_checked(self):
         self.to_build(self.wt1)

@@ -129,6 +129,9 @@ class Repo:
             if t["branch"] in (None, self.default):
                 head = git(t["path"], "rev-parse", "HEAD")
                 why = "merged" if head and ok(self.path, "merge-base", "--is-ancestor", head, self.base) else None
+                if not why and not t["branch"] and head:
+                    on = (git(self.path, "branch", "--contains", head, "--format=%(refname:short)") or "").split()
+                    why = f"on branch {on[0]}" if on else None
             else:
                 why = self.done(t["branch"])
             if why:

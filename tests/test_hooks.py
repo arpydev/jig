@@ -870,8 +870,8 @@ class StageGuard(unittest.TestCase):
         subprocess.run(["git", "init", "-q", self.repo], check=True)
         os.makedirs(os.path.join(self.repo, ".claude"))
         with open(os.path.join(self.repo, ".claude", "workflow.json"), "w") as f:
-            json.dump({"runData": ".claude/workflow-runs"}, f)
-        self.runs = os.path.join(self.repo, ".claude", "workflow-runs", "runs")
+            json.dump({"runData": "workflow-runs"}, f)
+        self.runs = os.path.join(self.repo, "workflow-runs", "runs")
         os.makedirs(self.runs)
 
     def tearDown(self):
@@ -1091,7 +1091,7 @@ class RunGuard(unittest.TestCase):
     def test_stage_start_writes_the_marker(self):
         settings = {"version": 1, "committed": True, "tracker": {"kind": "github", "tickets": "gh issue view"},
                     "checks": "true", "docs": {"glossary": "GLOSSARY.md", "adr": "docs/adr"},
-                    "runData": ".claude/workflow-runs", "verifySkill": "verify-demo"}
+                    "runData": "workflow-runs", "verifySkill": "verify-demo"}
         with open(os.path.join(self.repo, ".claude", "workflow.json"), "w") as f:
             json.dump(settings, f)
         stage = os.path.join(CORE, "skills", "implement", "scripts", "stage.py")
