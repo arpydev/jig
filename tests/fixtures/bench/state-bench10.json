@@ -1,0 +1,208 @@
+{
+ "spec": "bench10",
+ "base": "main",
+ "baseCommit": "0000000000000000000000000000000000000000",
+ "branch": "bench/integration",
+ "worktree": "/work/integration",
+ "tickets": {
+  "1": {
+   "title": "Ticket 1",
+   "blockedBy": [],
+   "touches": [],
+   "status": "merged",
+   "agents": [],
+   "fixes": 0,
+   "branch": null,
+   "worktree": null,
+   "baseCommit": null,
+   "merged": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "report": null
+  },
+  "2": {
+   "title": "Ticket 2",
+   "blockedBy": [
+    "1"
+   ],
+   "touches": [
+    "src/form"
+   ],
+   "status": "merged",
+   "agents": [],
+   "fixes": 0,
+   "branch": null,
+   "worktree": null,
+   "baseCommit": null,
+   "merged": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "report": null
+  },
+  "3": {
+   "title": "Ticket 3",
+   "blockedBy": [
+    "1",
+    "2"
+   ],
+   "touches": [
+    "src/model"
+   ],
+   "status": "running",
+   "agents": [],
+   "fixes": 1,
+   "branch": "bench/t3",
+   "worktree": "/work/t3",
+   "baseCommit": null,
+   "merged": null,
+   "report": null
+  },
+  "4": {
+   "title": "Ticket 4",
+   "blockedBy": [
+    "1"
+   ],
+   "touches": [
+    "scripts"
+   ],
+   "status": "pass",
+   "agents": [],
+   "fixes": 1,
+   "branch": "bench/t4",
+   "worktree": "/work/t4",
+   "baseCommit": null,
+   "merged": null,
+   "report": null
+  },
+  "5": {
+   "title": "Ticket 5",
+   "blockedBy": [
+    "1",
+    "2"
+   ],
+   "touches": [],
+   "status": "issues",
+   "agents": [],
+   "fixes": 1,
+   "branch": "bench/t5",
+   "worktree": "/work/t5",
+   "baseCommit": null,
+   "merged": null,
+   "report": null
+  },
+  "6": {
+   "title": "Ticket 6",
+   "blockedBy": [
+    "4",
+    "5"
+   ],
+   "touches": [
+    "src/form"
+   ],
+   "status": "conflict",
+   "agents": [],
+   "fixes": 1,
+   "branch": "bench/t6",
+   "worktree": "/work/t6",
+   "baseCommit": null,
+   "merged": null,
+   "report": null
+  },
+  "7": {
+   "title": "Ticket 7",
+   "blockedBy": [],
+   "touches": [
+    "README.md"
+   ],
+   "status": "blocked",
+   "agents": [],
+   "fixes": 0,
+   "branch": null,
+   "worktree": null,
+   "baseCommit": null,
+   "merged": null,
+   "report": null,
+   "blockedWhy": "needs a decision"
+  },
+  "8": {
+   "title": "Ticket 8",
+   "blockedBy": [],
+   "touches": [],
+   "status": "pending",
+   "agents": [],
+   "fixes": 0,
+   "branch": null,
+   "worktree": null,
+   "baseCommit": null,
+   "merged": null,
+   "report": null
+  },
+  "9": {
+   "title": "Ticket 9",
+   "blockedBy": [],
+   "touches": [
+    "src/form/field.py"
+   ],
+   "status": "pending",
+   "agents": [],
+   "fixes": 0,
+   "branch": null,
+   "worktree": null,
+   "baseCommit": null,
+   "merged": null,
+   "report": null
+  },
+  "10": {
+   "title": "Ticket 10",
+   "blockedBy": [
+    "9"
+   ],
+   "touches": [],
+   "status": "pending",
+   "agents": [],
+   "fixes": 0,
+   "branch": null,
+   "worktree": null,
+   "baseCommit": null,
+   "merged": null,
+   "report": null
+  }
+ },
+ "work": [],
+ "steps": {
+  "explore": {
+   "state": "pending"
+  },
+  "tickets": {
+   "state": "pending"
+  },
+  "review": {
+   "state": "pending"
+  },
+  "e2e": {
+   "state": "pending"
+  },
+  "grade": {
+   "state": "pending"
+  },
+  "pr": {
+   "state": "pending"
+  },
+  "cleanup": {
+   "state": "pending"
+  },
+  "retro": {
+   "state": "pending"
+  }
+ },
+ "sessions": [],
+ "firstMerge": null,
+ "notes": [
+  {
+   "kind": "pr",
+   "text": "draft pr 1"
+  },
+  {
+   "kind": "open",
+   "text": "one open item"
+  }
+ ],
+ "passedTrees": [],
+ "bootstrap": null
+}

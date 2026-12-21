@@ -1,0 +1,314 @@
+use serde_json::{Map, Value};
+use std::collections::BTreeSet;
+
+const ACTIVE: [&str; 4] = ["running", "issues", "pass", "conflict"];
+const WORKING: [&str; 3] = ["running", "issues", "conflict"];
+const INDEX_FILES: [&str; 2] = ["README.md", "GLOSSARY.md"];
+const MAX_FIXES: u32 = 2;
+pub const STEPS: [(&str, &str); 8] = [
+    ("explore", "2: exploration subagent (optional)"),
+    ("tickets", "4-6: implement and merge every ticket"),
+    ("review", "7: review-change, triage and fixes"),
+    (
+        "e2e",
+        "7: the full end-to-end suite on the integration branch",
+    ),
+    ("grade", "7b: grade every ticket"),
+    ("pr", "8: PR ready for review, or tickets resolved"),
+    ("cleanup", "9: remove the worktrees"),
+    ("retro", "10: the retro"),
+];
+
+pub fn py(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Null => "None".to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn status(ticket: &Value) -> &str {
+    ticket.get("status").and_then(Value::as_str).unwrap_or("")
+}
+
+fn strings<'a>(ticket: &'a Value, key: &str) -> Vec<&'a str> {
+    ticket
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default()
+}
+
+pub fn tickets(state: &Value) -> Map<String, Value> {
+    state
+        .get("tickets")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default()
+}
+
+pub fn blocked_by_dependency(tickets: &Map<String, Value>) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for (id, ticket) in tickets {
+            if !out.contains(id)
+                && status(ticket) == "pending"
+                && strings(ticket, "blockedBy").iter().any(|b| {
+                    out.contains(*b) || tickets.get(*b).is_some_and(|t| status(t) == "blocked")
+                })
+            {
+                out.insert(id.clone());
+                changed = true;
+            }
+        }
+    }
+    out
+}
+
+fn overlaps(a: &Value, b: &Value) -> bool {
+    let (ta, tb) = (strings(a, "touches"), strings(b, "touches"));
+    if ta.is_empty() || tb.is_empty() {
+        return true;
+    }
+    ta.iter().filter(|p| !INDEX_FILES.contains(p)).any(|p| {
+        tb.iter()
+            .any(|q| p == q || p.starts_with(&format!("{q}/")) || q.starts_with(&format!("{p}/")))
+    })
+}
+
+pub fn frontier(
+    tickets: &Map<String, Value>,
+    limit: Option<usize>,
+) -> (Vec<String>, BTreeSet<String>) {
+    let stuck = blocked_by_dependency(tickets);
+    let mut taken: Vec<&Value> = tickets
+        .values()
+        .filter(|t| ACTIVE.contains(&status(t)))
+        .collect();
+    let mut chosen = Vec::new();
+    for (id, ticket) in tickets {
+        if limit.is_some_and(|n| chosen.len() >= n) {
+            break;
+        }
+        if status(ticket) != "pending" || stuck.contains(id) {
+            continue;
+        }
+        if strings(ticket, "blockedBy")
+            .iter()
+            .any(|b| tickets.get(*b).is_none_or(|t| status(t) != "merged"))
+        {
+            continue;
+        }
+        if taken.iter().any(|other| overlaps(ticket, other)) {
+            continue;
+        }
+        taken.push(ticket);
+        chosen.push(id.clone());
+    }
+    (chosen, stuck)
+}
+
+pub fn stage_a_over(tickets: &Map<String, Value>) -> bool {
+    let stuck = blocked_by_dependency(tickets);
+    tickets
+        .iter()
+        .all(|(id, t)| ["merged", "blocked"].contains(&status(t)) || stuck.contains(id))
+}
+
+pub fn next_step(state: &Value) -> &'static str {
+    STEPS
+        .iter()
+        .filter(|(k, _)| *k != "explore")
+        .find(|(k, _)| {
+            state["steps"][*k]
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or("pending")
+                == "pending"
+        })
+        .map(|(k, _)| *k)
+        .unwrap_or("retro")
+}
+
+pub fn brief(spec: &str, step: &str) -> String {
+    let label = STEPS
+        .iter()
+        .find(|(k, _)| *k == step)
+        .map(|(_, l)| *l)
+        .unwrap_or("");
+    format!(
+        "Continue implement-spec for run {spec} at {step} (step {label}). Run `python3 ~/.claude/skills/implement-spec/scripts/drive.py status {spec}` and follow it."
+    )
+}
+
+pub fn free_slots(tickets: &Map<String, Value>, implementers: usize) -> usize {
+    implementers.saturating_sub(
+        tickets
+            .values()
+            .filter(|t| WORKING.contains(&status(t)))
+            .count(),
+    )
+}
+
+pub fn next_output(spec: &str, state: &Value, implementers: usize) -> String {
+    let all = tickets(state);
+    let (chosen, stuck) = frontier(&all, Some(free_slots(&all, implementers)));
+    let mut out = String::new();
+    for id in &chosen {
+        out += &format!(
+            "start {id}: {}  (`drive.py worktree {spec} {id}`)\n",
+            py(&all[id]["title"])
+        );
+    }
+    for id in &stuck {
+        out += &format!("blocked by a blocked ticket: {id}\n");
+    }
+    for (id, t) in &all {
+        match status(t) {
+            "issues" => {
+                let fixes = t.get("fixes").and_then(Value::as_u64).unwrap_or(0);
+                out += &format!(
+                    "fix agent needed: {id} ({fixes} of {MAX_FIXES} fixes used), worktree {}\n",
+                    py(&t["worktree"])
+                )
+            }
+            "pass" => out += &format!("ready to merge: {id}  (`drive.py merge {spec} {id}`)\n"),
+            "conflict" => {
+                out += &format!(
+                    "merger needed: {id} conflicts with the integration branch; resolve it in {} by merging {} into {}, then merge again\n",
+                    py(&t["worktree"]),
+                    py(&state["branch"]),
+                    py(&t["branch"])
+                )
+            }
+            "running" => out += &format!("running: {id}\n"),
+            _ => {}
+        }
+    }
+    if chosen.is_empty() && stage_a_over(&all) {
+        let blocked: Vec<String> = all
+            .iter()
+            .filter(|(_, t)| status(t) == "blocked")
+            .map(|(id, _)| id.clone())
+            .chain(stuck.iter().cloned())
+            .collect();
+        let tail = if blocked.is_empty() {
+            String::new()
+        } else {
+            format!(" or blocked ({})", blocked.join(", "))
+        };
+        out += &format!("stage A over: every ticket is merged{tail}.\n");
+        out += &format!(
+            "Start a fresh session for stage B with this brief:\n  {}\n",
+            brief(spec, next_step(state))
+        );
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn t(status: &str, blocked_by: &[&str], touches: &[&str]) -> Value {
+        json!({"title": "T", "status": status, "blockedBy": blocked_by, "touches": touches, "fixes": 1,
+               "worktree": "/w", "branch": "b"})
+    }
+
+    fn all(list: Vec<(&str, Value)>) -> Map<String, Value> {
+        list.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
+    }
+
+    #[test]
+    fn a_ticket_behind_a_blocked_one_is_stuck_transitively() {
+        let tickets = all(vec![
+            ("1", t("blocked", &[], &["a"])),
+            ("2", t("pending", &["1"], &["b"])),
+            ("3", t("pending", &["2"], &["c"])),
+            ("4", t("pending", &[], &["d"])),
+        ]);
+        let stuck: Vec<String> = blocked_by_dependency(&tickets).into_iter().collect();
+        assert_eq!(stuck, ["2", "3"]);
+    }
+
+    #[test]
+    fn tickets_with_nested_or_no_paths_overlap_but_index_files_do_not() {
+        assert!(overlaps(
+            &t("pending", &[], &["src/a"]),
+            &t("pending", &[], &["src/a/x.py"])
+        ));
+        assert!(overlaps(
+            &t("pending", &[], &[]),
+            &t("pending", &[], &["z"])
+        ));
+        assert!(!overlaps(
+            &t("pending", &[], &["README.md"]),
+            &t("pending", &[], &["README.md"])
+        ));
+        assert!(!overlaps(
+            &t("pending", &[], &["src/ab"]),
+            &t("pending", &[], &["src/a"])
+        ));
+    }
+
+    #[test]
+    fn the_frontier_skips_unmerged_blockers_and_overlaps_and_stops_at_the_limit() {
+        let tickets = all(vec![
+            ("1", t("merged", &[], &["a"])),
+            ("2", t("pending", &["1"], &["b"])),
+            ("3", t("pending", &[], &["b/x"])),
+            ("4", t("pending", &["2"], &["c"])),
+            ("5", t("pending", &[], &["d"])),
+            ("6", t("pending", &[], &["e"])),
+        ]);
+        assert_eq!(frontier(&tickets, Some(2)).0, ["2", "5"]);
+        assert_eq!(frontier(&tickets, None).0, ["2", "5", "6"]);
+    }
+
+    #[test]
+    fn running_work_holds_its_paths_and_its_slot() {
+        let tickets = all(vec![
+            ("1", t("running", &[], &["a"])),
+            ("2", t("pending", &[], &["a/b"])),
+        ]);
+        assert_eq!(free_slots(&tickets, 1), 0);
+        assert!(frontier(&tickets, Some(1)).0.is_empty());
+    }
+
+    #[test]
+    fn next_prints_starts_then_stuck_then_each_ticket_state() {
+        let state = json!({"branch": "int", "steps": {}, "tickets": all(vec![
+            ("1", t("pass", &[], &["a"])),
+            ("2", t("conflict", &[], &["b"])),
+            ("3", t("pending", &[], &["c"])),
+        ])});
+        let text = next_output("s", &state, 4);
+        assert_eq!(
+            text,
+            "start 3: T  (`drive.py worktree s 3`)\nready to merge: 1  (`drive.py merge s 1`)\nmerger needed: 2 conflicts with the integration branch; resolve it in /w by merging int into b, then merge again\n"
+        );
+    }
+
+    #[test]
+    fn when_nothing_is_left_next_prints_the_stage_b_brief() {
+        let state = json!({"steps": {"explore": {"state": "skipped"}, "tickets": {"state": "done"}},
+                           "tickets": all(vec![("1", t("merged", &[], &[]))])});
+        let text = next_output("s", &state, 1);
+        assert!(text.starts_with("stage A over: every ticket is merged.\n"));
+        assert!(text.contains("at review (step 7: review-change, triage and fixes)"));
+    }
+
+    #[test]
+    fn once_review_is_done_the_stage_b_brief_names_e2e() {
+        let state = json!({"steps": {"explore": {"state": "skipped"}, "tickets": {"state": "done"},
+                                     "review": {"state": "done"}},
+                           "tickets": all(vec![("1", t("merged", &[], &[]))])});
+        let text = next_output("s", &state, 1);
+        assert!(
+            text.contains("at e2e (step 7: the full end-to-end suite on the integration branch)")
+        );
+    }
+}

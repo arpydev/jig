@@ -1,0 +1,99 @@
+{
+ "spec": "benchdone",
+ "base": "main",
+ "baseCommit": "0000000000000000000000000000000000000000",
+ "branch": "bench/integration",
+ "worktree": "/work/integration",
+ "tickets": {
+  "1": {
+   "title": "Ticket 1",
+   "blockedBy": [],
+   "touches": [
+    "scripts"
+   ],
+   "status": "merged",
+   "agents": [],
+   "fixes": 0,
+   "branch": null,
+   "worktree": null,
+   "baseCommit": null,
+   "merged": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "report": null
+  },
+  "2": {
+   "title": "Ticket 2",
+   "blockedBy": [],
+   "touches": [
+    "src/model"
+   ],
+   "status": "merged",
+   "agents": [],
+   "fixes": 0,
+   "branch": null,
+   "worktree": null,
+   "baseCommit": null,
+   "merged": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "report": null
+  },
+  "3": {
+   "title": "Ticket 3",
+   "blockedBy": [
+    "1",
+    "2"
+   ],
+   "touches": [
+    "src/model/field.py"
+   ],
+   "status": "merged",
+   "agents": [],
+   "fixes": 0,
+   "branch": null,
+   "worktree": null,
+   "baseCommit": null,
+   "merged": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "report": null
+  }
+ },
+ "work": [],
+ "steps": {
+  "explore": {
+   "state": "skipped",
+   "reason": "small change"
+  },
+  "tickets": {
+   "state": "done"
+  },
+  "review": {
+   "state": "pending"
+  },
+  "e2e": {
+   "state": "pending"
+  },
+  "grade": {
+   "state": "pending"
+  },
+  "pr": {
+   "state": "pending"
+  },
+  "cleanup": {
+   "state": "pending"
+  },
+  "retro": {
+   "state": "pending"
+  }
+ },
+ "sessions": [],
+ "firstMerge": null,
+ "notes": [
+  {
+   "kind": "pr",
+   "text": "draft pr 1"
+  },
+  {
+   "kind": "open",
+   "text": "one open item"
+  }
+ ],
+ "passedTrees": [],
+ "bootstrap": null
+}

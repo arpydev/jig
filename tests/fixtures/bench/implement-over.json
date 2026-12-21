@@ -1,0 +1,9 @@
+{
+ "sessions": [
+  "bench-session"
+ ],
+ "ended_sessions": [
+  "bench-session"
+ ],
+ "phase": "verify"
+}

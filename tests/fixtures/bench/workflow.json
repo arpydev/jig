@@ -1,0 +1,16 @@
+{
+ "version": 1,
+ "committed": true,
+ "tracker": {
+  "kind": "github",
+  "tickets": "gh issue view"
+ },
+ "checks": "true",
+ "docs": {
+  "glossary": "GLOSSARY.md",
+  "adr": "docs/adr"
+ },
+ "runData": ".claude/workflow-runs",
+ "verifySkill": "verify-demo",
+ "implementers": 6
+}

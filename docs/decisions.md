@@ -36,6 +36,30 @@ In spec to PR, `drive.py` owns the order of the run: the ticket graph, worktrees
 
 **Why:** a script does the same steps the same way every time, costs no tokens, and can't skip a step it was told about.
 
+### A Rust driver, grown one command at a time (#72)
+
+A single Rust package (`jig`, serde_json only, private modules) is the seed of the driver. It ships no command yet: hidden `bench-*` subcommands port status, next and the stage-guard Bash decision so `scripts/bench.py` can compare it with today's Python and with a streamlined one-process Python path (`scripts/bench_py.py`). Nothing installs or calls it. `bench.py` runs each path on fresh inputs and refuses to time a path whose output, deny reason (apart from the override note) or exit code differs from today's, or that writes; a difference that fixes a known defect of today's is flagged and timed, never taken as expected output. It has no timing gate; `bench.py --check` runs in `check.sh` and CI with `cargo fmt`, `clippy -D warnings` and `cargo test`.
+
+Reference run (i5-13600K under WSL2, Python 3.14, release build, 30 warm samples, warm medians):
+
+| Case | Python today | Python, one process | Rust |
+|---|---|---|---|
+| status, 10 / 1000 tickets | 167 / 176 ms, 10 processes | 37 / 39 ms | 0.5 / 4.1 ms |
+| next, 10 / 1000 tickets | 112 / 114 ms, 7 processes | 37 / 39 ms | 0.5 / 4.1 ms |
+| stage-guard Bash decision | 16–17 ms | 18 ms | 0.5 ms |
+| all six PreToolUse hooks on one Bash call | 104–107 ms | | |
+| peak memory | 13–22 MB | 13–18 MB | 2.5–7.5 MB |
+
+Trade-offs: most of today's status and next cost is process launches, not work, so one Python process already cuts it by about four times with no new language. Rust cuts it a further 70 times at 10 tickets and 9 times at 1000, and makes the hook chain affordable, at the cost of a second language, a toolchain in CI and a port that must stay equal to the Python it replaces. Today's status also writes (session marker, state file, lock, agents file) though it only reads; a port must drop those writes deliberately, not copy them.
+
+Flagged, not preserved: once review is done, `drive.py next` still names review in the stage B brief, where `drive.py brief` names the step really next; the Rust port names the real step and `bench.py` flags that case. Nothing in status, next or the stage-guard decision touches push approval (#63) or grading evidence (#64), so neither shows up here.
+
+**Regression budget:** a replacement path is accepted only if its warm median is no slower than today's Python median for the same case on the reference machine, for each hook and for the whole PreToolUse chain. No machine-specific gate enforces it: run `bench.py` before switching a path over.
+
+**Next extraction:** #73 grows the seed into `jig status`, the first command the workflow calls.
+
+**Why:** the numbers separate launch cost from work, so the engine grows where it pays, and the equivalence check keeps a faster path from being a different one.
+
 ### Every lesson becomes something executable
 
 When a run shows a mistake, the retro first looks for a script, a test, a lint rule, a hook or a step addition that would have prevented it. A written rule is the last resort.

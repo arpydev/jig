@@ -43,6 +43,8 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `hooks/tidy.py` | Which repositories are off their default branch, and which branches and worktrees are merged or gone and can be removed? `--apply` removes them. Also the session-start reminder. |
 | `scripts/skill_refs.py` | Does every skill name only scripts, files and skills that exist? |
 | `scripts/no_regression.py` | Did moving skills between the core and a pack lose any line? |
+| `scripts/bench.py` | How fast are the Rust driver and a streamlined Python path against today's Python, on the same inputs and with the same output? Benchmark only. |
+| `scripts/bench_py.py` | What do `drive.py status`, `drive.py next` and stage-guard print, from one read-only process? Benchmark only; `bench.py` runs it. |
 | `skills/setup-workflow/scripts/detect.py` | What can be proven about this repository (remote, scripts, glossary, routes)? |
 | `skills/setup-workflow/scripts/settings.py` | What do this repository's workflow settings say, and are they valid? |
 | `skills/setup-workflow/scripts/ratchet.py` | Has any lint rule's breach count gone up? |
