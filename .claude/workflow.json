@@ -16,6 +16,6 @@
     "glossary": "GLOSSARY.md",
     "adr": "docs/decisions.md"
   },
-  "runData": ".claude/workflow-runs",
+  "runData": "~/.jig/runs/jig",
   "verifySkill": "verify-jig"
 }
