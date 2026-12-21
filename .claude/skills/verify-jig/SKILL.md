@@ -24,6 +24,7 @@ Read the feature's row before exploring. If a run had to explore or found a row 
 | Install, update, release | `install.sh`, `update.sh`, `uninstall.sh`, `release.sh`, `scripts/doctor.py` (guard check) | `tests/test_update.py`, `tests/test_release.py`, `tests/test_install.py` | `python3 -m unittest tests.test_update tests.test_release tests.test_install` |
 | Skill references and no-regression | `scripts/skill_refs.py`, `scripts/no_regression.py` | `tests/test_no_regression.py` | `python3 -m unittest tests.test_no_regression` |
 | Codex capability probes | `scripts/codex_probe.py` | `tests/test_codex_probe.py` | `python3 -m unittest tests.test_codex_probe` (offline); live: `python3 scripts/codex_probe.py --live` (manual, needs a Codex login) |
+| Code standard (size, complexity and host rules, Clippy limits) | `CODING_STANDARDS.md`, `scripts/code_size.py`, `.ratchet/`, `Cargo.toml` `[lints]`, `clippy.toml` | `tests/test_code_standard.py` | `python3 -m unittest tests.test_code_standard` (needs ruff on PATH; the Clippy test needs cargo) |
 | Website skill groups | `website/src/lib/groups.ts` | `tests/test_website_groups.py` | `python3 -m unittest tests.test_website_groups` (the build's group rule, without Node) |
 | Website | `website/` | the Astro build | see the full suite below |
 

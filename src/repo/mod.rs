@@ -76,7 +76,10 @@ impl Settings {
 
     pub fn implementers(&self) -> usize {
         match self.values.get("implementers") {
-            Some(Value::Number(n)) => n.as_u64().unwrap_or(1) as usize,
+            Some(Value::Number(n)) => n
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .unwrap_or(1),
             Some(Value::String(s)) => s.trim().parse().unwrap_or(1),
             _ => 1,
         }

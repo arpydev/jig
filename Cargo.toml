@@ -6,3 +6,7 @@ publish = false
 
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
+
+[lints.clippy]
+pedantic = { level = "deny", priority = -1 }
+cognitive_complexity = "deny"

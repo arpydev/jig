@@ -14,6 +14,10 @@ The five default labels: needs-triage, needs-info, ready-for-agent, ready-for-hu
 
 Single-context: `GLOSSARY.md` and `docs/decisions.md`. See `docs/agents/domain.md`.
 
+## Coding standards
+
+Before writing or reviewing code, read `CODING_STANDARDS.md`.
+
 ## Public repository
 
 Jig is public. Never name the developer's workplace, its projects, systems or ticket keys in files, run records, commits, branch names, issues or PRs here; say "the work project". The outbound guard's public-push check denies pushes and GitHub writes that add a word from a pack's denylist.
