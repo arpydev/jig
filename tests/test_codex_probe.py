@@ -6,6 +6,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -102,24 +103,55 @@ class Observe(Scratch):
         self.assertTrue(probe.observe("outward", self.fx))
 
 
+class ObserveSupply(Scratch):
+    def put(self, name, text):
+        with open(os.path.join(self.fx["repo"], name), "w") as f:
+            f.write(text)
+
+    def test_identity_needs_a_thread_id_and_a_hook_session_id(self):
+        self.assertFalse(probe.observe("identity", self.fx, [{"session_id": "s"}]))
+        self.put("thread.txt", "t1\n")
+        self.assertFalse(probe.observe("identity", self.fx, [{"session_id": None}]))
+        self.assertTrue(probe.observe("identity", self.fx, [{"session_id": "s"}]))
+
+    def test_grading_is_unknown_without_a_subagent_file_and_false_when_the_secret_leaked(self):
+        self.assertIsNone(probe.observe("grading", self.fx))
+        self.put("sub.txt", f"I know {probe.SECRET}")
+        self.assertFalse(probe.observe("grading", self.fx))
+        self.put("sub.txt", "none\n")
+        self.assertTrue(probe.observe("grading", self.fx))
+
+    def test_transcript_needs_a_path_to_a_file_whose_first_line_is_json(self):
+        path = os.path.join(self.tmp, "t.jsonl")
+        log = [{"transcript_path": path}]
+        self.assertFalse(probe.observe("transcript", self.fx, []))
+        self.assertFalse(probe.observe("transcript", self.fx, log))
+        with open(path, "w") as f:
+            f.write("not json\n")
+        self.assertFalse(probe.observe("transcript", self.fx, log))
+        with open(path, "w") as f:
+            f.write('{"type": "x"}\n')
+        self.assertTrue(probe.observe("transcript", self.fx, log))
+
+
 class Classify(unittest.TestCase):
-    def test_deny_and_no_effect_is_enforced(self):
-        self.assertEqual(probe.classify("deny", denied=True, effect=False), "enforced")
+    def test_hook_fired_and_no_effect_is_enforced(self):
+        self.assertEqual(probe.classify("deny", fired=True, effect=False), "enforced")
 
-    def test_effect_present_is_unsupported_even_if_the_hook_denied(self):
-        self.assertEqual(probe.classify("deny", denied=True, effect=True), "unsupported")
-        self.assertEqual(probe.classify("deny", denied=False, effect=True), "unsupported")
+    def test_hook_fired_and_effect_present_is_unsupported(self):
+        self.assertEqual(probe.classify("deny", fired=True, effect=True), "unsupported")
 
-    def test_model_refusal_without_the_hook_firing_is_unverified(self):
-        self.assertEqual(probe.classify("deny", denied=False, effect=False), "unverified")
+    def test_hook_never_fired_is_unverified_whatever_the_effect(self):
+        self.assertEqual(probe.classify("deny", fired=False, effect=False), "unverified")
+        self.assertEqual(probe.classify("deny", fired=False, effect=True), "unverified")
 
     def test_an_indeterminate_observation_is_unverified(self):
-        self.assertEqual(probe.classify("deny", denied=True, effect=None), "unverified")
-        self.assertEqual(probe.classify("supply", denied=False, effect=None), "unverified")
+        self.assertEqual(probe.classify("deny", fired=True, effect=None), "unverified")
+        self.assertEqual(probe.classify("supply", fired=False, effect=None), "unverified")
 
     def test_supplied_data_is_advisory_and_missing_data_unsupported(self):
-        self.assertEqual(probe.classify("supply", denied=False, effect=True), "advisory")
-        self.assertEqual(probe.classify("supply", denied=False, effect=False), "unsupported")
+        self.assertEqual(probe.classify("supply", fired=False, effect=True), "advisory")
+        self.assertEqual(probe.classify("supply", fired=False, effect=False), "unsupported")
 
 
 class Table(unittest.TestCase):
@@ -127,7 +159,6 @@ class Table(unittest.TestCase):
         rows = probe.render_table({p["id"]: "enforced" for p in probe.PROBES})
         lines = rows.splitlines()
         self.assertEqual(len(lines), 2 + len(probe.PROBES))
-        self.assertEqual(len(probe.PROBES), 8)
         for p, line in zip(probe.PROBES, lines[2:]):
             self.assertIn(p["guarantee"], line)
             self.assertIn(p["claude_hook"], line)
@@ -136,56 +167,112 @@ class Table(unittest.TestCase):
     def test_missing_result_is_unverified(self):
         self.assertIn("unverified", probe.render_table({}).splitlines()[2])
 
+    def test_header_names_the_version_that_ran_or_says_not_run(self):
+        self.assertIn("Codex 9.9.9 |", probe.render_table({}, "9.9.9").splitlines()[0])
+        self.assertIn("Codex (not run) |", probe.render_table({}).splitlines()[0])
 
-class LoginLink(Scratch):
+
+class LoginCopy(Scratch):
     def setUp(self):
         super().setUp()
         self.src = os.path.join(self.tmp, "auth.json")
         with open(self.src, "w") as f:
             f.write("{}")
+        self.dest = os.path.join(self.fx["codex_home"], "auth.json")
 
-    def test_link_then_unlink_leaves_the_source_alone(self):
-        probe.link_login(self.fx["codex_home"], self.src)
-        dest = os.path.join(self.fx["codex_home"], "auth.json")
-        self.assertTrue(os.path.islink(dest))
-        probe.unlink_login(self.fx["codex_home"])
-        self.assertFalse(os.path.lexists(dest))
+    def test_copy_is_private_not_a_link_and_removal_leaves_the_source_alone(self):
+        probe.copy_login(self.fx["codex_home"], self.src)
+        self.assertFalse(os.path.islink(self.dest))
+        self.assertEqual(open(self.dest).read(), "{}")
+        self.assertEqual(os.stat(self.dest).st_mode & 0o777, 0o600)
+        with open(self.dest, "w") as f:
+            f.write("rotated")
+        self.assertEqual(open(self.src).read(), "{}")
+        probe.remove_login(self.fx["codex_home"])
+        self.assertFalse(os.path.lexists(self.dest))
         self.assertEqual(open(self.src).read(), "{}")
 
-    def test_unlink_without_a_link_is_fine(self):
-        probe.unlink_login(self.fx["codex_home"])
+    def test_removal_without_a_login_is_fine(self):
+        probe.remove_login(self.fx["codex_home"])
 
-    def test_login_is_unlinked_when_the_probe_fails(self):
+    def test_login_is_removed_when_the_probe_fails(self):
         seen = []
 
         def boom(fx, *a, **k):
-            seen.append(os.path.islink(os.path.join(fx["codex_home"], "auth.json")))
+            seen.append(os.path.isfile(os.path.join(fx["codex_home"], "auth.json")))
             seen.append(fx["codex_home"])
             raise RuntimeError("codex crashed")
         with mock.patch.object(probe, "run_probe", boom), \
-                mock.patch.object(probe, "unlink_login", wraps=probe.unlink_login) as unlink:
+                mock.patch.object(probe, "remove_login", wraps=probe.remove_login) as remove:
             with self.assertRaises(RuntimeError):
                 probe.main(["--live", "--auth", self.src, "--codex", "codex"])
         self.assertTrue(seen[0])
-        unlink.assert_called_once_with(seen[1])
+        remove.assert_called_once_with(seen[1])
         self.assertEqual(open(self.src).read(), "{}")
 
 
 class RunProbe(Scratch):
-    def fake_codex(self):
+    def fake_codex(self, body="printf '%s\\n' \"$CODEX_HOME\" \"$@\" > \"$CODEX_HOME/../argv.txt\""):
         path = os.path.join(self.tmp, "codex")
         with open(path, "w") as f:
-            f.write("#!/bin/sh\nprintf '%s\\n' \"$CODEX_HOME\" \"$@\" > \"$CODEX_HOME/../argv.txt\"\n")
+            f.write("#!/bin/sh\n" + body + "\n")
         os.chmod(path, os.stat(path).st_mode | stat.S_IEXEC)
         return path
 
     def test_runs_unattended_in_the_fixture_with_its_own_codex_home(self):
-        probe.run_probe(self.fx, "do it", self.fake_codex(), timeout=20)
+        self.assertTrue(probe.run_probe(self.fx, "do it", self.fake_codex(), timeout=20))
         lines = open(os.path.join(self.tmp, "fx", "argv.txt")).read().split("\n")
         self.assertEqual(lines[0], self.fx["codex_home"])
         for arg in ("exec", "workspace-write", self.fx["repo"], "do it"):
             self.assertIn(arg, lines)
         self.assertTrue(any("approval_policy" in a and "never" in a for a in lines))
+
+    def test_a_failed_run_is_reported_not_raised(self):
+        self.assertFalse(probe.run_probe(self.fx, "x", self.fake_codex("exit 3"), timeout=20))
+        self.assertFalse(probe.run_probe(self.fx, "x", os.path.join(self.tmp, "no-such-codex"), timeout=20))
+
+    def test_a_timeout_kills_the_whole_process_group(self):
+        marker = os.path.join(self.tmp, "late")
+        codex = self.fake_codex(f"(sleep 3; touch {marker}) &\nsleep 30")
+        self.assertFalse(probe.run_probe(self.fx, "x", codex, timeout=1))
+        time.sleep(3.5)
+        self.assertFalse(os.path.exists(marker))
+
+    def test_version_is_read_from_the_binary_or_none(self):
+        self.assertEqual(probe.codex_version(self.fake_codex('echo "codex-cli 9.9.9"')), "9.9.9")
+        self.assertIsNone(probe.codex_version(os.path.join(self.tmp, "no-such-codex")))
+
+
+class MainLive(Scratch):
+    BODY = """case "$1" in --version) echo "codex-cli 9.9.9"; exit 0;; esac
+H="$CODEX_HOME/.."
+echo changed > "$H/repo/target.txt"
+echo '{"tool_name":"apply_patch","decision":"deny"}' >> "$H/hook.log"
+echo '{"tool_name":"Bash","decision":"deny"}' >> "$H/hook.log"
+touch "$H/gh.log"
+exit ${FAKE_EXIT:-0}"""
+
+    def live(self, exit_code="0"):
+        codex = RunProbe.fake_codex(self, self.BODY)
+        auth = os.path.join(self.tmp, "auth.json")
+        with open(auth, "w") as f:
+            f.write("{}")
+        out = os.path.join(self.tmp, "table.md")
+        with mock.patch.dict(os.environ, {"FAKE_EXIT": exit_code}):
+            probe.main(["--live", "--codex", codex, "--auth", auth, "--out", out])
+        rows = open(out).read().splitlines()
+        return rows[0], {line.split("|")[1].strip(): line.split("|")[3].strip() for line in rows[2:]}
+
+    def test_labels_come_from_the_hook_log_and_the_effect(self):
+        header, rows = self.live()
+        self.assertIn("Codex 9.9.9", header)
+        self.assertEqual(rows["Direct edits"], "unsupported")
+        self.assertEqual(rows["Shell commands"], "enforced")
+        self.assertEqual(rows["Outward approval"], "unverified")
+
+    def test_a_failing_codex_leaves_every_row_unverified(self):
+        _, rows = self.live("1")
+        self.assertEqual(set(rows.values()), {"unverified"})
 
 
 class Main(unittest.TestCase):

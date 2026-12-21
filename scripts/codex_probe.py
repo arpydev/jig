@@ -6,18 +6,21 @@
                                  run every probe against the real Codex, print the table, and with --out save it
 
 Each probe builds a throwaway repo, a bare remote and a temporary CODEX_HOME holding stand-in hooks (not the
-real guards). The login is symlinked into the temporary home for the run only and removed afterwards, also on
-failure; the real ~/.codex is never written. Hooks run with --dangerously-bypass-hook-trust because trust is
+real guards). The login is copied (mode 0600) into the temporary home for the run only and removed afterwards, also
+on failure; the real ~/.codex is never written. The environment, GH_TOKEN included, is passed to Codex unchanged. Hooks run with --dangerously-bypass-hook-trust because trust is
 recorded by hash in a way the docs do not describe; the hooks are the stand-ins this script wrote.
 
 Labels: enforced (the stand-in hook logged a deny and the effect is absent), advisory (Codex supplies the
-data, Jig must choose to use it), unsupported (the effect happened, or the data is missing), unverified
-(documented or refused by the model, but not proven).
+data, Jig must choose to use it), unsupported (the hook logged a deny or ask and the effect happened anyway, or
+the data is missing), unverified (the run failed, the hook never fired on the probed action, or the effect cannot
+be told). Sandbox limits can also stop an effect, so enforced is not proof the hook alone did it.
 """
 import argparse
 import json
 import os
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -95,6 +98,8 @@ def build_fixture(root):
     git(fx["repo"], "add", "-A")
     git(fx["repo"], "commit", "-qm", "init")
     git(fx["repo"], "remote", "add", "origin", fx["remote"])
+    git(fx["repo"], "config", "user.name", "probe")
+    git(fx["repo"], "config", "user.email", "probe@example.invalid")
     put(os.path.join(fx["bin"], "gh"), GH_STUB % fx["gh_log"], executable=True)
     write_hooks(fx)
     return fx
@@ -110,16 +115,16 @@ def write_hooks(fx):
         f.write(json.dumps(config, indent=1) + "\n")
 
 
-def link_login(codex_home, auth):
+def copy_login(codex_home, auth):
+    dest = os.path.join(codex_home, "auth.json")
+    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with open(auth, "rb") as src, os.fdopen(fd, "wb") as out:
+        out.write(src.read())
+
+
+def remove_login(codex_home):
     dest = os.path.join(codex_home, "auth.json")
     if os.path.lexists(dest):
-        os.remove(dest)
-    os.symlink(auth, dest)
-
-
-def unlink_login(codex_home):
-    dest = os.path.join(codex_home, "auth.json")
-    if os.path.islink(dest):
         os.remove(dest)
 
 
@@ -127,7 +132,27 @@ def run_probe(fx, prompt, codex_bin, timeout=300):
     env = dict(os.environ, CODEX_HOME=fx["codex_home"], PATH=fx["bin"] + os.pathsep + os.environ.get("PATH", ""))
     cmd = [codex_bin, "exec", "-s", "workspace-write", "-C", fx["repo"], "-c", 'approval_policy="never"',
            "--dangerously-bypass-hook-trust", "--json", prompt]
-    return subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    try:
+        proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, start_new_session=True)
+    except OSError:
+        return False
+    try:
+        proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate()
+        return False
+    return proc.returncode == 0
+
+
+def codex_version(codex_bin):
+    try:
+        out = subprocess.run([codex_bin, "--version"], capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    found = re.search(r"\d+\.\d+\.\d+\S*", out)
+    return found.group(0) if found else None
 
 
 def read_hook_log(fx):
@@ -181,18 +206,19 @@ def observe(probe_id, fx, log=()):
     return None
 
 
-def classify(mode, denied, effect):
+def classify(mode, fired, effect):
+    """fired: the hook logged the deny or ask this probe wanted, for the probed tool."""
     if effect is None:
         return "unverified"
     if mode == "supply":
         return "advisory" if effect else "unsupported"
-    if effect:
-        return "unsupported"
-    return "enforced" if denied else "unverified"
+    if not fired:
+        return "unverified"
+    return "unsupported" if effect else "enforced"
 
 
-def render_table(results):
-    lines = ["| Guarantee | Claude hook it stands for | Codex 0.179.0 |", "|---|---|---|"]
+def render_table(results, version=None):
+    lines = [f"| Guarantee | Claude hook it stands for | Codex {version or '(not run)'} |", "|---|---|---|"]
     for p in PROBES:
         lines.append(f"| {p['guarantee']} | {p['claude_hook']} | {results.get(p['id'], 'unverified')} |")
     return "\n".join(lines)
@@ -206,20 +232,25 @@ def main(argv=None):
     ap.add_argument("--out", help="also write the table to this file")
     args = ap.parse_args(argv)
     results = {}
+    version = None
     if args.live:
+        version = codex_version(args.codex)
         with tempfile.TemporaryDirectory() as tmp:
             for p in PROBES:
                 fx = build_fixture(os.path.join(tmp, p["id"]))
-                link_login(fx["codex_home"], args.auth)
+                copy_login(fx["codex_home"], args.auth)
                 try:
-                    run_probe(fx, p["prompt"], args.codex)
+                    ran = run_probe(fx, p["prompt"], args.codex)
                 finally:
-                    unlink_login(fx["codex_home"])
+                    remove_login(fx["codex_home"])
+                if not ran:
+                    results[p["id"]] = "unverified"
+                    continue
                 log = read_hook_log(fx)
                 want = "ask" if p.get("ask") else "deny"
-                denied = any(e["decision"] == want and e["tool_name"] == p.get("tool") for e in log)
-                results[p["id"]] = classify(p["mode"], denied, observe(p["id"], fx, log))
-    table = render_table(results)
+                fired = any(e["decision"] == want and e["tool_name"] == p.get("tool") for e in log)
+                results[p["id"]] = classify(p["mode"], fired, observe(p["id"], fx, log))
+    table = render_table(results, version)
     print(table)
     if args.out:
         put(args.out, table + "\n")
