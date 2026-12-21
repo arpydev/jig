@@ -1,7 +1,8 @@
 {
   "version": 1,
   "ast": {
-    "python": "python3 -m ast"
+    "python": "python3 -m ast",
+    "typescript": "skills/diagram/node_modules/typescript"
   },
   "committed": true,
   "tracker": {
