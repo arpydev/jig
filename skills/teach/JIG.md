@@ -9,7 +9,7 @@ Jig's own docs are the sources, and the only ones. Seed `RESOURCES.md` with them
 | File | Reach for it for |
 |---|---|
 | `<jig>/README.md` | What Jig is, its principles, installing, its scripts and tests |
-| `<jig>/docs/guide.md` | The aims, the loop, the skill table, project settings, grading and autonomy, packs |
+| `<jig>/docs/guide.md` | Start here, install and repair, repository setup, running work (the loop), grading and autonomy, packs, hosts, the commands table, the skill table, the aims, and the marked "Jig 2.0 (unreleased)" section |
 | `<jig>/docs/decisions.md` | Why each choice was made |
 | `<jig>/GLOSSARY.md` | Jig's terms |
 | `<jig>/skills/<skill>/SKILL.md` | How one skill works, step by step |
@@ -22,7 +22,7 @@ Jig's own docs are the sources, and the only ones. Seed `RESOURCES.md` with them
 
 The usual mission is to get real work done with Jig in the user's own repositories. Ask anyway; it decides the order. Without a better signal from the learning records, a sensible order is:
 
-1. The aims and the loop, from the guide.
+1. The aims and the loop, from the guide (Run work, Aims).
 2. Setting up a repository: `setup-workflow` and the project settings.
 3. The main flow, one step per lesson: `grill-with-docs` → `to-spec` → `to-tickets` → `implement-spec` or `implement` → `review-change` → `retro` and `grade-run`.
 4. Grading and the autonomy ladder.

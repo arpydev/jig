@@ -72,7 +72,7 @@ def main_checkout(repo):
 def load(root):
     path = os.path.join(root, SETTINGS)
     if not os.path.exists(path):
-        fail(f"no settings at {path}; run the setup-workflow skill")
+        fail(f"no settings at {path}; run the setup-workflow skill (see docs/guide.md#set-up-a-repository)")
     with open(path) as f:
         try:
             return json.load(f)
@@ -286,7 +286,7 @@ def main(argv):
         for p in out:
             print(p)
         if out:
-            sys.exit(1)
+            fail("See docs/guide.md#set-up-a-repository")
         print("ok")
     elif cmd == "exclude":
         exclude(root, s)

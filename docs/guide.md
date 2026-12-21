@@ -2,40 +2,44 @@
 
 Jig is a set of Claude Code skills, scripts and agents for taking work from an idea to a merged change on any project. A pack adds one organisation's rules on top. Each repository keeps a small settings file that tells the core how that repository works.
 
-## Aims
+This guide covers what works today: Claude Code with Jig's skills, plus its Python and shell scripts. What is coming is in [Jig 2.0 (unreleased)](#jig-20-unreleased), kept apart so nothing there is mistaken for a feature you can use.
 
-1. **Code as documentation.** Answers come from names, types, tests and scripts, not from documents and comments that drift. A document is written only for what nothing executable can hold.
-2. **Determinism.** A script answers a lookup the same way every time, and a check or hook enforces a rule. The agent is told less and proves more: every claim about code or a live system cites the script output or file line it came from.
-3. **The AI does no more work than it needs to.** Scripts do the mechanical steps (fetching a ticket, rendering a transcript, writing the ledger), so the agent spends its tokens only on work that needs judgement. Workers and graders run on cheaper models.
-4. **Improvement over time.** Every run ends with a retro and a grade. Each lesson becomes a script, a lint rule, a hook or a step addition before anyone considers a written rule. Good grades earn the agent more autonomy; bad ones take it away.
+Looking for a command? See [Commands](#commands).
 
-## Credits
+## Start here
 
-This workflow stands on other people's work. Each borrowed skill keeps its licence and, where it was taken straight from upstream, an `upstream/` folder with that version, so changes from upstream are easy to carry in.
+Pick one path. Both end in the same place: Jig's skills, agents and hooks linked into `~/.claude`.
 
-- **Matt Pocock**, [mattpocock/skills](https://github.com/mattpocock/skills) (MIT). The thinking half of the workflow is his: the grill (`grilling`, `grill-me`, `grill-with-docs`), `domain-modeling`, `codebase-design` and `improve-codebase-architecture`, the `to-spec` and `to-tickets` steps, `implement`, `implement-spec` and `review-change`, and `tdd`, `diagnosing-bugs`, `prototype`, `triage`, `handoff`, `writing-for-agents`, `research` and `teach`. `setup-workflow` grew out of his `setup-matt-pocock-skills`. His licence is in [LICENSE-mattpocock-skills](../LICENSE-mattpocock-skills).
-- **Lauren Tan**, [pstack](https://github.com/cursor/plugins/tree/main/pstack) in cursor/plugins (MIT). The doing half follows her approach: scripts drive the mechanical steps so the agent only does what needs judgement. Two of her principles are the core's own ("build the lever" and "encode lessons in structure"), and the verification skill and the worker status (`PASS`, `ISSUES` or `BLOCKED`) come from pstack.
-- **Jesse Vincent and Prime Radiant**, [Superpowers](https://github.com/obra/superpowers) (MIT). Superpowers gave the idea of building a workflow of my own as a set of skills. Nothing specific is taken from it.
+**Paste to Claude.** In Claude Code, paste this and answer what it asks:
 
-The retro, the grader and the autonomy ladder are this workflow's own.
+```text
+Install Jig from https://github.com/arpydev/jig: clone it, run ./install.sh --dry-run, show me the output, and run ./install.sh once I say yes. Then run python3 scripts/doctor.py and tell me the result.
+```
 
-## The loop
+**Terminal.** The same steps by hand (needs macOS, Linux or WSL, Claude Code, git and Python 3):
 
-| Step | Skill | What happens |
-|---|---|---|
-| 1. Grill | `grill-with-docs` | Claude interviews you in rounds until the design is settled, and writes the glossary and ADRs as terms and decisions settle. |
-| 2. Spec and tickets | `to-spec`, `to-tickets` | The spec, then tickets with blocking links, sizes and the areas each is likely to touch. |
-| 3. Implement | `implement-spec` or `implement`, then `review-change` | Implementers build the tickets and run the checks, then three fresh reviewers (Standards, Spec and Correctness) review the whole change. `drive.py` owns the order of the run. |
-| 4. Retro | `retro`, `grade-run` | Grade the run, count repeated lookups, and turn each lesson into something executable. |
+```bash
+git clone https://github.com/arpydev/jig.git
+cd jig
+./install.sh --dry-run
+./install.sh
+python3 scripts/doctor.py
+```
 
-Steps 3 and 4 run spec to PR: implementer subagents work the tickets in their own worktrees, a merger joins their work on an integration branch, then the whole change is reviewed and each ticket is graded. A pack can add an interactive mode, where you approve each checkpoint of one ticket, and share the same review, grader, ledger and retro.
+**What you should see.**
 
-## Adding a skill
+- The dry run prints a `would link …` line for each skill, agent and hook, and changes nothing.
+- The real run prints `linked …` for each (`ok …` for one already linked), ends by suggesting `python3 scripts/doctor.py`, and exits 0.
+- `doctor.py` prints `ok …` lines and ends with `Guards registered and replayed.`
 
-1. **Idea:** say what you want a skill for, in any session.
-2. **Grill:** `grilling` settles the design.
-3. **Plan, then ticket:** Claude writes a plan you can read at a glance. Once you approve it, `to-tickets` publishes it as a `ready-for-agent` issue in the core or the pack it belongs to.
-4. **Build in batches:** one session builds a chunk of tickets, then `release.sh` ships them together.
+Then start a new Claude Code session so the skills load, and type `/` to see them. Next, [set up a repository](#set-up-a-repository) and [run work](#run-work).
+
+**If it goes wrong.**
+
+- A line starting `CONFLICT` means something of yours is already where Jig wants a link. Nothing was changed. Move it yourself, or rerun with `--backup` to have it moved to `~/.claude/skills-backup/` (nothing is deleted).
+- A `FAIL` line from `doctor.py` names the missing hook entry or broken link. Rerun `./install.sh` to restore it, then `doctor.py` again.
+- If `doctor.py` passes but a guard still does not fire in Claude Code, run the [fresh-session smoke test](#check-the-guards).
+- To undo everything, see [Remove](#remove).
 
 ## Install
 
@@ -74,19 +78,6 @@ It checks that every entry in the core's and each installed pack's `hooks/hooks.
 
 If the offline check passes and the smoke test doesn't, the hooks are registered but not delivered: look for a project or managed setting that overrides them.
 
-### Update
-
-Jig ships as tagged releases (`v1.2.0`). Once a day, the first session you start asks GitHub for the newest tag, and if it is newer than yours, Claude Code shows one line naming the update command. To update:
-
-```bash
-./update.sh --dry-run
-./update.sh
-```
-
-`update.sh` moves the core to the latest release, pulls each installed pack that has a remote, removes links to skills a release dropped, and reruns `install.sh` with your packs. It stops if you have changed the core's files. If you own the core, it fast-forwards your current branch instead, and the session-start check stays quiet. Start a new session afterwards.
-
-To remove Jig, run `./uninstall.sh --dry-run`, then `./uninstall.sh`. It removes the links that point into the core or an installed pack, the hook entries `hooks.py` recorded, the `preferences.md` import and the `workflow-*` record files. It keeps `skills-backup/` and `agents-backup/`, and never touches a repository's settings, verification skill or run data.
-
 ## Set up a repository
 
 Run `/setup-workflow` in the repository. Its scripts find what they can (the tracker, the check command, the glossary), and it asks you only the rest. It writes `.claude/workflow.json`:
@@ -99,8 +90,7 @@ Run `/setup-workflow` in the repository. Its scripts find what they can (the tra
   "checks": "pnpm check",
   "docs": { "glossary": "GLOSSARY.md", "adr": "docs/adr" },
   "runData": "~/.jig/runs/myapp",
-  "verifySkill": "verify-myapp",
-  "steps": { "retro": ["docs/agents/grading.md"] }
+  "verifySkill": "verify-myapp"
 }
 ```
 
@@ -108,7 +98,7 @@ Run `/setup-workflow` in the repository. Its scripts find what they can (the tra
 - `runData` holds the friction logs, handoffs, grades and ledger, one folder per project and never in the core. It defaults to `~/.jig/runs/<repository name>`, outside any checkout, so stage sessions started by another session can write their handoffs.
 - With untracked files present, `checks` also runs on a fresh checkout of the committed files, prepared by the optional `worktreeSetup` command; set it to install ignored dependencies such as `node_modules`, or that run fails and the push is denied.
 - `verifySkill` is the project's verification skill: how to check that each feature works, with a feature map. Setup writes a skeleton; each run that touches a feature fills in its entry.
-- Check the file at any time with `python3 ~/.claude/skills/setup-workflow/scripts/settings.py check`.
+- Check the file at any time with `python3 ~/.claude/skills/setup-workflow/scripts/settings.py check`. It prints `ok`, or one line per problem and exit code 1.
 
 The full format is in [settings.md](../skills/setup-workflow/references/settings.md).
 
@@ -124,31 +114,39 @@ A step addition adds a file or a skill to one step of the loop, such as the ques
 }
 ```
 
-The steps are `grill`, `domain`, `design`, `spec`, `tickets`, `plan`, `build`, `deploy`, `verify`, `review` and `retro`.
+The steps are `grill`, `domain`, `design`, `spec`, `tickets`, `plan`, `build`, `deploy`, `verify`, `review` and `retro`. `settings.py check` reports a listed file that does not exist.
 
-## The core skills today
+## Run work
 
-| Skill | Use it to |
-|---|---|
-| `setup-workflow` | Write a repository's settings and verification skill skeleton. Also writes the `docs/agents/*.md` files Matt Pocock's engineering skills read. |
-| `grilling` | Be interviewed in rounds until nothing is silently assumed. Claude looks facts up itself and asks you only for decisions, each with a recommended answer. |
-| `grill-me` | Start a grill. |
-| `grill-with-docs` | Start a grill that also keeps the glossary and ADRs up to date. |
-| `domain-modeling` | Challenge terms against the glossary, settle vague words, check claims against the code, and write ADRs only for decisions that are hard to reverse, surprising and a real trade-off. |
-| `codebase-design` | Use one vocabulary for design (module, interface, depth, seam, adapter, leverage, locality), keep code and infrastructure simple to change, and let the code explain itself. |
-| `improve-codebase-architecture` | Scan a repository or an area for deepening opportunities, see them as an HTML report, and grill through the one you pick. |
-| `comment-report` | Sort every comment in a repository or folder into Tautology, Excuse, Stale or Decision Record, and report what should replace each. It never edits. Based on a prompt Matt Pocock posted. |
-| `implement` | Build one piece of work from a spec or tickets. |
-| `implement-spec` | Build a whole spec: implementer subagents work its tickets in parallel worktrees, driven by `drive.py`, and a merger joins them on an integration branch. |
-| `review-change` | Review the changes since a ref along three axes (Standards, Spec and Correctness) in parallel fresh subagents. |
-| `retro` | Keep a friction log during a run, then grade it, count the lookups and propose the few changes that would have prevented the costliest friction. |
-| `grade-run` | Grade a run with a fresh grader and record it in the ledger. |
-| `to-spec` | Turn the grilled conversation into a spec: each decision with its why and the alternative weighed, what was checked and needs nothing, and the test data needed. |
-| `to-tickets` | Split a spec, plan or epic into tickets that can run in parallel, with blocking edges, a test per acceptance criterion and the folders each is likely to touch. |
-| `teach` | Learn a topic, a codebase or Jig itself over several sessions. Claude keeps what you know in `~/.claude/teach/<topic>/`, out of every repository, and teaches Jig from its own docs. |
-| `knowledge-map` | Keep an evidence-backed level per area of each project you work on, in `~/.claude/knowledge/<project>.md`. Claude explains more, and checks your understanding before acting or before text goes out under your name, where you don't yet know an area or your evidence has gone stale. `grilling` runs it, and `outbound-guard` warns when outgoing text names such an area. |
-| `track-record` | See your own record across your work repositories as a local page in `~/.claude/report/`: merged PRs, reviews given, rework, knowledge-map breadth and grades, each number linked to its evidence. Also writes a CV-safe snapshot and asks for one line on why each PR mattered. |
-| `tdd`, `diagnosing-bugs`, `prototype`, `triage`, `handoff`, `writing-for-agents`, `research` | Matt Pocock's skills, as he wrote them apart from a few renames. |
+### Take one ticket end to end
+
+Tell Claude which ticket, for example "let's do this ticket" or "take #12 end to end", and it uses `implement`. It carries the ticket through grill, plan, build, deploy, verify, review and retro, and stops for your approval at a checkpoint after each phase.
+
+### Take a whole spec
+
+For a spec with many tickets, ask Claude to run `implement-spec`. Implementer subagents work the tickets in their own worktrees, a merger joins their work on an integration branch, then the whole change is reviewed and each ticket is graded. `drive.py` owns the order of the run.
+
+### Design first
+
+To settle a design before any code, say "grill me" (`grill-me`), or `grill-with-docs` to also keep the glossary and ADRs up to date. Claude interviews you in rounds and asks only for decisions, each with a recommended answer. `to-spec` and `to-tickets` then turn the result into a spec and tickets.
+
+### The loop
+
+| Step | Skill | What happens |
+|---|---|---|
+| 1. Grill | `grill-with-docs` | Claude interviews you in rounds until the design is settled, and writes the glossary and ADRs as terms and decisions settle. |
+| 2. Spec and tickets | `to-spec`, `to-tickets` | The spec, then tickets with blocking links, sizes and the areas each is likely to touch. |
+| 3. Implement | `implement-spec` or `implement`, then `review-change` | Implementers build the tickets and run the checks, then three fresh reviewers (Standards, Spec and Correctness) review the whole change. `drive.py` owns the order of the run. |
+| 4. Retro | `retro`, `grade-run` | Grade the run, count repeated lookups, and turn each lesson into something executable. |
+
+Steps 3 and 4 run spec to PR. A pack can add an interactive mode, where you approve each checkpoint of one ticket, and share the same review, grader, ledger and retro.
+
+### Adding a skill
+
+1. **Idea:** say what you want a skill for, in any session.
+2. **Grill:** `grilling` settles the design.
+3. **Plan, then ticket:** Claude writes a plan you can read at a glance. Once you approve it, `to-tickets` publishes it as a `ready-for-agent` issue in the core or the pack it belongs to.
+4. **Build in batches:** one session builds a chunk of tickets, then `release.sh` ships them together.
 
 ## Grading and autonomy
 
@@ -165,6 +163,98 @@ The ledger starts at autonomy level 0, where every checkpoint waits for you. Lev
 
 A pack is a folder with `skills/`, `agents/`, `hooks/`, step addition files and a `pack.json`. It holds one organisation's facts and rules, which the core never does. Skills the pack lists in `projectSkills` load only in the repositories that use them, so a company's release skills don't appear in a personal project.
 
+A typical pack adds its tracker settings, its own grill, domain and design rules as step additions, and skills for its releases, ticket writing and code conventions.
+
+Add a pack with `./install.sh --pack <pack folder>`; update and uninstall find it again from `~/.claude/workflow-packs`.
+
 A pack can also add a section to the `track-record` page: list the scripts in `pack.json` under `"trackRecordSections"`. Each defines `section(data)`, which gets the collected PRs and projects and returns a title, HTML and what goes in the snapshot (or `None` to keep it page only).
 
-A typical pack adds its tracker settings, its own grill, domain and design rules as step additions, and skills for its releases, ticket writing and code conventions.
+To propose a new skill for the core or a pack, follow [Adding a skill](#adding-a-skill).
+
+## Hosts
+
+Jig runs on Claude Code today. Codex is being added alongside it, as an opt-in, with a smaller set of guarantees. Probed against Codex 0.179.0 in unattended runs: direct edits, shell commands, commits and pushes can be stopped by hooks; approval before an outward action is not supported, so a guard that asks can only deny or allow there; session identity, isolated grading and transcript access are advisory. Interactive Codex is unverified. The full table, with how to reproduce it, is in [decisions.md](decisions.md#what-codex-01790-can-enforce-68).
+
+## Update
+
+Jig ships as tagged releases (`v1.2.0`). Once a day, the first session you start asks GitHub for the newest tag, and if it is newer than yours, Claude Code shows one line naming the update command. To update:
+
+```bash
+./update.sh --dry-run
+./update.sh
+```
+
+`update.sh` moves the core to the latest release, pulls each installed pack that has a remote, removes links to skills a release dropped, and reruns `install.sh` with your packs. It stops if you have changed the core's files. If you own the core, it fast-forwards your current branch instead, and the session-start check stays quiet. Start a new session afterwards.
+
+### Repair
+
+If a guard stops firing, a link breaks or a hook entry goes missing, run `python3 scripts/doctor.py`, then rerun `./install.sh` (add `--pack <pack folder>` for each pack) and `doctor.py` again. Installing is safe to rerun.
+
+### Remove
+
+To remove Jig, run `./uninstall.sh --dry-run`, then `./uninstall.sh`. It removes the links that point into the core or an installed pack, the hook entries `hooks.py` recorded, the `preferences.md` import and the `workflow-*` record files. It keeps `skills-backup/` and `agents-backup/`, and never touches a repository's settings, verification skill or run data.
+
+## Jig 2.0 (unreleased)
+
+Everything here is planned and not in a release. Do not rely on it. Each entry's issue will write the real section when it ships, replacing the entry.
+
+- **`jig status`: read a run from any worktree (#73).** A read-only command that shows an existing run from a prebuilt or locally built executable.
+- **`jig grill`: start a grill from the terminal (#77).** The same design interview as the `grill-me` skill, started from a shell or from a running Claude session.
+- **`jig init` and `jig doctor`: install a verified binary (#79).** Setup and diagnosis without a Rust toolchain.
+- **Upgrade a legacy installation (#80).** A versioned migration with a dry run, backup, verification and rollback, keeping packs, safeguards, history and autonomy.
+- **Opt-in Codex workflow (#69).** The verified subset of Jig from Codex alongside an existing Claude installation, with explicit enforcement limits. See [Hosts](#hosts).
+
+## Commands
+
+Each command and where it is explained. Every one prints a pointer back to this guide when it fails.
+
+| Command | What it does | Section |
+|---|---|---|
+| `./install.sh [--dry-run] [--backup] [--pack <folder>] [--owner yes\|no]` | Links skills, agents and hooks into `~/.claude` and registers the hooks. | [Install](#install) |
+| `./update.sh [--dry-run]` | Moves the core to the latest release and reinstalls with your packs. | [Update](#update) |
+| `./uninstall.sh [--dry-run]` | Removes what `install.sh` added. | [Remove](#remove) |
+| `python3 scripts/doctor.py` | Checks hook registration and replays guarded calls. | [Check the guards](#check-the-guards) |
+| `python3 ~/.claude/skills/setup-workflow/scripts/settings.py check` | Checks a repository's `.claude/workflow.json`. | [Set up a repository](#set-up-a-repository) |
+
+## The core skills today
+
+| Skill | Use it to |
+|---|---|
+| `setup-workflow` | Write a repository's settings and verification skill skeleton. Also writes the `docs/agents/*.md` files Matt Pocock's engineering skills read. |
+| `grilling` | Be interviewed in rounds until nothing is silently assumed. Claude looks facts up itself and asks you only for decisions, each with a recommended answer. |
+| `grill-me` | Start a grill. |
+| `grill-with-docs` | Start a grill that also keeps the glossary and ADRs up to date. |
+| `domain-modeling` | Challenge terms against the glossary, settle vague words, check claims against the code, and write ADRs only for decisions that are hard to reverse, surprising and a real trade-off. |
+| `codebase-design` | Use one vocabulary for design (module, interface, depth, seam, adapter, leverage, locality), keep code and infrastructure simple to change, and let the code explain itself. |
+| `improve-codebase-architecture` | Scan a repository or an area for deepening opportunities, see them as an HTML report, and grill through the one you pick. |
+| `comment-report` | Sort every comment in a repository or folder into Tautology, Excuse, Stale or Decision Record, and report what should replace each. It never edits. Based on a prompt Matt Pocock posted. |
+| `ast` | Query the code index and read code structure as a syntax tree: who calls a function, what a module imports, which statuses exist. |
+| `diagram` | Draw a graph file as a diagram, check a proof diagram against its plan diagram, or write a graph as Mermaid for a pull request. |
+| `implement` | Build one piece of work from a spec or tickets. |
+| `implement-spec` | Build a whole spec: implementer subagents work its tickets in parallel worktrees, driven by `drive.py`, and a merger joins them on an integration branch. |
+| `review-change` | Review the changes since a ref along three axes (Standards, Spec and Correctness) in parallel fresh subagents. |
+| `retro` | Keep a friction log during a run, then grade it, count the lookups and propose the few changes that would have prevented the costliest friction. |
+| `grade-run` | Grade a run with a fresh grader and record it in the ledger. |
+| `to-spec` | Turn the grilled conversation into a spec: each decision with its why and the alternative weighed, what was checked and needs nothing, and the test data needed. |
+| `to-tickets` | Split a spec, plan or epic into tickets that can run in parallel, with blocking edges, a test per acceptance criterion and the folders each is likely to touch. |
+| `teach` | Learn a topic, a codebase or Jig itself over several sessions. Claude keeps what you know in `~/.claude/teach/<topic>/`, out of every repository, and teaches Jig from its own docs. |
+| `knowledge-map` | Keep an evidence-backed level per area of each project you work on, in `~/.claude/knowledge/<project>.md`. Claude explains more, and checks your understanding before acting or before text goes out under your name, where you don't yet know an area or your evidence has gone stale. `grilling` runs it, and `outbound-guard` warns when outgoing text names such an area. |
+| `track-record` | See your own record across your work repositories as a local page in `~/.claude/report/`: merged PRs, reviews given, rework, knowledge-map breadth and grades, each number linked to its evidence. Also writes a CV-safe snapshot and asks for one line on why each PR mattered. |
+| `tdd`, `diagnosing-bugs`, `prototype`, `triage`, `handoff`, `writing-for-agents`, `research` | Matt Pocock's skills, as he wrote them apart from a few renames. |
+
+## Aims
+
+1. **Code as documentation.** Answers come from names, types, tests and scripts, not from documents and comments that drift. A document is written only for what nothing executable can hold.
+2. **Determinism.** A script answers a lookup the same way every time, and a check or hook enforces a rule. The agent is told less and proves more: every claim about code or a live system cites the script output or file line it came from.
+3. **The AI does no more work than it needs to.** Scripts do the mechanical steps (fetching a ticket, rendering a transcript, writing the ledger), so the agent spends its tokens only on work that needs judgement. Workers and graders run on cheaper models.
+4. **Improvement over time.** Every run ends with a retro and a grade. Each lesson becomes a script, a lint rule, a hook or a step addition before anyone considers a written rule. Good grades earn the agent more autonomy; bad ones take it away.
+
+## Credits
+
+This workflow stands on other people's work. Each borrowed skill keeps its licence and, where it was taken straight from upstream, an `upstream/` folder with that version, so changes from upstream are easy to carry in.
+
+- **Matt Pocock**, [mattpocock/skills](https://github.com/mattpocock/skills) (MIT). The thinking half of the workflow is his: the grill (`grilling`, `grill-me`, `grill-with-docs`), `domain-modeling`, `codebase-design` and `improve-codebase-architecture`, the `to-spec` and `to-tickets` steps, `implement`, `implement-spec` and `review-change`, and `tdd`, `diagnosing-bugs`, `prototype`, `triage`, `handoff`, `writing-for-agents`, `research` and `teach`. `setup-workflow` grew out of his `setup-matt-pocock-skills`. His licence is in [LICENSE-mattpocock-skills](../LICENSE-mattpocock-skills).
+- **Lauren Tan**, [pstack](https://github.com/cursor/plugins/tree/main/pstack) in cursor/plugins (MIT). The doing half follows her approach: scripts drive the mechanical steps so the agent only does what needs judgement. Two of her principles are the core's own ("build the lever" and "encode lessons in structure"), and the verification skill and the worker status (`PASS`, `ISSUES` or `BLOCKED`) come from pstack.
+- **Jesse Vincent and Prime Radiant**, [Superpowers](https://github.com/obra/superpowers) (MIT). Superpowers gave the idea of building a workflow of my own as a set of skills. Nothing specific is taken from it.
+
+The retro, the grader and the autonomy ladder are this workflow's own.

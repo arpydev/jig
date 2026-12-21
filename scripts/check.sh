@@ -23,6 +23,12 @@ else
   echo "cargo is not installed: skipping the Rust checks and bench.py --check (https://rustup.rs)"
 fi
 
+if command -v npm >/dev/null; then
+  (cd website && npm ci --silent && npm run build --silent && npm test --silent) || failed+=(website)
+else
+  echo "npm is not installed: skipping the website build and tests (https://nodejs.org)"
+fi
+
 if [ ${#failed[@]} -gt 0 ]; then
   echo "FAILED: ${failed[*]}"
   exit 1
