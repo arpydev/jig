@@ -68,6 +68,8 @@ SKILL = os.path.dirname(HERE)
 SKILLS = os.path.dirname(SKILL)
 sys.path.insert(0, os.path.join(SKILLS, "retro", "scripts"))
 import log as run_log  # noqa: E402
+sys.path.insert(0, HERE)
+from worktree import adopt, check_run_data, current_place, fail, git_out  # noqa: E402
 from log import log_lock  # noqa: E402
 
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
@@ -92,11 +94,6 @@ HOSTS = ["claude", "codex"]
 LATE = PHASES.index("review")
 CODEX_LATE = ("Codex doesn't run the review phase or later (#68): a Codex-owned run hands over to Claude when it "
               "advances to review, and --take can't override that")
-
-
-def fail(msg):
-    print(f"stage.py: {msg}", file=sys.stderr)
-    sys.exit(1)
 
 
 def log_override(rule, reason, session, command):
@@ -167,20 +164,6 @@ def session_args(state, phase):
     if ((state or {}).get("next_host") or owner.get("host") or "claude") != "claude":
         return ""
     return f"\ncontext: fresh, model: {STAGE_MODEL[STAGE_OF[phase]]}"
-
-
-def check_run_data(run, repo):
-    listing = git_out(repo, "worktree", "list", "--porcelain") or ""
-    runs = os.path.realpath(run.runs)
-    for line in listing.splitlines():
-        if line.startswith("worktree "):
-            claude = os.path.realpath(os.path.join(line.removeprefix("worktree "), ".claude"))
-            if runs == claude or runs.startswith(claude + os.sep):
-                fail(f"runData resolves to {run.runs}, inside {claude}, where the desktop app blocks a session "
-                     f"started by another session from writing. Set runData to ~/.jig/runs/{os.path.basename(run.main)} "
-                     "in .claude/workflow.json and move the run files there.")
-
-
 def detect_host(env, flag=None):
     """The host running this command: --host, else CODEX_THREAD_ID (codex) xor CLAUDECODE=1 (claude)."""
     if flag:
@@ -190,23 +173,6 @@ def detect_host(env, flag=None):
         return "codex" if codex else "claude"
     fail(f"can't tell which host runs this ({'both' if codex else 'neither'} of CODEX_THREAD_ID and CLAUDECODE=1 "
          "are set); pass --host claude|codex")
-
-
-def git_out(path, *args):
-    r = subprocess.run(["git", "-C", path, *args], capture_output=True, text=True)
-    return r.stdout.rstrip() if r.returncode == 0 else None
-
-
-def current_place(repo):
-    """{branch, worktree} when <repo> is a linked worktree; None in the main checkout or outside git."""
-    top = git_out(repo, "rev-parse", "--show-toplevel")
-    listing = git_out(repo, "worktree", "list", "--porcelain")
-    if not top or not listing:
-        return None
-    main = listing.splitlines()[0].removeprefix("worktree ")
-    if os.path.realpath(top) == os.path.realpath(main):
-        return None
-    return {"branch": git_out(repo, "rev-parse", "--abbrev-ref", "HEAD"), "worktree": os.path.realpath(top)}
 
 
 def own(state, session, host, take, ticket, repo):
@@ -238,44 +204,6 @@ def own(state, session, host, take, ticket, repo):
     note_place(state, repo, took, adopt_ok=new_session, live=live)
     if take and host != named:
         log_override("take-run", take, session, f"start {ticket}: {was} -> {host}")
-
-
-def default_names(repo):
-    ref = git_out(repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
-    return list(dict.fromkeys(([ref.rsplit("/", 1)[-1]] if ref else []) + ["main", "master"]))
-
-
-def adopt(owner, here, repo):
-    """Move the run into this session's fresh worktree."""
-    clean_here = git_out(here["worktree"], "status", "--porcelain")
-    if clean_here:
-        fail(f"can't adopt run into {here['worktree']}: it has uncommitted changes:\n{clean_here}")
-    old = owner["worktree"]
-    gone = not os.path.isdir(old)
-    changes = None if gone else git_out(old, "status", "--porcelain")
-    if changes:
-        fail(f"can't adopt the run: {old} has uncommitted changes, and the branch moves here:\n{changes}\n"
-             "Commit them there, then rerun.")
-    defaults = default_names(repo)
-    bases = [owner["branch"], *(b for d in defaults for b in (f"origin/{d}", d) if git_out(repo, "rev-parse", "--verify", "-q", b))]
-    if not any(subprocess.run(["git", "-C", here["worktree"], "merge-base", "--is-ancestor", "HEAD", b],
-                              capture_output=True).returncode == 0 for b in bases):
-        fail(f"this run builds on branch {owner['branch']} in {old}, and this is {here['worktree']} "
-             f"({here['branch']}), which has commits of its own (not reachable from {owner['branch']} or the "
-             "default branch), so the run can't move here. Work in the recorded worktree.")
-    if gone:
-        git_out(repo, "worktree", "prune")
-    elif git_out(old, "rev-parse", "--abbrev-ref", "HEAD") == owner["branch"]:
-        if git_out(old, "checkout", "--detach") is None:
-            fail(f"can't adopt the run: git couldn't detach {old}")
-    switched = subprocess.run(["git", "-C", here["worktree"], "switch", "-q", owner["branch"]],
-                              capture_output=True, text=True)
-    if switched.returncode:
-        fail(f"can't adopt the run: git couldn't switch {here['worktree']} to {owner['branch']}: "
-             f"{switched.stderr.strip()}")
-    if here["branch"] and here["branch"] not in (owner["branch"], "HEAD", *defaults):
-        git_out(repo, "branch", "-D", here["branch"])
-    owner["worktree"] = here["worktree"]
 
 
 def note_place(state, repo, may_move, phase=None, adopt_ok=False, live=()):
