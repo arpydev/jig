@@ -651,6 +651,62 @@ class ContextGuard(unittest.TestCase):
         self.assertIn("40 to 50 turns", out)
 
 
+class BrevityGuard(unittest.TestCase):
+    """The last turn's closing message stays under the cap; fenced code doesn't count."""
+
+    def nudge(self, *entries):
+        with tempfile.TemporaryDirectory() as home:
+            transcript = os.path.join(home, "t.jsonl")
+            with open(transcript, "w") as f:
+                f.write("\n".join(json.dumps(e) for e in entries) + "\n")
+            payload = json.dumps({"transcript_path": transcript, "session_id": "s",
+                                  "hook_event_name": "UserPromptSubmit"})
+            out = subprocess.run([sys.executable, "-I", os.path.join(HOOKS, "brevity-guard.py")], input=payload,
+                                 capture_output=True, text=True, check=True).stdout.strip()
+            return json.loads(out)["hookSpecificOutput"]["additionalContext"] if out else ""
+
+    @staticmethod
+    def prompt(text="go"):
+        return {"type": "user", "message": {"role": "user", "content": text}}
+
+    @staticmethod
+    def said(*blocks):
+        return {"type": "assistant", "message": {"role": "assistant", "content": list(blocks)}}
+
+    @staticmethod
+    def text(words):
+        return {"type": "text", "text": " ".join(["word"] * words)}
+
+    def test_nudges_when_the_closing_message_runs_over_150_words(self):
+        out = self.nudge(self.prompt(), self.said(self.text(200)))
+        self.assertIn("200 words", out)
+        self.assertIn("150", out)
+
+    def test_silent_at_100_words(self):
+        self.assertEqual(self.nudge(self.prompt(), self.said(self.text(100))), "")
+
+    def test_words_in_code_fences_dont_count(self):
+        fenced = {"type": "text", "text": "Short.\n```\n" + " ".join(["code"] * 300) + "\n```"}
+        self.assertEqual(self.nudge(self.prompt(), self.said(fenced)), "")
+
+    def test_only_text_after_the_last_tool_call_counts(self):
+        tool = {"type": "tool_use", "id": "x", "name": "Bash", "input": {}}
+        result = {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "x"}]}}
+        self.assertEqual(self.nudge(self.prompt(), self.said(self.text(200), tool), result, self.said(self.text(20))), "")
+
+    def test_counts_only_the_last_turn(self):
+        self.assertEqual(self.nudge(self.prompt(), self.said(self.text(400)), self.prompt(), self.said(self.text(30))), "")
+
+    def test_skips_the_new_prompt_when_the_transcript_already_holds_it(self):
+        self.assertIn("200 words", self.nudge(self.prompt(), self.said(self.text(200)), self.prompt("next")))
+
+    def test_silent_without_a_readable_transcript(self):
+        payload = json.dumps({"transcript_path": "/nonexistent/t.jsonl", "session_id": "s"})
+        out = subprocess.run([sys.executable, "-I", os.path.join(HOOKS, "brevity-guard.py")], input=payload,
+                             capture_output=True, text=True)
+        self.assertEqual((out.returncode, out.stdout.strip()), (0, ""))
+
+
 class Zsh(unittest.TestCase):
     def guard(self, cmd, shell="/bin/zsh"):
         return subprocess.run([sys.executable, os.path.join(HOOKS, "zsh-guard.py")], capture_output=True, text=True,

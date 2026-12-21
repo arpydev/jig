@@ -2,6 +2,7 @@
   "files": [
     "override.py",
     "context-guard.py",
+    "brevity-guard.py",
     "zsh-guard.py",
     "inline-guard.py",
     "git-guard.py",
@@ -84,6 +85,11 @@
     {
       "event": "UserPromptSubmit",
       "command": "python3 {hooks}/context-guard.py",
+      "timeout": 10
+    },
+    {
+      "event": "UserPromptSubmit",
+      "command": "python3 -I {hooks}/brevity-guard.py",
       "timeout": 10
     },
     {

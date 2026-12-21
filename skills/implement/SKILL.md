@@ -46,6 +46,16 @@ Each stage runs in its own fresh session, so no session's context grows too larg
 - `S stay <ticket>` keeps this session for the rest of the run. Run it only when the developer says, in their own words, to stay.
 - Treat a `context-guard` nudge as a stage end: finish the step, write the handoff, `S advance` and offer the fresh session.
 
+## Checkpoint report
+
+Every checkpoint report is a glance: at most 150 words, fragments, scannable in seconds.
+
+1. One status line: phase, what passed, what is committed.
+2. At most five one-line changes or findings.
+3. The one decision the developer owns, last.
+
+Tables, evidence, break tables and long lists go in a run file (`<runData>/runs/<ticket>-<phase>.md`), linked from the report. The wrap-up recap already says where things stand, so the report adds only what the recap leaves out. The `brevity-guard` hook flags a closing message over 150 words on the next turn.
+
 ## Throughout
 
 - Facts you can look up are your job; decisions are the developer's. Read the code before asking.

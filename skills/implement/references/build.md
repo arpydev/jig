@@ -9,7 +9,7 @@ Build one layer at a time, in the order the plan lists (for example domain, then
 
 Run typechecking regularly, single test files regularly, and the full test suite once at the end. The project's checks are `python3 ~/.claude/skills/setup-workflow/scripts/settings.py get checks`.
 
-After each layer, run its checks, fix what breaks and report what changed. If an existing test breaks because of the change (a module-load mock, say), fix it minimally and say so. Then run `gate layer`: `wait` stops for the developer, `go` carries on to the next layer and reports after it.
+After each layer, run its checks, fix what breaks and report what changed as a checkpoint report (implement's "Checkpoint report"). If an existing test breaks because of the change (a module-load mock, say), fix it minimally and say so. Then run `gate layer`: `wait` stops for the developer, `go` carries on to the next layer and reports after it.
 
 After each layer, extract the real graph and run the plan/proof compare, so a drift from the plan diagram is one layer old. Once the last layer's tests pass, draw the proof diagram as [plan.md](plan.md)'s Diagrams section says.
 
