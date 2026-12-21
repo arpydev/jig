@@ -1,5 +1,7 @@
 use crate::schedule::{blocked_by_dependency, brief, py, stage_a_over, tickets, STEPS};
+use serde_json::Map;
 use serde_json::Value;
+use std::fmt::Write;
 use std::path::Path;
 
 const NOTE_KINDS: [(&str, &str); 4] = [
@@ -27,16 +29,18 @@ pub fn level(ledger: &Path) -> Result<u32, String> {
         .map_err(|_| format!("{} has no autonomy level line", ledger.display()))
 }
 
-pub fn status_output(spec: &str, state: &Value, level: u32, runs: &Path) -> String {
-    let all = tickets(state);
-    let mut out = format!(
-        "Run {spec}: integration branch {} (worktree {}), autonomy level {level}\n",
-        py(&state["branch"]),
-        py(&state["worktree"])
-    );
-    out += "\nTickets:\n";
-    let stuck = blocked_by_dependency(&all);
-    for (id, t) in &all {
+fn suffix(text: &str) -> String {
+    if text.is_empty() {
+        String::new()
+    } else {
+        format!(": {text}")
+    }
+}
+
+fn ticket_lines(out: &mut String, all: &Map<String, Value>) {
+    out.push_str("\nTickets:\n");
+    let stuck = blocked_by_dependency(all);
+    for (id, t) in all {
         let why = t.get("blockedWhy").and_then(Value::as_str).unwrap_or("");
         let extra = if !why.is_empty() {
             why
@@ -45,14 +49,18 @@ pub fn status_output(spec: &str, state: &Value, level: u32, runs: &Path) -> Stri
         } else {
             ""
         };
-        let extra = if extra.is_empty() {
-            String::new()
-        } else {
-            format!(": {extra}")
-        };
-        out += &format!("  {id} {}{extra} - {}\n", py(&t["status"]), py(&t["title"]));
+        let _ = writeln!(
+            out,
+            "  {id} {}{} - {}",
+            py(&t["status"]),
+            suffix(extra),
+            py(&t["title"])
+        );
     }
-    out += "\nSteps (a skipped step keeps its reason for the grader):\n";
+}
+
+fn step_lines(out: &mut String, state: &Value) {
+    out.push_str("\nSteps (a skipped step keeps its reason for the grader):\n");
     for (key, label) in STEPS {
         let step = &state["steps"][key];
         let current = step
@@ -60,13 +68,11 @@ pub fn status_output(spec: &str, state: &Value, level: u32, runs: &Path) -> Stri
             .and_then(Value::as_str)
             .unwrap_or("pending");
         let reason = step.get("reason").and_then(Value::as_str).unwrap_or("");
-        let tail = if reason.is_empty() {
-            String::new()
-        } else {
-            format!(": {reason}")
-        };
-        out += &format!("  [{current}] {key}, step {label}{tail}\n");
+        let _ = writeln!(out, "  [{current}] {key}, step {label}{}", suffix(reason));
     }
+}
+
+fn note_lines(out: &mut String, state: &Value) {
     let notes = state
         .get("notes")
         .and_then(Value::as_array)
@@ -79,17 +85,31 @@ pub fn status_output(spec: &str, state: &Value, level: u32, runs: &Path) -> Stri
             .map(|n| format!("  - {}", py(&n["text"])))
             .collect();
         if !texts.is_empty() {
-            out += &format!("\n{label}:\n{}\n", texts.join("\n"));
+            let _ = writeln!(out, "\n{label}:\n{}", texts.join("\n"));
         }
     }
-    out += &format!(
-        "\nRecords: {}, {}, friction log {spec}.md\n",
+}
+
+pub fn status_output(spec: &str, state: &Value, level: u32, runs: &Path) -> String {
+    let all = tickets(state);
+    let mut out = format!(
+        "Run {spec}: integration branch {} (worktree {}), autonomy level {level}\n",
+        py(&state["branch"]),
+        py(&state["worktree"])
+    );
+    ticket_lines(&mut out, &all);
+    step_lines(&mut out, state);
+    note_lines(&mut out, state);
+    let _ = writeln!(
+        out,
+        "\nRecords: {}, {}, friction log {spec}.md",
         runs.join(format!("{spec}-agents.md")).display(),
         runs.join(format!("{spec}-decisions.md")).display()
     );
     if stage_a_over(&all) && state["steps"]["review"]["state"] == "pending" {
-        out += &format!(
-            "\nStage A is over. If this session built the tickets, start a fresh one:\n  {}\n",
+        let _ = writeln!(
+            out,
+            "\nStage A is over. If this session built the tickets, start a fresh one:\n  {}",
             brief(spec, "review")
         );
     }

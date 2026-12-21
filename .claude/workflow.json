@@ -2,7 +2,8 @@
   "version": 1,
   "ast": {
     "python": "python3 -m ast",
-    "typescript": "skills/diagram/node_modules/typescript"
+    "typescript": "skills/diagram/node_modules/typescript",
+    "rust": "rust-analyzer"
   },
   "committed": true,
   "tracker": {

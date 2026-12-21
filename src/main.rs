@@ -1,4 +1,4 @@
-mod pre_tool;
+mod policy;
 mod repo;
 mod schedule;
 mod status;
@@ -40,7 +40,7 @@ fn run(args: &[String]) -> Result<String, String> {
                 .read_to_string(&mut input)
                 .map_err(|e| e.to_string())?;
             let event = serde_json::from_str(&input).map_err(|e| e.to_string())?;
-            Ok(pre_tool::decision(&event, &PathBuf::from(&cwd)))
+            Ok(policy::decision(&event, &PathBuf::from(&cwd)))
         }
         _ => Err("usage: jig bench-status <spec> | bench-next <spec> | bench-pre-tool".to_string()),
     }

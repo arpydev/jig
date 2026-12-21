@@ -22,5 +22,5 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-      - run: pip install ruff
+      - run: pip install "ruff==0.17.8"
       - run: scripts/check.sh

@@ -29,7 +29,7 @@ fn lists(state: &Value, key: &str, session: &str) -> bool {
         .is_some_and(|a| a.iter().any(|s| s == session))
 }
 
-pub fn deny_reason(event: &Value, cwd_fallback: &Path) -> Option<String> {
+fn deny_reason(event: &Value, cwd_fallback: &Path) -> Option<String> {
     let session = event
         .get("session_id")
         .and_then(Value::as_str)
@@ -37,8 +37,7 @@ pub fn deny_reason(event: &Value, cwd_fallback: &Path) -> Option<String> {
     let cwd = event
         .get("cwd")
         .and_then(Value::as_str)
-        .map(Path::new)
-        .unwrap_or(cwd_fallback);
+        .map_or(cwd_fallback, Path::new);
     let runs = Settings::load(cwd).ok()?.runs().ok()?;
     if !runs.is_dir() {
         return None;
@@ -55,8 +54,7 @@ pub fn deny_reason(event: &Value, cwd_fallback: &Path) -> Option<String> {
     }
     let phase = state
         .get("phase")
-        .map(crate::schedule::py)
-        .unwrap_or_else(|| "None".to_string());
+        .map_or_else(|| "None".to_string(), crate::schedule::py);
     let handoff = runs.join(format!("{ticket}-handoff.md"));
     Some(format!(
         "stage-guard: this session's stage is over ({ticket} moves to the {phase} phase in a fresh session). Only the handoff is left: write {}, run `python3 {STAGE} check {ticket}`, then offer the fresh session with the brief it prints. If the developer says to stay in this session, run `stage.py stay {ticket}`; never run it on your own.",
@@ -136,6 +134,13 @@ mod tests {
             r#"{"sessions": ["s1"], "ended_sessions": ["s1"], "stay": ["s1"], "phase": "verify"}"#,
         );
         assert_eq!(decision(&bash(&root, "ls"), &root), "");
+    }
+
+    #[test]
+    fn the_events_cwd_wins_over_the_fallback() {
+        let root = repo(r#"{"sessions": ["s1"], "ended_sessions": ["s1"], "phase": "verify"}"#);
+        let elsewhere = scratch("elsewhere");
+        assert!(decision(&bash(&root, "ls"), &elsewhere).contains("\"deny\""));
     }
 
     #[test]

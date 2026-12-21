@@ -1,0 +1,6 @@
+{
+  "rule": "core-imports-host",
+  "command": "grep -rn --include='*.rs' -E '\\bhosts\\b(::|;| as |\\}|,)|^\\s*(pub )?mod hosts' src | grep -v -e '^src/hosts/' -e '^src/main\\.rs:'",
+  "reason": "Core modules stay host-agnostic; only src/hosts/ and main.rs name a host",
+  "baseline": {}
+}

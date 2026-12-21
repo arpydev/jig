@@ -11,6 +11,7 @@ done
 
 python3 skills/setup-workflow/scripts/parallel_tests.py tests || failed+=(tests)
 ruff check . || failed+=(ruff)
+python3 skills/setup-workflow/scripts/ratchet.py check || failed+=(ratchet)
 git ls-files -z '*.sh' ':!:**/upstream/**' | xargs -0 shellcheck || failed+=(shellcheck)
 
 if command -v cargo >/dev/null; then
