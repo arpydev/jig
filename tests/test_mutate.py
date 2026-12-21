@@ -102,6 +102,12 @@ class MutateTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(self.target.read_bytes(), TARGET.encode())
 
+    def test_restored_file_is_newer_than_the_break_so_build_tools_rebuild(self):
+        os.utime(self.target, (1_000_000, 1_000_000))
+        self.run_mutate([ADD])
+        self.assertEqual(self.target.read_bytes(), TARGET.encode())
+        self.assertGreater(self.target.stat().st_mtime, time.time() - 60)
+
     def test_file_restored_when_test_command_crashes(self):
         body = ("if broken:\n"
                 "    pathlib.Path('target.py').write_text(t + '# scribble')\n"

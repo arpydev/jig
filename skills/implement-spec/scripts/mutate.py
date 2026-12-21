@@ -8,7 +8,8 @@ in `file` (paths are relative to the current directory) and differ from `replace
 The command runs unbroken first and a red or hanging baseline is refused. Each break is then applied,
 the command run (stdout and stderr both read; a run past --timeout, 600s by default, counts as red),
 and the file restored from a backup copy, never git, and checked byte-identical, also on a crash,
-Ctrl-C or SIGTERM. The command runs with PYTHONDONTWRITEBYTECODE=1: a same-size break made in the
+Ctrl-C or SIGTERM. The restored file gets a fresh mtime, so build tools that compare timestamps
+(cargo, make) rebuild it instead of keeping the broken build. The command runs with PYTHONDONTWRITEBYTECODE=1: a same-size break made in the
 same second as the file's last write would otherwise be hidden by a stale .pyc and read green.
 Failed test names come from pytest (`FAILED`/`ERROR`/`SUBFAILED x::y`), unittest (`FAIL:`/`ERROR:`)
 and jest/vitest (`✕ name` or `× name`) lines; --failed <regex> replaces that (group 1, or the whole match, is the name).
@@ -97,7 +98,7 @@ def run_break(item, command, patterns, backup_dir, timeout):
         code, output = run(command, timeout)
     finally:
         pending = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
-        shutil.copy2(backup, target)
+        shutil.copy(backup, target)
         signal.pthread_sigmask(signal.SIG_SETMASK, pending)
         if not filecmp.cmp(backup, target, shallow=False):
             fail(f"{target} differs from its backup after break {item['name']}")
