@@ -88,7 +88,7 @@ def pre_tool():
     guard = load_module("stage_guard", STAGE_GUARD)
     try:
         guard.main()
-    except BaseException:
+    except SystemExit:
         pass
 
 

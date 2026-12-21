@@ -35,7 +35,8 @@ BENCH_PY = os.path.join(CORE, "scripts", "bench_py.py")
 HOOKS_JSON = os.path.join(CORE, "hooks", "hooks.json")
 BINARY = os.path.join(CORE, "target", "release", "jig")
 SEED = 72
-SPECS = {"bench10": 10, "bench1000": 1000, "benchdone": 3}
+SPECS = {"bench10": 10, "bench1000": 1000, "benchdone": 3, "benchreviewed": 3}
+STAGE_A_OVER = ("benchdone", "benchreviewed")
 TICKET = "bench"
 SESSION = "bench-session"
 STEPS = ["explore", "tickets", "review", "e2e", "grade", "pr", "cleanup", "retro"]
@@ -63,7 +64,7 @@ def gen_spec(name, size, seed=SEED):
                         "fixes": 0, "branch": None, "worktree": None, "baseCommit": None, "merged": None,
                         "report": None}
     ids = list(tickets)
-    if name == "benchdone":
+    if name in STAGE_A_OVER:
         for t in tickets.values():
             t.update(status="merged", merged="a" * 40)
     else:
@@ -76,9 +77,11 @@ def gen_spec(name, size, seed=SEED):
                 tickets[tid].update(branch=f"bench/t{tid}", worktree=f"/work/t{tid}", fixes=1)
         tickets[later[4]]["blockedWhy"] = "needs a decision"
     steps = {k: {"state": "pending"} for k in STEPS}
-    if name == "benchdone":
+    if name in STAGE_A_OVER:
         steps["explore"] = {"state": "skipped", "reason": "small change"}
         steps["tickets"] = {"state": "done"}
+    if name == "benchreviewed":
+        steps["review"] = {"state": "done"}
     return {"spec": name, "base": "main", "baseCommit": "0" * 40, "branch": "bench/integration",
             "worktree": "/work/integration", "tickets": tickets, "work": [], "steps": steps, "sessions": [],
             "firstMerge": None, "notes": [{"kind": "pr", "text": "draft pr 1"}, {"kind": "open", "text": "one open item"}],
@@ -156,7 +159,12 @@ CASES += [{"name": "pre-tool ls (run active)", "kind": "pre-tool", "event": "ls"
            "compare": "decision"},
           {"name": "pre-tool stage.py (stage over)", "kind": "pre-tool", "event": "stage", "implement": "over"}]
 REFERENCE = "python-current"
+DEFECTS = {"next benchreviewed": ("drive.py next names review in the stage B brief even once review is done",
+                                  "at review (step 7: review-change, triage and fixes)",
+                                  "at e2e (step 7: the full end-to-end suite on the integration branch)")}
+OVERRIDE_NOTE = " If this rule is wrong here,"
 WARMUP = 3
+LAUNCH_TIMEOUT = 60
 LIMITS = ["WSL2 or a laptop is noisy: compare medians, not single runs.",
           "The page cache is not dropped, so cold means no bytecode cache or a fresh binary copy, not a cold disk.",
           "Peak RSS is the largest single process in the path, from a separate GNU time run; blank without GNU time.",
@@ -244,7 +252,12 @@ def launch(argvs, cwd, env, stdin=None, trace_dir=None, rss_dir=None):
                                  stderr=subprocess.DEVNULL, text=True)
             p.stdin.write(stdin or "")
             p.stdin.close()
-            p.wait()
+            try:
+                p.wait(timeout=LAUNCH_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+                raise RuntimeError(f"{shlex.join(argv)} ran over {LAUNCH_TIMEOUT} s") from None
             result["ns"] += time.perf_counter_ns() - start
             out.seek(0)
             result["stdout"] = out.read()
@@ -259,18 +272,25 @@ def launch(argvs, cwd, env, stdin=None, trace_dir=None, rss_dir=None):
 
 
 def same_decision(a, b):
-    """The deny case: same decision, and the reason names the same rule (the text before its first bracket)."""
+    """The deny case: same decision and the same reason, apart from the override note today's hook appends."""
     try:
         a, b = (json.loads(x)["hookSpecificOutput"] for x in (a, b))
     except (ValueError, KeyError, TypeError):
         return False
-    rule = a["permissionDecisionReason"].split(" (", 1)[0]
-    return a["permissionDecision"] == b["permissionDecision"] and b["permissionDecisionReason"].startswith(rule)
+    ref, other = a["permissionDecisionReason"], b["permissionDecisionReason"]
+    return a["permissionDecision"] == b["permissionDecision"] and \
+        (ref == other or ref.startswith(other + OVERRIDE_NOTE))
+
+
+def fresh(case, root, home):
+    setup_repo(root, case["implement"])
+    shutil.rmtree(home, ignore_errors=True)
+    os.makedirs(home)
 
 
 def check_equivalence(case, root, home, paths):
-    """Run every path once on the case; the reference's output and exit code are what the others must match,
-    and only the reference may write. Returns {path: {"result", "wrote"}}."""
+    """Run every path once on fresh copies of the case's inputs; the reference's output and exit code are what
+    the others must match, and only the reference may write. Returns {path: {"result", "wrote"}}."""
     env, stdin = case_env(home), case_input(case, root)
     runs = {}
     for name, build in paths.items():
@@ -278,10 +298,12 @@ def check_equivalence(case, root, home, paths):
         if argvs is None:
             runs[name] = None
             continue
+        fresh(case, root, home)
         before = snapshot(root, home)
         r = launch(argvs, root, env, stdin)
         runs[name] = dict(r, wrote=changed(before, snapshot(root, home)))
     ref = runs[REFERENCE]
+    defect = DEFECTS.get(case["name"])
     verdicts = {}
     for name, r in runs.items():
         if r is None:
@@ -289,14 +311,18 @@ def check_equivalence(case, root, home, paths):
             continue
         same = same_decision(ref["stdout"], r["stdout"]) if case.get("compare") == "decision" \
             else r["stdout"] == ref["stdout"]
+        fixes = bool(defect) and defect[1] in ref["stdout"] and \
+            r["stdout"] == ref["stdout"].replace(defect[1], defect[2])
         if name != REFERENCE and r["code"] != ref["code"]:
             result = f"refused: exit {r['code']}, {REFERENCE} exits {ref['code']}"
-        elif not same:
+        elif not same and not fixes:
             result = "refused: output differs from " + REFERENCE
         elif name != REFERENCE and r["wrote"]:
             result = "refused: writes " + ", ".join(r["wrote"])
         elif name == REFERENCE and r["code"]:
             result = f"refused: {REFERENCE} itself exits {r['code']}"
+        elif fixes:
+            result = f"flagged: fixes a known defect in {REFERENCE}: {defect[0]}"
         else:
             result = "ok"
         verdicts[name] = {"result": result, "wrote": r["wrote"]}
@@ -311,7 +337,7 @@ def clear_cold(argvs, scratch):
         shutil.copy2(BINARY, copy)
         return [[copy] + a[1:] if a[0] == BINARY else a for a in argvs]
     for folder, dirs, _ in os.walk(CORE):
-        dirs[:] = [d for d in dirs if d not in (".git", "target", "node_modules")]
+        dirs[:] = [d for d in dirs if d not in (".git", ".claude", "target", "node_modules")]
         for d in [d for d in dirs if d == "__pycache__"]:
             shutil.rmtree(os.path.join(folder, d), ignore_errors=True)
             dirs.remove(d)
@@ -423,22 +449,22 @@ def main(argv):
     rows, refused = [], False
     try:
         for case in CASES:
-            setup_repo(root, case["implement"])
-            shutil.rmtree(home, ignore_errors=True)
-            os.makedirs(home)
             verdicts = check_equivalence(case, root, home, PATHS)
             for name, v in verdicts.items():
                 print(f"{case['name']} | {name}: {v['result']}")
                 refused = refused or v["result"].startswith("refused")
                 row = {"case": case["name"], "path": name, "result": v["result"], "warm": [], "cold": [],
                        "rss_kb": None, "processes": None, "wrote": v["wrote"]}
-                if v["result"] == "ok" and not args.check:
+                accepted = v["result"] == "ok" or v["result"].startswith("flagged")
+                if accepted and not args.check:
+                    fresh(case, root, home)
                     row.update(measure(case, PATHS[name](case), root, home, args.samples, args.cold, scratch),
-                               result="timed")
+                               result="timed" if v["result"] == "ok" else "timed; " + v["result"])
                 rows.append(row)
             for name, build in BASELINES.items():
                 argvs = build(case)
                 if argvs and not args.check:
+                    fresh(case, root, home)
                     rows.append(dict(case=case["name"], path=name, result="baseline", wrote=[],
                                      **measure(case, argvs, root, home, args.samples, args.cold, scratch)))
     finally:

@@ -300,4 +300,15 @@ mod tests {
         assert!(text.starts_with("stage A over: every ticket is merged.\n"));
         assert!(text.contains("at review (step 7: review-change, triage and fixes)"));
     }
+
+    #[test]
+    fn once_review_is_done_the_stage_b_brief_names_e2e() {
+        let state = json!({"steps": {"explore": {"state": "skipped"}, "tickets": {"state": "done"},
+                                     "review": {"state": "done"}},
+                           "tickets": all(vec![("1", t("merged", &[], &[]))])});
+        let text = next_output("s", &state, 1);
+        assert!(
+            text.contains("at e2e (step 7: the full end-to-end suite on the integration branch)")
+        );
+    }
 }
