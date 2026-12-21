@@ -162,8 +162,7 @@ def brief(run, phase, state=None):
 
 
 def session_args(state, phase):
-    """The session-start arguments the next stage needs, for the Claude host only. Never `use_worktree: false`
-    or `cwd`: under WSL the desktop app gives a session started in an existing worktree no trust attestation."""
+    """The session-start arguments for the next stage (Claude host only)."""
     owner = (state or {}).get("owner") or {}
     if ((state or {}).get("next_host") or owner.get("host") or "claude") != "claude":
         return ""
@@ -171,8 +170,6 @@ def session_args(state, phase):
 
 
 def check_run_data(run, repo):
-    """Refuse runData inside the .claude/ of any checkout: the app blocks a session started by another session
-    from editing there, so the handoff can't be written."""
     listing = git_out(repo, "worktree", "list", "--porcelain") or ""
     runs = os.path.realpath(run.runs)
     for line in listing.splitlines():
@@ -249,9 +246,7 @@ def default_names(repo):
 
 
 def adopt(owner, here, repo):
-    """Move the run into this session's fresh worktree: detach the old worktree (when it still exists), switch
-    this one to the run's branch and delete the empty branch the app made. Refuses unless both worktrees are
-    clean and this branch holds no commit of its own."""
+    """Move the run into this session's fresh worktree."""
     clean_here = git_out(here["worktree"], "status", "--porcelain")
     if clean_here:
         fail(f"can't adopt run into {here['worktree']}: it has uncommitted changes:\n{clean_here}")
