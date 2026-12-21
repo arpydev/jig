@@ -151,6 +151,27 @@ def records(path):
     return entries(path) if is_rollout(path) else json_lines(path)
 
 
+def session_of(path):
+    """The session id of a transcript: a rollout's thread id, a Claude transcript's file name."""
+    return thread_id(path) if is_rollout(path) else os.path.basename(path)[: -len(".jsonl")]
+
+
+def label_of(path, main):
+    """The short name a report shows for a session or subagent: a thread id's last 8 characters (its first are
+    the time it began), or a Claude id's first 8 (14 for a subagent)."""
+    name = session_of(path)
+    if is_rollout(path):
+        return name[-8:]
+    return name[:8] if main else name[:14]
+
+
+def subagents_of(path):
+    """The subagent transcripts of a session of either host, in order."""
+    if is_rollout(path):
+        return subagents(path)
+    return sorted(glob(os.path.join(escape(os.path.splitext(path)[0]), "subagents", "*.jsonl")))
+
+
 def subagents(path):
     """The rollouts whose parent is this thread, found under the sessions folder the rollout is in (or beside it)."""
     root = os.path.dirname(os.path.abspath(path))

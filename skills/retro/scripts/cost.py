@@ -25,10 +25,10 @@ import json
 import os
 import re
 import sys
-from glob import glob
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
+import rollout  # noqa: E402
 import timing  # noqa: E402
 from log import log_lock  # noqa: E402
 
@@ -61,20 +61,22 @@ def phases_of(run_data, run):
 
 
 def session_id(path):
-    return os.path.basename(path)[: -len(".jsonl")]
+    return rollout.session_of(path)
 
 
 def rows(run_data, run, paths, given=None):
     """[row] in the order given, each session followed by its subagents."""
     labels = phases_of(run_data, run)
     transcripts = []
-    for path in dict.fromkeys(paths):
+    paths = list(dict.fromkeys(paths))
+    for path in paths:
         sid = session_id(path)
         label = "unlabelled" if labels is None else labels.get(sid, "other")
         label = (given or {}).get(sid, label)
-        transcripts.append((path, sid[:8], label, True))
-        for sub in sorted(glob(os.path.join(os.path.splitext(path)[0], "subagents", "*.jsonl"))):
-            transcripts.append((sub, session_id(sub)[:14], label, False))
+        transcripts.append((path, rollout.label_of(path, True), label, True))
+        for sub in rollout.subagents_of(path):
+            if sub not in paths:
+                transcripts.append((sub, rollout.label_of(sub, False), label, False))
     out = []
     for (path, name, label, main), tokens in zip(transcripts, timing.tokens_of([t[0] for t in transcripts])):
         calls = tokens["calls"]
