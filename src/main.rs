@@ -3,7 +3,10 @@ mod brief;
 mod claim;
 mod cli;
 mod doctor;
+mod grill;
+mod hosts;
 mod init;
+mod launch;
 mod pack;
 mod policy;
 mod repo;
@@ -13,6 +16,8 @@ mod status;
 
 const COMMANDS: &[cli::Command] = &[
     status::COMMAND,
+    hosts::GRILL,
+    hosts::LAUNCH,
     init::COMMAND,
     doctor::COMMAND,
     pack::COMMAND,

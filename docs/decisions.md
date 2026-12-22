@@ -96,6 +96,32 @@ Flagged, not preserved: once review is done, `drive.py next` still names review 
 
 **Why:** a read-only command proves the Rust reader against real runs before anything in Rust writes one.
 
+### A launch is saved before the host starts (#77)
+
+`jig grill "<idea>"` opens a grill in the terminal, or hands the same brief to the session it is called from. `jig launch <run> --role … --brief … --worktree …` runs one brief unattended and prints Jig events, one JSON line each. No skill calls either.
+
+- **Host adapters.** `src/launch/` defines what a host must do (start, resume, find its saved sessions, read its output) and never names one. `src/hosts/` implements it for each host and hands them to the commands.
+- **Launch record.** `launches/<launch>.json` in the run data is written before the host starts. Claude takes the launch ID as its session ID. Codex picks its own, so its session is found by the first line of the prompt, `Jig launch <id>`.
+- **Lost reply.** Asking again finds the saved launch. It resumes the one session it finds, or gives back a result nobody read. If the host is still running, or no single session is found, it stops and says what to check. It never starts a second session or changes host.
+- **Choosing a host.** `--host`, then the only one installed, then a question. An unattended launch from a session stays on that session's host.
+- **Unattended limits.** Codex runs read-only. Claude denies anything that would ask. Neither gets the starting session's ID, and Jig asks for no credentials: each host uses its own sign-in.
+- **Jig events** carry `version`: `launched`, `session`, `message`, `action`, then one `finished` or `failed`.
+
+Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwaway repository:
+
+| Checked | Result |
+|---|---|
+| Unattended launch of each host from a shell | works |
+| Claude session launches Claude, and Codex, and gets each result | works |
+| Reply lost on each host, then asked again | same session resumed, no duplicate |
+| Codex session launches either host | unverified: tried once, and its read-only sandbox couldn't save the launch |
+| `jig grill` in a terminal, each host | opens the host and reaches its folder-trust question |
+| The grill conversation after that question, each host | unverified: never run |
+
+**Unverified, and accepted as such on 2026-12-22:** launching from inside a Codex session, and the grill conversation after the folder-trust question. Neither has been shown to work.
+
+**Why:** the reply is the part that gets lost, so the ID has to exist before anything can fail.
+
 ### The `jig` binary is proven before it is switched in (#79)
 
 `install.sh` puts the release's `jig` in `~/.jig/bin` through `scripts/binary.py`, with no Rust on the machine. `binaries.yml` builds it for Linux (static) and macOS, on x86_64 and arm64; WSL uses the Linux one.

@@ -1,4 +1,5 @@
 mod home;
+mod steps;
 
 pub use home::{claude_home, quote, script, skill_file};
 use serde_json::Value;
