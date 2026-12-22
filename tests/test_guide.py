@@ -179,6 +179,19 @@ class FailurePointers(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0, name)
             self.assertRegex(r.stdout + r.stderr, r"docs/guide\.md#[\w-]+", f"{name} prints no guide pointer")
 
+    def test_unreadable_json_points_at_the_guide(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.realpath(tmp)
+            subprocess.run(["git", "init", "-q", root], check=True)
+            os.makedirs(os.path.join(root, ".claude"))
+            for name in (os.path.join(".claude", "workflow.json"), "settings.json"):
+                with open(os.path.join(root, name), "w") as f:
+                    f.write("{")
+            for cmd in ([SETTINGS, "check", "--repo", root], [os.path.join(CORE, "scripts", "doctor.py"), "--home", root]):
+                r = subprocess.run([sys.executable, *cmd], capture_output=True, text=True)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertRegex(r.stdout + r.stderr, r"docs/guide\.md#[\w-]+", f"{cmd[0]} prints no guide pointer")
+
 
 if __name__ == "__main__":
     unittest.main()

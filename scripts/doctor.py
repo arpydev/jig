@@ -215,7 +215,7 @@ def main(argv):
         if not isinstance(settings, dict):
             raise ValueError("not a JSON object")
     except (OSError, ValueError) as e:
-        print(f"FAIL      {path} can't be read: {e}")
+        print(f"FAIL      {path} can't be read: {e} (see docs/guide.md#check-the-guards)")
         return 1
     files = sources(home)
     problems, lines = [], []

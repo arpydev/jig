@@ -78,7 +78,7 @@ def load(root):
         try:
             return json.load(f)
         except json.JSONDecodeError as e:
-            fail(f"{path} is not valid JSON: {e}")
+            fail(f"{path} is not valid JSON: {e} (see {GUIDE}#set-up-a-repository)")
 
 
 def expand(root, p):
