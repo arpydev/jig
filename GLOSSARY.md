@@ -46,6 +46,14 @@ _Avoid_: agent (any worker, subagents included), provider
 The code that launches a session on one host and turns that host's events into Jig events. Workflow code never imports it.
 _Avoid_: runner, launcher
 
+**Jig event**
+One line of what a launched session does, such as a message, an action or its result, in the same shape whichever host it came from.
+_Avoid_: hook event (what Claude Code sends a hook), log line
+
+**Launch record**
+The file `jig launch` or `jig grill` saves before it starts a host: the brief, the host, its session and the result. It is how a lost reply is found again without starting a second session.
+_Avoid_: session log, run state
+
 **Brief**
 What a stage's session starts from, built by the driver from the run's saved state: the agreed criteria, the plan, what is done, the sections the stage needs, and the model's handoff of decisions and open questions.
 _Avoid_: prompt, context dump

@@ -50,7 +50,7 @@ Each stage's session starts from a brief the driver puts together from the run's
 
 **Why:** a model-written handoff loses some things and pads others, and nobody can see what a session loaded. A brief built from state is small, repeatable and auditable. The cost is that the driver must know where each part lives.
 
-`jig brief <ticket> <stage>` builds it, for stages A to D. Nothing installs or calls it yet, so the live handoff template and `stage.py`'s check keep their old shape until the skills switch.
+`jig brief <ticket> <stage>` builds it, for stages A to D. No release carries it yet and nothing calls it, so the live handoff template and `stage.py`'s check keep their old shape until the skills switch. No skill owns the plan file's headings yet either: the brief looks for `Changes`, `Tests` and `Must not change`, and lists each one it can't find as not recorded.
 
 - The plan comes from `<ticket>-plan.md` ("Changes"), or the handoff's "Plan" when that file has none. The criteria and what is done exist only in today's handoff, so they need a saved home before the handoff shrinks.
 - Every handoff section not used elsewhere stays in the brief under the handoff, so an older handoff loses nothing. A part found nowhere is listed as not recorded.
@@ -90,7 +90,7 @@ Flagged, not preserved: once review is done, `drive.py next` still names review 
 `jig status <run>` shows a spec run or a single-ticket run from any worktree. No release carries it yet ([#79](#the-jig-binary-is-proven-before-it-is-switched-in-79)) and no skill calls it: until then, `drive.py status` stays in charge and `bench.py --check` keeps the two texts equal.
 
 - It takes no lock, joins no run and reads no session ID, so looking never competes with work.
-- `--json` carries `schemaVersion`, and adds what the text leaves out for a spec run: next actions and outstanding approvals. It goes up when a field is removed or changes meaning, not when one is added.
+- `--json` carries `schemaVersion`, and adds what the text leaves out for a spec run: next actions and approvals. A single-ticket run shows its phase's approval only while a session is working on that phase. The version goes up when a field is removed or changes meaning, not when one is added.
 - A saved run may carry a `version`; a run without one is format 1. A newer or malformed run is refused, never guessed at. The Rust command that first changes the format writes the number.
 - Each module exports its `Command`, and `src/main.rs` lists it on one line of `COMMANDS`. A command answers with its text or a failure that has an exit code: 1 when it stops, 2 for wrong usage, or its own.
 
@@ -102,7 +102,7 @@ Flagged, not preserved: once review is done, `drive.py next` still names review 
 
 - **Host adapters.** `src/launch/` defines what a host must do (start, resume, find its saved sessions, read its output) and never names one. `src/hosts/` implements it for each host and hands them to the commands.
 - **Launch record.** `launches/<launch>.json` in the run data is written before the host starts. Claude takes the launch ID as its session ID. Codex picks its own, so its session is found by the first line of the prompt, `Jig launch <id>`.
-- **Lost reply.** Asking again finds the saved launch. It resumes the one session it finds, or gives back a result nobody read. If the host is still running, or no single session is found, it stops and says what to check. It never starts a second session or changes host.
+- **Lost reply.** Asking again finds the saved launch. It resumes the one session it finds, or gives back a result nobody read. A host that stops without reporting its session is checked for a saved one before the launch counts as failed. If the host is still running, or no single session is found, it stops and says what to check. It never starts a second session or changes host.
 - **Choosing a host.** `--host`, then the only one installed, then a question. An unattended launch from a session stays on that session's host.
 - **Unattended limits.** Codex runs read-only. Claude denies anything that would ask. Neither gets the starting session's ID, and Jig asks for no credentials: each host uses its own sign-in.
 - **Jig events** carry `version`: `launched`, `session`, `message`, `action`, then one `finished` or `failed`.
@@ -126,10 +126,10 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 `install.sh` puts the release's `jig` in `~/.jig/bin` through `scripts/binary.py`, with no Rust on the machine. `binaries.yml` builds it for Linux (static) and macOS, on x86_64 and arm64; WSL uses the Linux one.
 
-- **Three proofs, in order, before anything runs or moves:** the checksum in the release's `SHA256SUMS`; a GitHub attestation that this repository's `binaries.yml` built it from that release's tag on GitHub's own runners; and `jig --version` naming that release. A failure exits 1, installs the rest and keeps the working binary.
+- **Three proofs, in order, before anything runs or moves:** the checksum in the release's `SHA256SUMS`; a GitHub attestation that this repository's `binaries.yml` built it from that release's tag, at the commit checked out, on GitHub's own runners; and `jig --version` naming that release. A failure exits 1, installs the rest and keeps the working binary.
 - **Nothing to install is not a failure.** An unsupported platform, a release without binaries, no `gh`, a checkout between releases or a fork each get one line, and exit 0. Contributors run `cargo build --release`.
 - **Only a clone of this repository, checked out at a release tag, downloads anything**, and never at session start: the sync hook passes `--no-binary`.
-- `jig.sha256` beside the binary records what was installed, so a repeat install downloads nothing, a damaged file is replaced, and a `jig` Jig did not put there is left alone. `JIG_BIN_DIR` overrides the folder.
+- `jig.sha256` beside the binary records what was installed, so a repeat install downloads nothing. With no record, a `jig` already there is left alone, and `jig doctor` reports it. With one, any file that differs from it counts as damaged, so the next install overwrites it, even one you put there yourself; `uninstall.sh` keeps it. `JIG_BIN_DIR` overrides the folder.
 - `binaries.yml` publishes nothing. Attaching its files to a release waits for the migration (#80). A pre-release tag is not a safe way to try it: `update.sh` takes the highest `v*` tag, so it would move everyone.
 - `jig init` writes the project settings it can prove and asks for the rest by flag; the `setup-workflow` skill still covers everything else.
 - `jig doctor` runs the Python checks and adds a fix to each problem. It reports guards as registered, answering a replay, and enforcing in a live session, and always calls the last one not proven.
@@ -138,7 +138,7 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 ### A pack check reports, and Jig decides (#76)
 
-`jig check <name>` runs one check from an installed pack and exits 0 only when it passes. The contract is in [pack-checks.md](pack-checks.md). Nothing installs the command yet (#79) and no gate calls it.
+`jig check <name>` runs one check from an installed pack and exits 0 only when it passes. The contract is in [pack-checks.md](pack-checks.md). No release carries the command yet and no gate calls it.
 
 - A check gets JSON on stdin and answers in JSON on stdout, so it can be written in any language. Rust owns the rules for a valid answer.
 - There are three results: `pass`, `fail` and `needs developer`. A timeout, a crash, a nonzero exit or any answer outside the contract is not a pass, even after a `pass` was printed. An unknown field is refused, so a new field needs a new version.
@@ -149,7 +149,7 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 ### `jig claim` records a claim before it makes the worktree (#74)
 
-`jig claim <run> <ticket>` does what `drive.py worktree` does: it decides, makes the branch and worktree, runs `worktreeSetup` and marks the ticket running. Nothing installs it yet and no skill calls it: until the skills switch, `drive.py worktree` stays in charge.
+`jig claim <run> <ticket>` does what `drive.py worktree` does: it decides, makes the branch and worktree, runs `worktreeSetup` and marks the ticket running. No release carries it yet and no skill calls it: until the skills switch, `drive.py worktree` stays in charge. Unlike that, it doesn't join the session to the run or refresh the agents file. A `worktreeSetup` command that outlives a crash isn't waited for, so the next try can start a second one in the same worktree.
 
 - It holds the lock `drive.py` uses (`<run>-state.lock`) from the decision to the last save, so the two never write one run at once. Each run has its own lock. Git holds it too, so a retry waits for a Git command that outlived its claim.
 - Before Git runs, the ticket gets a `claim`: the branch, worktree and commit it is about to make. The ticket stays pending, and the record goes when it is running. The field is optional and older readers ignore it, so the run format stays 1.

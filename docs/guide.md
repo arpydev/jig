@@ -294,7 +294,7 @@ Some protections need those hooks. Others live in Jig's own commands and hold wh
 
 The commands have their own logged ways past some of these, such as `--no-pr "<reason>"`. They can't stop an edit, a commit or a push made without them: with the hooks off, nothing in the left column holds. Where both sides ask the same question, such as whose stage is over, they use the same code and give the same answer.
 
-If a guard hits an error, it lets the call go ahead rather than block your session, and adds a line to `~/.claude/guard-errors.log`: the time, the guard, the kind of error and where it happened, never your prompt or the command. Look there when a guard stays quiet and shouldn't have. (`zsh-guard` and `inline-guard` exit with Python's own error instead.) A repository without project settings is not an error.
+If a guard hits an error, it lets the call go ahead rather than block your session, and adds a line to `~/.claude/guard-errors.log`: the time, the guard, the kind of error and where it happened, never your prompt or the command. A check of `outbound-guard` that fails is logged the same way and named in the prompt that asks you. Look there when a guard stays quiet and shouldn't have. (`zsh-guard` and `inline-guard` exit with Python's own error instead.) A repository without project settings is not an error.
 
 When a deny is wrong, you can get past it by typing in your own prompt: `override <guard> <reason>` lifts the next deny from the guard the message names, and is logged; `adhoc` lets a session edit and commit without joining a run. Claude cannot grant either. Each stage of `implement` also ends its session: start the fresh one it offers.
 
@@ -317,18 +317,18 @@ If a guard stops firing, a link breaks or a hook entry goes missing, run `python
 
 ### Remove
 
-To remove Jig, run `./uninstall.sh --dry-run`, then `./uninstall.sh`. It removes the links that point into the core or an installed pack, the hook entries `hooks.py` recorded, the `preferences.md` import and the `workflow-*` record files. It keeps `skills-backup/` and `agents-backup/`, and never touches a repository's settings, verification skill or run data.
+To remove Jig, run `./uninstall.sh --dry-run`, then `./uninstall.sh`. It removes the links that point into the core or an installed pack, the hook entries `hooks.py` recorded, the `preferences.md` import, the `workflow-*` record files and `guard-errors.log`. It keeps `skills-backup/` and `agents-backup/`, and never touches a repository's settings, verification skill or run data.
 
 ## Jig 2.0 (unreleased)
 
-Everything here is planned and not in a release. Do not rely on it. Each entry's issue will write the real section when it ships, replacing the entry.
+Nothing here is in a release, so do not rely on it. The `jig` commands are built and tested in the repository, but no release carries the program yet, so `install.sh` doesn't install it, and no skill or hook calls it. Each entry's issue will write the real section when it ships, replacing the entry.
 
-- **`jig status`: read a run from any worktree (#73).** A read-only command that shows an existing run from a prebuilt or locally built executable.
-- **`jig check`: run a pack's own check, in any language (#76).** A pack lists its checks and a project picks the ones it uses. The contract and a walkthrough for pack authors are in [pack-checks.md](pack-checks.md).
-- **`jig claim`: start a ticket safely (#74).** Gives a ticket of a spec run its branch and worktree, and finishes the job when an earlier try was interrupted.
-- **`jig brief`: see what a stage's session starts from (#108).** The agreed criteria, the plan, what is done and the open questions, read from the run's saved files, with the size and every source listed first.
-- **`jig grill`: start a grill from the terminal (#77).** The same design interview as the `grill-me` skill: `jig grill "Gift orders for the shop"` opens it in your terminal, on the host you pick, and the same command inside a running session grills there. The skill itself never needs the command. `jig launch` runs one brief unattended on either host.
-- **`jig init` and `jig doctor`: install a verified binary (#79).** `install.sh` installs a checked `jig` program without a Rust toolchain, once a release carries one. `jig init` writes a repository's settings, and `jig doctor` names each problem with its fix.
+- **`jig status`: read a run from any worktree (#73).** Will show an existing run from any of its worktrees and write nothing.
+- **`jig check`: run a pack's own check, in any language (#76).** A pack will list its checks and a project will pick the ones it uses. The contract and a walkthrough for pack authors are in [pack-checks.md](pack-checks.md).
+- **`jig claim`: start a ticket safely (#74).** Will give a ticket of a spec run its branch and worktree, and finish the job when an earlier try was interrupted.
+- **`jig brief`: see what a stage's session starts from (#108).** Will show the agreed criteria, the plan, what is done and the open questions, read from the run's saved files, with the size and every source listed first.
+- **`jig grill`: start a grill from the terminal (#77).** Will open the same design interview as the `grill-me` skill in your terminal, on the host you pick, or in the session you run it from. The skill itself will never need the command. `jig launch` will run one brief unattended on either host.
+- **`jig init` and `jig doctor`: install a verified binary (#79).** Once a release carries the `jig` program, `install.sh` will check and install it without a Rust toolchain. `jig init` will write a repository's settings, and `jig doctor` will name each problem with its fix.
 - **Upgrade a legacy installation (#80).** A versioned migration with a dry run, backup, verification and rollback, keeping packs, safeguards, history and autonomy.
 - **Opt-in Codex workflow (#69).** The verified subset of Jig from Codex alongside an existing Claude installation, with explicit enforcement limits. See [Hosts](#hosts).
 
