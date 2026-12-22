@@ -48,5 +48,6 @@ test("snippets escape markup and mark the match", () => {
 });
 
 test("results are capped at thirty", () => {
-  assert.ok(search(entries, "a").length <= 30);
+  const many = Array.from({ length: 31 }, (_, i) => ({ url: `/p${i}/`, page: "P", heading: "", id: "", text: "word" }));
+  assert.equal(search(many, "word").length, 30);
 });

@@ -24,7 +24,7 @@ else
 fi
 
 if command -v npm >/dev/null; then
-  (cd website && npm ci --silent && npm run build --silent && npm test --silent) || failed+=(website)
+  (cd website && npm ci --loglevel=error && npm run build --silent && npm test --silent) || failed+=(website)
 else
   echo "npm is not installed: skipping the website build and tests (https://nodejs.org)"
 fi

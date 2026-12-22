@@ -1,6 +1,5 @@
 """The user guide's claims, checked against the repository: its anchors, every link into it, its Commands and
 skills tables, the settings example, and the install and uninstall dry runs it tells a reader to start with."""
-import json
 import os
 import re
 import subprocess
@@ -137,24 +136,26 @@ class Examples(unittest.TestCase):
                                env=dict(os.environ, CLAUDE_HOME=os.path.join(root, "home")))
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "ok"), r.stdout + r.stderr)
 
-    def run_script(self, script, *args):
+    def run_scripts(self, *commands):
         with tempfile.TemporaryDirectory() as tmp:
             env = dict(os.environ, CLAUDE_HOME=os.path.join(tmp, "home"), HOME=tmp)
-            return subprocess.run([os.path.join(CORE, script), *args], capture_output=True, text=True, env=env)
+            for script, *args in commands:
+                r = subprocess.run([os.path.join(CORE, script), *args], capture_output=True, text=True, env=env)
+                self.assertEqual(r.returncode, 0, script + r.stdout + r.stderr)
+            return r.stdout
 
-    def test_install_and_uninstall_dry_runs_succeed_on_a_fresh_home(self):
-        for script in ("install.sh", "uninstall.sh"):
-            r = self.run_script(script, "--dry-run")
-            self.assertEqual(r.returncode, 0, script + r.stdout + r.stderr)
+    def test_the_install_dry_run_lists_links_on_a_fresh_home(self):
+        self.assertRegex(self.run_scripts(["install.sh", "--dry-run"]), r"would link \S+/skills/implement ")
+
+    def test_the_uninstall_dry_run_lists_what_an_install_added(self):
+        out = self.run_scripts(["install.sh", "--owner", "no"], ["uninstall.sh", "--dry-run"])
+        self.assertRegex(out, r"would remove \S+/skills/implement\n")
 
     def test_the_fixture_pack_installs_in_a_dry_run(self):
-        pack = os.path.join(CORE, "tests", "fixtures", "pack")
-        r = self.run_script("install.sh", "--dry-run", "--pack", pack)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        with open(os.path.join(pack, "pack.json")) as f:
-            self.assertIsInstance(json.load(f)["projectSkills"], list)
-        for folder in ("skills", "agents", "hooks"):
-            self.assertTrue(os.path.isdir(os.path.join(pack, folder)), folder)
+        out = self.run_scripts(["install.sh", "--dry-run", "--pack", os.path.join(CORE, "tests", "fixtures", "pack")])
+        for added in ("skills/fixture-skill ", "agents/fixture-agent.md ", "hooks/fixture-guard.py "):
+            self.assertRegex(out, rf"would link \S+/{re.escape(added)}")
+        self.assertIn("project   fixture-project", out)
 
 
 class FailurePointers(unittest.TestCase):

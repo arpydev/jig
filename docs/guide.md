@@ -8,7 +8,7 @@ Looking for a command? See [Commands](#commands).
 
 ## Start here
 
-Pick one path. Both end in the same place: Jig's skills, agents and hooks linked into `~/.claude`.
+Pick one path. Both end in the same place: Jig's skills, agents and hooks linked into `~/.claude`. Both need macOS, Linux or WSL, with Claude Code, git and Python 3.
 
 **Paste to Claude.** In Claude Code, paste this and answer what it asks:
 
@@ -16,7 +16,7 @@ Pick one path. Both end in the same place: Jig's skills, agents and hooks linked
 Install Jig from https://github.com/arpydev/jig: clone it, run ./install.sh --dry-run, show me the output, and run ./install.sh once I say yes. Then run python3 scripts/doctor.py and tell me the result.
 ```
 
-**Terminal.** The same steps by hand (needs macOS, Linux or WSL, Claude Code, git and Python 3):
+**Terminal.** The same steps by hand:
 
 ```bash
 git clone https://github.com/arpydev/jig.git
@@ -32,11 +32,15 @@ python3 scripts/doctor.py
 - The real run prints `linked …` for each (`ok …` for one already linked), ends by suggesting `python3 scripts/doctor.py`, and exits 0.
 - `doctor.py` prints `ok …` lines and ends with `Guards registered and replayed.`
 
-Then start a new Claude Code session so the skills load, and type `/` to see them. Next, [set up a repository](#set-up-a-repository) and [run work](#run-work).
+Then start a new Claude Code session so the skills load, and type `/` to see them.
+
+**Your first grill.** In that session, say `grill me about` and an idea of yours. Claude looks up what it can, then asks you only for decisions, in rounds, each with a recommended answer. It ends by asking you to confirm the shared understanding, and builds nothing. If Claude answers without asking anything, type `/grill-me` and the idea instead.
+
+Next, [set up a repository](#set-up-a-repository) and [run work](#run-work).
 
 **If it goes wrong.**
 
-- A line starting `CONFLICT` means something of yours is already where Jig wants a link. Nothing was changed. Move it yourself, or rerun with `--backup` to have it moved to `~/.claude/skills-backup/` (nothing is deleted).
+- A line starting `CONFLICT` means something of yours is already where Jig wants a link. That one is left alone, everything else is still installed, and the run exits 1. Move it yourself, or rerun with `--backup` to have it moved to `skills-backup/`, `agents-backup/` or `hooks-backup/` in `~/.claude` (nothing is deleted).
 - A `FAIL` line from `doctor.py` names the missing hook entry or broken link. Rerun `./install.sh` to restore it, then `doctor.py` again.
 - If `doctor.py` passes but a guard still does not fire in Claude Code, run the [fresh-session smoke test](#check-the-guards).
 - To undo everything, see [Remove](#remove).
@@ -54,7 +58,7 @@ cd jig
 
 A pack is optional. To add one, run both commands with `--pack <pack folder>`.
 
-`install.sh` links the core's skills, agents and hooks, and each pack's, into `~/.claude`. It registers the hooks listed in each `hooks/hooks.json` in `settings.json` (the core's are `context-guard`, `brevity-guard` (which, when Claude's last closing message ran over 150 words outside code blocks, reminds it on the next prompt to keep reports to the checkpoint report's shape), `zsh-guard`, `inline-guard` (which denies a program written inline, such as a heredoc fed to `python3 -`, so files change through the Edit tool and reads run committed scripts), `git-guard` (which, among its git rules, denies a push in a workflow repository until `setup-workflow/scripts/checks.py` has recorded that HEAD's tree passed the repository's `checks`, and asks before a new branch in a repository's main checkout rather than a worktree), `outbound-guard` (whose public-push check denies a push to a public repository that adds a word from a pack's `outbound-denylist.txt` (a line starting with `=` matches only in its exact case, for a name that is also a common word), and whose brevity check denies a pull request body over 150 words outside code blocks or one with a "Generated with Claude" footer), `docs-guard`, `comment-guard` (which denies a Write or Edit that adds a comment line to code, in any repository, using the same parser as the `comments` ratchet rule), a skills-check reminder on every prompt, `tidy` (which at session start says when the repository is off its default branch or holds merged branches and worktrees, for `hooks/tidy.py --apply` to remove), and `update-check`, which at session start links and registers anything added to the core or a pack since the last install, links the session repository's `projectSkills`, and tells you when a newer release is out), adds an import of `preferences.md` to `~/.claude/CLAUDE.md`, and asks once whether you own the core. Answer yes only if you maintain your own copy of Jig: the retro then proposes edits to it, rather than drafting an issue for its maintainer. It is safe to rerun. Anything already in the way is reported as a conflict and left alone. With `--backup`, it is moved to `~/.claude/skills-backup/` and the link is made; nothing is deleted. A skill that both the core and a pack have is linked from the core.
+`install.sh` links the core's skills, agents and hooks, and each pack's, into `~/.claude`. It registers the hooks listed in each `hooks/hooks.json` in `settings.json` (the core's are `context-guard`, `brevity-guard` (which, when Claude's last closing message ran over 150 words outside code blocks, reminds it on the next prompt to keep reports to the checkpoint report's shape), `zsh-guard`, `inline-guard` (which denies a program written inline, such as a heredoc fed to `python3 -`, so files change through the Edit tool and reads run committed scripts), `git-guard` (which, among its git rules, denies a push in a workflow repository until `setup-workflow/scripts/checks.py` has recorded that HEAD's tree passed the repository's `checks`, and asks before a new branch in a repository's main checkout rather than a worktree), `outbound-guard` (whose public-push check denies a push to a public repository that adds a word from a pack's `outbound-denylist.txt` (a line starting with `=` matches only in its exact case, for a name that is also a common word), and whose brevity check denies a pull request body over 150 words outside code blocks or one with a "Generated with Claude" footer), `docs-guard`, `comment-guard` (which denies a Write or Edit that adds a comment line to code, in any repository, using the same parser as the `comments` ratchet rule), a skills-check reminder on every prompt, `tidy` (which at session start says when the repository is off its default branch or holds merged branches and worktrees, for `hooks/tidy.py --apply` to remove), and `update-check`, which at session start links and registers anything added to the core or a pack since the last install, links the session repository's `projectSkills`, and tells you when a newer release is out), adds an import of `preferences.md` to `~/.claude/CLAUDE.md`, and asks once whether you own the core. Answer yes only if you maintain your own copy of Jig: the retro then proposes edits to it, rather than drafting an issue for its maintainer. It is safe to rerun. Anything already in the way is reported as a conflict and left alone. With `--backup`, it is moved to `skills-backup/`, `agents-backup/` or `hooks-backup/` in `~/.claude` and the link is made; nothing is deleted. A skill that both the core and a pack have is linked from the core.
 
 Start a new Claude Code session afterwards so the skills load.
 
@@ -139,7 +143,7 @@ To settle a design before any code, say "grill me" (`grill-me`), or `grill-with-
 | 3. Implement | `implement-spec` or `implement`, then `review-change` | Implementers build the tickets and run the checks, then three fresh reviewers (Standards, Spec and Correctness) review the whole change. `drive.py` owns the order of the run. |
 | 4. Retro | `retro`, `grade-run` | Grade the run, count repeated lookups, and turn each lesson into something executable. |
 
-Steps 3 and 4 run spec to PR. A pack can add an interactive mode, where you approve each checkpoint of one ticket, and share the same review, grader, ledger and retro.
+Steps 3 and 4 take a spec to a PR with `implement-spec`. `implement` takes one ticket instead, stopping for your approval at checkpoints, and shares the same review, grader, ledger and retro.
 
 ### Adding a skill
 
@@ -173,7 +177,11 @@ To propose a new skill for the core or a pack, follow [Adding a skill](#adding-a
 
 ## Hosts
 
-Jig runs on Claude Code today. Codex is being added alongside it, as an opt-in, with a smaller set of guarantees. Probed against Codex 0.179.0 in unattended runs: direct edits, shell commands, commits and pushes can be stopped by hooks; approval before an outward action is not supported, so a guard that asks can only deny or allow there; session identity, isolated grading and transcript access are advisory. Interactive Codex is unverified. The full table, with how to reproduce it, is in [decisions.md](decisions.md#what-codex-01790-can-enforce-68).
+Jig runs on Claude Code today. There, hooks deny a tool call or ask you to approve it: a direct edit or commit outside a run in a repository you have set up, a push before the checks pass, and posting or pushing outward. They check the calls they know, so they are not a sandbox.
+
+When a deny is wrong, you can get past it by typing in your own prompt: `override <guard> <reason>` lifts the next deny from the guard the message names, and is logged; `adhoc` lets a session edit and commit without joining a run. Claude cannot grant either. Each stage of `implement` also ends its session: start the fresh one it offers.
+
+Codex is being added alongside it, as an opt-in, with a smaller set of guarantees. Probed against Codex 0.179.0 in unattended runs: direct edits, shell commands, commits and pushes can be stopped by hooks; approval before an outward action is not supported, so a guard that asks can only deny or allow there; session identity, isolated grading and transcript access are advisory. Interactive Codex is unverified. The full table, with how to reproduce it, is in [decisions.md](decisions.md#what-codex-01790-can-enforce-68).
 
 ## Update
 
@@ -206,7 +214,7 @@ Everything here is planned and not in a release. Do not rely on it. Each entry's
 
 ## Commands
 
-Each command and where it is explained. Every one prints a pointer back to this guide when it fails.
+Each command and where it is explained. An unknown option, a conflict or a failed check prints a pointer back to this guide.
 
 | Command | What it does | Section |
 |---|---|---|
