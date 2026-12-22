@@ -26,6 +26,10 @@ _Avoid_: interview, Q&A
 The files that tell the core how one repository works: its tracker, checks, deploy and dev-test steps, where run data goes, and whether its glossary and ADRs are kept in the repository. In `.claude/workflow.json` or `.jig/workflow.json`.
 _Avoid_: profile, config
 
+**Claim**
+Giving a ticket of a run its branch and worktree, so that no other session starts it. An interrupted claim leaves a record of what it was making, and the next try finishes it.
+_Avoid_: reservation, assignment
+
 **Driver**
 The scripts that own the order of a run's mechanical steps (branches, worktrees, checks, merges) and say when an agent is needed. Agents do only the work that needs judgement.
 _Avoid_: orchestrator

@@ -1,5 +1,6 @@
 mod bench;
 mod brief;
+mod claim;
 mod cli;
 mod policy;
 mod repo;
@@ -9,6 +10,7 @@ mod status;
 
 const COMMANDS: &[cli::Command] = &[
     status::COMMAND,
+    claim::COMMAND,
     brief::COMMAND,
     bench::NEXT_COMMAND,
     bench::PRE_TOOL_COMMAND,

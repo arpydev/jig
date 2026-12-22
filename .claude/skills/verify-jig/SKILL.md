@@ -14,6 +14,7 @@ Read the feature's row before exploring. If a run had to explore or found a row 
 | implement-spec driver | `skills/implement-spec/scripts/drive.py` | `tests/test_drive.py` | `python3 -m unittest tests.test_drive` |
 | Ticket scheduling | `skills/implement-spec/scripts/schedule.py` (used by `drive.py`), `src/schedule/mod.rs` | `tests/test_schedule.py`, both on `tests/fixtures/schedule/cases.json` | `python3 -m unittest tests.test_schedule`, `cargo test schedule` |
 | `jig` commands and `jig status` | `src/main.rs` (`COMMANDS`), `src/cli/`, `src/runs/`, `src/status/` | `tests/test_status.py` | `(cd tests && python3 -m unittest test_status)`, `cargo test`, `python3 scripts/bench.py --check` |
+| `jig claim` (ticket claims and crash recovery) | `src/claim/`, `src/schedule/mod.rs` (`refusal`) | `tests/test_claim.py`, `tests/test_claim_recovery.py` | `python3 -m unittest discover -s tests -p "test_claim*.py"` (needs cargo); CI also runs it on macOS |
 | `jig brief` and the handoff check | `src/brief/` | `tests/test_brief.py`, briefs in `tests/fixtures/brief/` | `(cd tests && python3 -m unittest test_brief)` |
 | implement stages and stage guard | `skills/implement/scripts/stage.py`, `hooks/stage-guard.py` | `tests/test_stage.py`, `tests/test_hooks.py` (`StageGuard`) | `python3 -m unittest tests.test_stage tests.test_hooks` |
 | Grade ledger and transcripts | `skills/grade-run/scripts/` | `tests/test_grade_run.py` | `python3 -m unittest tests.test_grade_run` |

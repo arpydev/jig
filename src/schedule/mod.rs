@@ -128,6 +128,22 @@ fn next_step(state: &Value) -> Option<&'static str> {
         .map(|(k, _)| *k)
 }
 
+pub fn refusal(state: &Value, id: &str, implementers: usize) -> Option<String> {
+    let all = tickets(state);
+    let now = all.get(id).map_or("missing", status);
+    if now != "pending" {
+        return Some(format!("ticket {id} is {now}, not pending"));
+    }
+    let why = if free_slots(&all, implementers) == 0 {
+        "implementer limit reached"
+    } else if frontier(&all, None).0.iter().any(|t| t == id) {
+        return None;
+    } else {
+        "a blocker isn't merged or its areas overlap a running ticket"
+    };
+    Some(format!("ticket {id} can't start yet: {why}"))
+}
+
 pub enum Next {
     Start(String),
     Fix(String),
@@ -317,14 +333,9 @@ mod tests {
             let (start, stuck) = frontier(&tickets, Some(slots));
             assert_eq!(json!(start), case["start"], "{name}");
             assert_eq!(json!(stuck), case["stuck"], "{name}");
-            let eligible = frontier(&tickets, None).0;
-            let refused = |id: &String| slots == 0 || !eligible.contains(id);
             for id in tickets.keys() {
-                assert_eq!(
-                    refused(id),
-                    case["refused"].get(id).is_some(),
-                    "{name}: {id}"
-                );
+                let refused = refusal(case, id, implementers).is_some();
+                assert_eq!(refused, case["refused"].get(id).is_some(), "{name}: {id}");
             }
         }
     }

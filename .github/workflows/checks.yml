@@ -29,3 +29,14 @@ jobs:
           components: clippy, rustfmt, rust-analyzer, rust-src
       - run: pip install "ruff==0.17.8"
       - run: scripts/check.sh
+
+  rust-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test -q
+      - run: python3 -m unittest discover -s tests -p "test_claim*.py"

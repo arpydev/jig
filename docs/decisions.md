@@ -96,6 +96,17 @@ Flagged, not preserved: once review is done, `drive.py next` still names review 
 
 **Why:** a read-only command proves the Rust reader against real runs before anything in Rust writes one.
 
+### `jig claim` records a claim before it makes the worktree (#74)
+
+`jig claim <run> <ticket>` does what `drive.py worktree` does: it decides, makes the branch and worktree, runs `worktreeSetup` and marks the ticket running. Nothing installs it yet and no skill calls it: until the skills switch, `drive.py worktree` stays in charge.
+
+- It holds the lock `drive.py` uses (`<run>-state.lock`) from the decision to the last save, so the two never write one run at once. Each run has its own lock. Git holds it too, so a retry waits for a Git command that outlived its claim.
+- Before Git runs, the ticket gets a `claim`: the branch, worktree and commit it is about to make. The ticket stays pending, and the record goes when it is running. The field is optional and older readers ignore it, so the run format stays 1.
+- A retry uses what it finds only if it matches that record exactly: the branch at that commit, or the worktree on that branch at that commit with no changes. If nothing was made, it starts again from the current integration tip.
+- Anything else stops the claim and is named: changes, another commit or branch, a folder that isn't a worktree, or a branch or worktree with no claim on record. Nothing is deleted or forced.
+
+**Why:** the state file and Git can't change together, so a crash between them has to leave enough to tell this run's unfinished work from the developer's.
+
 ### Who owns a change: Rust, Python or a pack (#71)
 
 Ask who owns the outcome, not which language is handiest.
