@@ -1,0 +1,61 @@
+Brief for 7, stage B (build phase): 633 of 12000 bytes
+
+Sources:
+- run: {runs}/7-implement.json
+- criteria: 29 bytes, "Agreed understanding" in {runs}/7-handoff.md
+- plan: 59 bytes, "Changes" in {runs}/7-plan.md
+- done: 18 bytes, "Done so far" in {runs}/7-handoff.md
+- sections: 19 bytes, "Read first" in {runs}/7-handoff.md
+- sections: 22 bytes, "Tests (per AC)" in {runs}/7-plan.md
+- sections: 23 bytes, "Must not change" in {runs}/7-plan.md
+- reference: 45 bytes, {skills}/implement/references/build.md
+- handoff: 85 bytes, the rest of {runs}/7-handoff.md
+Left out, as it differs from the plan file: "Plan" in {runs}/7-handoff.md
+
+---
+
+# 7: stage B, from the build phase
+
+Branch claude/7-greeting in worktree /work/7. The run is at the build phase.
+
+# Acceptance criteria as agreed
+
+- AC1: `greet` says the name.
+
+# Plan
+
+| Change | Why |
+|---|---|
+| `greet()` takes a name | AC1 |
+
+# Done so far
+
+Nothing built yet.
+
+# Sections this stage needs
+
+## Read first
+
+references/build.md
+
+## Tests (per AC)
+
+- AC1: greets by name.
+
+## Must not change
+
+- The default greeting.
+
+# Reference for the build phase
+
+# Build reference
+
+Build one layer at a time.
+
+# Decisions and open questions
+
+Branch: claude/7-greeting on main   Deployed: not yet
+
+## Next
+
+Start with `greet()`.

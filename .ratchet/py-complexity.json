@@ -6,7 +6,6 @@
     "hooks/git-guard.py": 1,
     "hooks/jobs.py": 1,
     "hooks/outbound-checks/brevity.py": 1,
-    "hooks/run-guard.py": 1,
     "scripts/bench_py.py": 1,
     "scripts/hooks.py": 1,
     "scripts/skill_refs.py": 1,

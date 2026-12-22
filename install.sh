@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Link the core's skills, agents and hooks into ~/.claude, and optionally a pack's.
 #
-# Usage: ./install.sh [--pack <dir>]... [--dry-run] [--backup] [--owner yes|no]
+# Usage: ./install.sh [--pack <dir>]... [--dry-run] [--backup] [--owner yes|no] [--no-binary]
 #
 # A pack is a folder with skills/, agents/ and hooks/ in the same layout as the core, and a pack.json.
 # hooks/hooks.json lists the hook files to link into <claude home>/hooks/ and the entries that
@@ -19,13 +19,14 @@
 # linked from a pack: the pack's copy is reported as a duplicate until the pack drops it.
 # A link whose target no longer exists (the core or a pack moved) is replaced, and so is an
 # @.../preferences.md import line whose file no longer exists.
-# CLAUDE_HOME overrides ~/.claude (used by the tests).
+# The jig binary comes last (scripts/binary.py; --no-binary leaves it out). CLAUDE_HOME overrides ~/.claude.
 set -euo pipefail
 
 core="$(cd "$(dirname "$0")" && pwd)"
 home="${CLAUDE_HOME:-$HOME/.claude}"
 dry=0
 backup=0
+binary=1
 owner=""
 sources=("$core")
 while [ $# -gt 0 ]; do
@@ -33,6 +34,7 @@ while [ $# -gt 0 ]; do
     --pack) [ $# -ge 2 ] || { echo "--pack takes a folder" >&2; exit 2; }; sources+=("$(cd "$2" && pwd)"); shift 2 ;;
     --dry-run) dry=1; shift ;;
     --backup) backup=1; shift ;;
+    --no-binary) binary=0; shift ;;
     --owner) [ $# -ge 2 ] || { echo "--owner takes yes or no" >&2; exit 2; }; owner="$2"; shift 2 ;;
     *) echo "unknown option: $1 (see docs/guide.md#install)" >&2; exit 2 ;;
   esac
@@ -172,7 +174,18 @@ fi
 
 [ "$dry" = 1 ] || echo "Check the guards: python3 $core/scripts/doctor.py"
 
+binary_args=(install)
+[ "$dry" = 0 ] || binary_args+=(--dry-run)
+binary_failed=0
+if [ "$binary" = 1 ]; then
+  python3 "$core/scripts/binary.py" "${binary_args[@]}" || binary_failed=1
+fi
+
 if [ "$conflicts" -gt 0 ]; then
   echo "$conflicts conflict(s): resolve by hand, then rerun (see docs/guide.md#start-here)" >&2
+  exit 1
+fi
+if [ "$binary_failed" = 1 ]; then
+  echo "the jig binary was not installed (see above); everything else was" >&2
   exit 1
 fi

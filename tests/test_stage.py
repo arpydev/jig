@@ -19,9 +19,8 @@ FIXTURES = os.path.join(CORE, "tests", "fixtures", "diagram", "run")
 SETTINGS = {"version": 1, "committed": True, "tracker": {"kind": "github", "tickets": "gh issue view"},
             "checks": "true", "docs": {"glossary": "GLOSSARY.md", "adr": "docs/adr"},
             "runData": "workflow-runs", "verifySkill": "verify-demo"}
-ENV = dict(os.environ)
-ENV.pop("CLAUDE_CODE_SESSION_ID", None)
-ENV.pop("CODEX_THREAD_ID", None)
+SESSION_VARS = ("JIG_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
+ENV = {name: value for name, value in os.environ.items() if name not in SESSION_VARS}
 ENV["CLAUDECODE"] = "1"
 
 

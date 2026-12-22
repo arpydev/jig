@@ -89,8 +89,9 @@ def in_codex_folder(path, checkout):
 
 
 def names_settings(path):
-    name = path.name.casefold()
-    return name == ".claude" or path.parent.name.casefold() == ".claude" and name in DEVELOPER_SETTINGS
+    name, folder = path.name.casefold(), path.parent.name.casefold()
+    return (name in (".claude", ".jig") or folder == ".claude" and name in DEVELOPER_SETTINGS
+            or folder == ".jig" and name == "workflow.json")
 
 
 def project_folders(name, checkout):
@@ -107,6 +108,7 @@ def under_codex_target(resolved, checkout):
 def settings_targets(checkout):
     folders = project_folders(".claude", checkout)
     files = [folder / name for folder in folders for name in DEVELOPER_SETTINGS]
+    files += [folder / "workflow.json" for folder in project_folders(".jig", checkout)]
     return {str(path.resolve()).casefold() for path in folders + files}
 
 

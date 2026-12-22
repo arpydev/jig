@@ -24,7 +24,7 @@ TICKETS = [
     {"id": "4", "title": "Page", "blockedBy": ["1"], "touches": ["src/page"]},
 ]
 ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
-ENV.pop("CLAUDE_CODE_SESSION_ID", None)
+ENV = {name: value for name, value in ENV.items() if name not in ("JIG_SESSION_ID", "CLAUDE_CODE_SESSION_ID")}
 
 
 def git(*args, cwd):

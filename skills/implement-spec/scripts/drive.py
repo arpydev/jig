@@ -3,6 +3,7 @@
 
 The implement-spec skill starts the agents; this script does everything else and says when an
 agent is needed. Run from anywhere inside the repository (or pass --repo). <spec> names the run.
+--session <id> says which session is running it (default JIG_SESSION_ID, then CLAUDE_CODE_SESSION_ID).
 
   drive.py tickets --check <file>            validate a tickets file (see below)
   drive.py start <spec> --tickets <file> --base <branch> [--branch <name>] [--bootstrap <ticket>]
@@ -88,8 +89,10 @@ import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 SKILLS = os.path.dirname(os.path.dirname(HERE))
-sys.path.insert(0, os.path.join(SKILLS, "retro", "scripts"))
+sys.path[:0] = [HERE, os.path.join(SKILLS, "retro", "scripts")]
 import log as run_log  # noqa: E402
+import resolve  # noqa: E402
+import schedule  # noqa: E402
 from log import log_lock  # noqa: E402
 
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
@@ -117,12 +120,11 @@ SETUP_FILES = re.compile(r"(^|/)(package\.json|pnpm-workspace\.yaml|tsconfig(\.[
 FRICTION_STEPS = ("tickets", "review")
 
 
-def log_override(rule, reason, command):
+def log_override(rule, reason, command, session):
     """Append a reason flag's use to the overrides log; a missing module never blocks the run."""
-    sys.path.insert(0, os.path.join(os.path.dirname(SKILLS), "hooks"))
     try:
         import override
-        override.log("drive.py", rule, command, reason, os.environ.get("CLAUDE_CODE_SESSION_ID"))
+        override.log("drive.py", rule, command, reason, session)
     except Exception as e:
         print(f"drive.py: couldn't log the override ({e}); tell the developer.", file=sys.stderr)
 
@@ -136,7 +138,7 @@ def mark_session(session, state_path):
     """Write the session's run marker, which the run-guard hook reads: this session has joined a run."""
     if not session:
         return
-    folder = os.path.join(os.environ.get("CLAUDE_HOME") or os.path.expanduser("~/.claude"), "run-sessions")
+    folder = os.path.join(resolve.claude_home(), "run-sessions")
     path = os.path.join(folder, f"{session}.json")
     try:
         with open(path) as f:
@@ -158,14 +160,12 @@ def git(*args, cwd, check=True):
 
 
 class Run:
-    def __init__(self, repo, spec):
+    def __init__(self, repo, spec, session=None):
         if not re.fullmatch(r"[A-Za-z0-9._-]+", spec):
             fail(f"'{spec}' is not a run name: use letters, digits, dot, dash or underscore")
-        self.spec = spec
-        self.repo = repo
+        self.spec, self.repo, self.session = spec, repo, session
         self.main = os.path.dirname(os.path.dirname(self.setting_cmd("path")))
-        run_data = os.path.expanduser(self.setting("runData"))
-        self.runs = os.path.join(run_data if os.path.isabs(run_data) else os.path.join(self.main, run_data), "runs")
+        self.runs = os.path.join(resolve.run_data(self.main, {"runData": self.setting("runData")}) or self.main, "runs")
         self.state_path = self.file("state.json")
         self.state = None
 
@@ -181,6 +181,9 @@ class Run:
         v = self.setting_cmd("get", key, required=default is None)
         return default if v is None else v
 
+    def implementers(self):
+        return int(self.setting("implementers", "1"))
+
     def file(self, name):
         return os.path.join(self.runs, f"{self.spec}-{name}")
 
@@ -189,10 +192,9 @@ class Run:
             fail(f"no run {self.spec}: run `drive.py start {self.spec}` first")
         with open(self.state_path) as f:
             self.state = json.load(f)
-        session = os.environ.get("CLAUDE_CODE_SESSION_ID")
-        if session and session not in self.state["sessions"]:
-            self.state["sessions"].append(session)
-        mark_session(session, self.state_path)
+        if self.session and self.session not in self.state["sessions"]:
+            self.state["sessions"].append(self.session)
+        mark_session(self.session, self.state_path)
         return self.state
 
     def save(self):
@@ -230,7 +232,7 @@ class Run:
                  f"Written by `drive.py` from `{self.spec}-state.json`. Integration branch `{s['branch']}`, "
                  f"cut from `{s['base']}` at {s['baseCommit'][:7]}.", "",
                  f"Orchestrating sessions: {', '.join(s['sessions']) or 'not recorded'}. Transcripts are in "
-                 "`~/.claude/projects/<project>/<session-id>/subagents/agent-<agent-id>.jsonl`.", "",
+                 f"`{resolve.shown_home()}/projects/<project>/<session-id>/subagents/agent-<agent-id>.jsonl`.", "",
                  "| Ticket | Branch | Agent IDs | Base | Status | Merged |", "|---|---|---|---|---|---|"]
         for tid, t in s["tickets"].items():
             lines.append(f"| {tid} {t['title']} | {t.get('branch') or ''} | {', '.join(t['agents'])} | "
@@ -286,66 +288,13 @@ def read_tickets(path):
 
 
 SHARED_FOLDERS = ("tests", "docs")
-INDEX_FILES = ("README.md", "GLOSSARY.md")
-
-
-def overlaps(a, b):
-    if not a["touches"] or not b["touches"]:
-        return True
-    return any(p == q or p.startswith(q + os.sep) or q.startswith(p + os.sep)
-               for p in a["touches"] if p not in INDEX_FILES for q in b["touches"] if q not in INDEX_FILES)
-
-
-ACTIVE = ("running", "issues", "pass", "conflict")
-WORKING = ("running", "issues", "conflict")  # a PASS waiting for approval holds no implementer
 NOTE_KINDS = {"pr": "Draft PR", "agreed": "Agreed with the developer", "open": "Open items",
               "ships": "Ships with"}
 
 
-def blocked_by_dependency(tickets):
-    out, changed = set(), True
-    while changed:
-        changed = False
-        for tid, t in tickets.items():
-            if tid not in out and t["status"] == "pending" and any(
-                    tickets[b]["status"] == "blocked" or b in out for b in t["blockedBy"]):
-                out.add(tid)
-                changed = True
-    return out
-
-
-def free_slots(run):
-    working = sum(t["status"] in WORKING for t in run.state["tickets"].values())
-    return max(0, int(run.setting("implementers", "1")) - working)
-
-
-def frontier(state, limit=None):
-    tickets = state["tickets"]
-    stuck = blocked_by_dependency(tickets)
-    active = [t for t in tickets.values() if t["status"] in ACTIVE]
-    chosen = []
-    for tid, t in tickets.items():
-        if limit is not None and len(chosen) >= limit:
-            break
-        if t["status"] != "pending" or tid in stuck:
-            continue
-        if any(tickets[b]["status"] != "merged" for b in t["blockedBy"]):
-            continue
-        if any(overlaps(t, o) for o in active + [tickets[c] for c in chosen]):
-            continue
-        chosen.append(tid)
-    return chosen, stuck
-
-
-def stage_a_over(state):
-    """Every ticket is merged, blocked, or waiting behind a blocked ticket."""
-    stuck = blocked_by_dependency(state["tickets"])
-    return all(t["status"] in ("merged", "blocked") or tid in stuck for tid, t in state["tickets"].items())
-
-
 def brief(spec, step="review"):
     return (f"Continue implement-spec for run {spec} at {step} (step {STEPS[step]}). Run "
-            f"`python3 ~/.claude/skills/implement-spec/scripts/drive.py status {spec}` and follow it.")
+            f"`python3 {resolve.script('implement-spec', 'drive.py')} status {spec}` and follow it.")
 
 
 def next_step(state):
@@ -418,7 +367,7 @@ def ticket_warnings(tickets, root):
         out += [f"ticket {tid} touches the whole {p} folder, so it runs after every other ticket that does: "
                 f"list the specific files instead" for p in t["touches"] if p in SHARED_FOLDERS]
         out += [f"ticket {tid} touches {p}, a shared index file: it doesn't hold tickets apart, and a conflict "
-                f"there goes to a merger" for p in t["touches"] if p in INDEX_FILES]
+                f"there goes to a merger" for p in t["touches"] if p in schedule.INDEX_FILES]
     return out
 
 
@@ -451,7 +400,7 @@ def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
              f"them. Run `start` without --bootstrap.")
     if not ok and accept:
         run.log("started on a base that fails its checks: --accept-base-failure", f"{accept} (base output in {log})")
-        log_override("base-must-pass", accept, f"start {run.spec} --base {base}")
+        log_override("base-must-pass", accept, f"start {run.spec} --base {base}", run.session)
     elif not ok and not boot:
         fail("\n".join(tail) + f"\n\nthe base fails its checks before any ticket starts; full output in {log}.\n"
              f"No ticket could merge on it. With the developer's agreement, fix it as its own commit in {wt} "
@@ -470,10 +419,10 @@ def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
                  report=None)
     run.state = {"spec": run.spec, "base": base, "baseCommit": base_commit, "branch": branch, "worktree": wt,
                  "tickets": tickets, "work": [], "steps": {k: {"state": "pending"} for k in STEPS},
-                 "sessions": [s for s in [os.environ.get("CLAUDE_CODE_SESSION_ID")] if s], "firstMerge": None,
+                 "sessions": [run.session] if run.session else [], "firstMerge": None,
                  "notes": [], "passedTrees": [t for t in [clean_tree(wt)] if t and ok], "bootstrap": boot}
     run.save()
-    mark_session(os.environ.get("CLAUDE_CODE_SESSION_ID"), run.state_path)
+    mark_session(run.session, run.state_path)
     start_friction_log(run, run.state["sessions"])
     print(f"run {run.spec}: integration branch {branch} from {base} at {base_commit[:7]}, worktree {wt}")
     if boot:
@@ -484,7 +433,7 @@ def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
 
 def cmd_next(run):
     s = run.load()
-    chosen, stuck = frontier(s, free_slots(run))
+    chosen, stuck = schedule.to_start(s["tickets"], run.implementers()), schedule.stuck(s["tickets"])
     for tid in chosen:
         print(f"start {tid}: {s['tickets'][tid]['title']}  (`drive.py worktree {run.spec} {tid}`)")
     for tid in sorted(stuck):
@@ -499,22 +448,17 @@ def cmd_next(run):
                   f"by merging {s['branch']} into {t['branch']}, then merge again")
         elif t["status"] == "running":
             print(f"running: {tid}")
-    if not chosen and stage_a_over(s):
+    if not chosen and schedule.stage_a_over(s["tickets"]):
         blocked = [tid for tid, t in s["tickets"].items() if t["status"] == "blocked"] + sorted(stuck)
         print(f"stage A over: every ticket is merged{' or blocked (' + ', '.join(blocked) + ')' if blocked else ''}.")
         print(f"Start a fresh session for stage B with this brief:\n  {brief(run.spec)}")
 
 
 def cmd_worktree(run, tid):
-    s = run.load()
-    t = run.ticket(tid)
-    if t["status"] != "pending":
-        fail(f"ticket {tid} is {t['status']}, not pending")
-    if not free_slots(run):
-        fail(f"ticket {tid} can't start yet: implementer limit reached")
-    chosen, _ = frontier(s)
-    if tid not in chosen:
-        fail(f"ticket {tid} can't start yet: a blocker isn't merged or its areas overlap a running ticket")
+    s, t = run.load(), run.ticket(tid)
+    why = schedule.refusal(s["tickets"], tid, run.implementers())
+    if why:
+        fail(why)
     tip = git("rev-parse", s["branch"], cwd=run.main).stdout.strip()
     branch = f"{s['branch']}-{re.sub(r'[^A-Za-z0-9._-]', '-', tid)}"
     wt = os.path.join(run.main, ".claude", "worktrees", f"{run.spec}-{tid}")
@@ -522,6 +466,7 @@ def cmd_worktree(run, tid):
     if not awaiting_bootstrap(s, tid):
         setup_worktree(run, wt)
     t.update(status="running", branch=branch, worktree=wt, baseCommit=tip)
+    t.pop("claim", None)
     run.save()
     print(f"{tid}: worktree {wt} on {branch} at {tip[:7]}. Start its implementer there, then "
           f"`drive.py started {run.spec} {tid} --agent <id>`")
@@ -571,7 +516,7 @@ def cmd_red(run, tid, command):
     if not t["worktree"]:
         fail(f"ticket {tid} has no worktree yet")
     if not command:
-        fail("give the test command after --")
+        fail("put the test command after `--`: drive.py red <spec> <ticket> -- <test command>")
     r = subprocess.run(command, cwd=t["worktree"], capture_output=True, text=True)
     tail = (r.stdout + r.stderr).rstrip().splitlines()[-TAIL:]
     if r.returncode == 0:
@@ -607,7 +552,7 @@ def cmd_report(run, tid, path):
                "BLOCKED": "the implementer reported BLOCKED"}[result]
         t["status"] = "blocked"
         t["blockedWhy"] = why
-        stuck = blocked_by_dependency(s["tickets"])
+        stuck = schedule.stuck(s["tickets"])
         print(f"{tid}: BLOCKED ({why}). Tell the developer; carry on with the other tickets."
               + (f" Also stuck behind it: {', '.join(sorted(stuck))}" if stuck else ""))
     run.save()
@@ -925,7 +870,7 @@ def cmd_status(run):
     level = run.level()
     print(f"Run {run.spec}: integration branch {s['branch']} (worktree {s['worktree']}), autonomy level {level}")
     print("\nTickets:")
-    stuck = blocked_by_dependency(s["tickets"])
+    stuck = schedule.stuck(s["tickets"])
     for tid, t in s["tickets"].items():
         extra = t.get("blockedWhy") or ("behind a blocked ticket" if tid in stuck else "")
         print(f"  {tid} {t['status']}{': ' + extra if extra else ''} - {t['title']}")
@@ -940,7 +885,7 @@ def cmd_status(run):
             print(f"\n{label}:")
             print("\n".join(f"  - {x}" for x in texts))
     print(f"\nRecords: {run.file('agents.md')}, {run.file('decisions.md')}, friction log {run.spec}.md")
-    if stage_a_over(s) and s["steps"]["review"]["state"] == "pending":
+    if schedule.stage_a_over(s["tickets"]) and s["steps"]["review"]["state"] == "pending":
         print(f"\nStage A is over. If this session built the tickets, start a fresh one:\n  {brief(run.spec)}")
 
 
@@ -1008,6 +953,7 @@ def merged_into(run, branch, base):
 
 
 def main(argv):
+    session, argv = resolve.take_session(argv)
     repo = "."
     if "--repo" in argv:
         i = argv.index("--repo")
@@ -1015,8 +961,7 @@ def main(argv):
         argv = argv[:i] + argv[i + 2:]
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
-    c = sub.add_parser("tickets")
-    c.add_argument("--check", required=True)
+    sub.add_parser("tickets").add_argument("--check", required=True)
     c = sub.add_parser("start")
     c.add_argument("spec")
     c.add_argument("--tickets", required=True)
@@ -1082,7 +1027,7 @@ def main(argv):
     c.add_argument("spec")
     c.add_argument("step")
     c.add_argument("--reason", required=True)
-    args = p.parse_args(argv)
+    args = p.parse_args(argv, argparse.Namespace(after_dashes=argv[4:] if argv[3:4] == ["--"] else []))
     if args.cmd == "tickets":
         tickets = read_tickets(args.check)
         root = git("rev-parse", "--show-toplevel", cwd=repo, check=False).stdout.strip() or repo
@@ -1090,7 +1035,7 @@ def main(argv):
             print(f"warning: {w}")
         print(f"ok: {len(tickets)} tickets")
         return
-    run = Run(repo, args.spec)
+    run = Run(repo, args.spec, session)
     if args.cmd in ("next", "brief", "keep", "gate", "decide"):
         return dispatch(run, args)
     os.makedirs(run.runs, exist_ok=True)
@@ -1113,7 +1058,7 @@ def dispatch(run, args):
             fail("give a ticket or --work <label>, not both")
         cmd_started(run, args.ticket, args.work, args.agent)
     elif args.cmd == "red":
-        cmd_red(run, args.ticket, args.command[1:] if args.command[:1] == ["--"] else args.command)
+        cmd_red(run, args.ticket, args.after_dashes)
     elif args.cmd == "keep":
         run.load()
         for f in args.files:

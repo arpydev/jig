@@ -2,6 +2,10 @@
 
 How code in this repository should be written. The review's Standards check reads this file.
 
+## Where a change belongs
+
+Before proposing or writing a script, guard, check or command, in a ticket or a retro, find where it belongs (the Rust driver, a host adapter, Python or a pack) in [Where a change belongs](docs/decisions.md#where-a-change-belongs-rust-python-or-a-pack-71), and name the four things it asks of a proposal.
+
 ## Shape
 
 - Build **deep modules**: a small public interface over a lot of behaviour. A module that only passes calls through fails the deletion test; fold it into its caller.

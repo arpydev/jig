@@ -1,8 +1,15 @@
+mod home;
+mod steps;
+
+pub use home::{claude_home, on_path, quote, same_folder, script, skill_file};
 use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn main_checkout(cwd: &Path) -> Option<PathBuf> {
+const FILES: [&str; 2] = [".claude/workflow.json", ".jig/workflow.json"];
+
+pub fn main_checkout(cwd: &Path) -> Option<PathBuf> {
     let mut folder = fs::canonicalize(cwd).ok()?;
     loop {
         let dot_git = folder.join(".git");
@@ -39,6 +46,66 @@ fn expand_user(path: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
+pub fn settings_files(main: &Path) -> Vec<PathBuf> {
+    FILES
+        .iter()
+        .map(|name| main.join(name))
+        .filter(|path| path.is_file())
+        .collect()
+}
+
+fn read(path: &Path) -> Option<Value> {
+    let values: Value = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
+    values.is_object().then_some(values)
+}
+
+fn flat(values: &Value, prefix: &str, out: &mut BTreeMap<String, String>) {
+    for (key, value) in values.as_object().into_iter().flatten() {
+        let name = format!("{prefix}{key}");
+        if value.as_object().is_some_and(|o| !o.is_empty()) {
+            flat(value, &format!("{name}."), out);
+        } else {
+            out.insert(name, value.to_string());
+        }
+    }
+}
+
+fn difference(key: &str, legacy: Option<&String>, neutral: Option<&String>) -> Option<String> {
+    match (legacy, neutral) {
+        (Some(l), Some(n)) if l != n => Some(format!("- {key}: .claude has {l}, .jig has {n}")),
+        (Some(l), None) => Some(format!("- {key}: only .claude has it ({l})")),
+        (None, Some(n)) => Some(format!("- {key}: only .jig has it ({n})")),
+        _ => None,
+    }
+}
+
+fn differences(paths: &[PathBuf]) -> Option<String> {
+    let [legacy, neutral] = paths else {
+        return None;
+    };
+    let read_both = [read(legacy), read(neutral)];
+    let unreadable: Vec<String> = FILES
+        .iter()
+        .zip(&read_both)
+        .filter(|(_, values)| values.is_none())
+        .map(|(name, _)| format!("- {name} can't be read as a JSON object"))
+        .collect();
+    if !unreadable.is_empty() {
+        return Some(unreadable.join("\n"));
+    }
+    let [legacy, neutral] = read_both.map(|values| {
+        let mut out = BTreeMap::new();
+        flat(&values.unwrap_or_default(), "", &mut out);
+        out
+    });
+    let keys: BTreeSet<&String> = legacy.keys().chain(neutral.keys()).collect();
+    let lines: Vec<String> = keys
+        .into_iter()
+        .filter_map(|key| difference(key, legacy.get(key), neutral.get(key)))
+        .collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
 pub struct Settings {
     pub main: PathBuf,
     pub values: Value,
@@ -48,12 +115,37 @@ impl Settings {
     pub fn load(cwd: &Path) -> Result<Settings, String> {
         let main =
             main_checkout(cwd).ok_or_else(|| format!("not a git repository: {}", cwd.display()))?;
-        let path = main.join(".claude").join("workflow.json");
+        let paths = settings_files(&main);
+        if let Some(different) = differences(&paths) {
+            return Err(format!(
+                "{} has two settings files that differ:\n{different}\nMake them the same or delete one, then rerun.",
+                main.display()
+            ));
+        }
+        let path = paths
+            .first()
+            .ok_or_else(|| format!("no settings at {}", main.join(FILES[0]).display()))?;
         let text =
-            fs::read_to_string(&path).map_err(|_| format!("no settings at {}", path.display()))?;
+            fs::read_to_string(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
         let values = serde_json::from_str(&text)
             .map_err(|e| format!("{} is not valid JSON: {e}", path.display()))?;
         Ok(Settings { main, values })
+    }
+
+    pub fn for_guard(cwd: &Path) -> Option<(Settings, Option<String>)> {
+        let main = main_checkout(cwd)?;
+        let paths = settings_files(&main);
+        let (name, values) = paths
+            .iter()
+            .find_map(|path| Some((path.strip_prefix(&main).ok()?, read(path)?)))?;
+        let warning = differences(&paths).map(|different| {
+            format!(
+                "Jig: {} has two settings files that differ. Using {} until they are the same or one is deleted; Jig's commands stop until then.\n{different}",
+                main.display(),
+                name.display()
+            )
+        });
+        Some((Settings { main, values }, warning))
     }
 
     pub fn run_data(&self) -> Result<PathBuf, String> {
@@ -147,6 +239,66 @@ mod tests {
         let settings = Settings::load(&root).unwrap();
         assert_eq!(settings.runs().unwrap(), root.join(".claude/wr/runs"));
         assert_eq!(settings.implementers(), 1);
+    }
+
+    fn with_files(legacy: Option<&str>, neutral: Option<&str>) -> PathBuf {
+        let root = scratch("two files");
+        fs::create_dir_all(root.join(".git")).unwrap();
+        for (name, text) in FILES.iter().zip([legacy, neutral]) {
+            if let Some(text) = text {
+                fs::create_dir_all(root.join(name).parent().unwrap()).unwrap();
+                fs::write(root.join(name), text).unwrap();
+            }
+        }
+        root
+    }
+
+    #[test]
+    fn either_file_or_two_that_agree_are_read_without_a_warning() {
+        let (a, b) = (
+            r#"{"runData": "x", "docs": {"adr": "y"}}"#,
+            r#"{"docs":{"adr":"y"},"runData":"x"}"#,
+        );
+        for (legacy, neutral) in [(Some(a), None), (None, Some(b)), (Some(a), Some(b))] {
+            let root = with_files(legacy, neutral);
+            assert_eq!(
+                Settings::load(&root).unwrap().runs().unwrap(),
+                root.join("x/runs")
+            );
+            assert_eq!(Settings::for_guard(&root).unwrap().1, None);
+        }
+        assert!(Settings::for_guard(&with_files(None, None)).is_none());
+    }
+
+    #[test]
+    fn a_conflict_stops_a_command_with_every_difference() {
+        let root = with_files(
+            Some(r#"{"version": 1, "docs": {"adr": "a", "glossary": "g"}, "implementers": 2}"#),
+            Some(r#"{"version": true, "docs": {"adr": "b", "glossary": "g"}, "ast": {}}"#),
+        );
+        let message = Settings::load(&root).err().unwrap();
+        let lines: Vec<&str> = message.lines().filter(|l| l.starts_with("- ")).collect();
+        assert_eq!(
+            lines,
+            [
+                "- ast: only .jig has it ({})",
+                r#"- docs.adr: .claude has "a", .jig has "b""#,
+                "- implementers: only .claude has it (2)",
+                "- version: .claude has 1, .jig has true",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_guard_reads_the_neutral_file_when_the_claude_one_is_broken() {
+        let root = with_files(Some("{"), Some(r#"{"runData": "x"}"#));
+        let (settings, warning) = Settings::for_guard(&root).unwrap();
+        assert_eq!(settings.runs().unwrap(), root.join("x/runs"));
+        assert!(warning.unwrap().contains("Using .jig/workflow.json"));
+        assert!(Settings::load(&root)
+            .err()
+            .unwrap()
+            .contains("- .claude/workflow.json can't be read as a JSON object"));
     }
 
     #[test]

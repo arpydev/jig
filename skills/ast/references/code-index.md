@@ -1,6 +1,6 @@
 # Code index
 
-`scripts/code_index.py` answers five code lookups from a stored index of the repository's syntax trees:
+`scripts/code_index.py` answers five code lookups, and the Rust module graph (below), from a stored index of the repository's syntax trees:
 
 | Query | Argument | Answers |
 |---|---|---|
@@ -36,9 +36,59 @@ Every entry takes this shape, whatever the language. A new language adds only an
 - `symbol`: the declaration it resolves to, or `null` when it doesn't resolve.
 - `file`, `line`: where the site is, relative to the checkout's top, with the first line as 1.
 - `from`: the file the declaration is in (for an import, the module imported), or `null` when it is a package or doesn't resolve.
-- `package`: the package name when the declaration is in `node_modules`, else `null`. Package files are never indexed.
+- `package`: the package or crate name when the declaration is outside the repository (in `node_modules`, a registry crate, `std`), else `null`. Package files are never indexed.
+
+## Rust
+
+- **Names**: a method is `Type.method`, or `Trait.method` where the trait declares it; an enum variant is `Enum.Variant`. Modules count as definitions; fields don't.
+- **`callers`**: function, method and macro calls. A function passed as a value, a tuple struct or variant built with `(...)`, and anything in the standard library is left out. A call through a generic or `dyn` value resolves to the trait's method, so query `Trait.method` too.
+- **`types`**: uses of a struct, enum, union, trait, type alias or variant, under any alias. `Self` and the standard library are left out.
+- **`imports`**: one entry per leaf of each `use` tree. `from` is the module named before the leaf, so a re-export gives the re-exporting file.
+- **`exports`**: the file's top-level `pub` (also `pub(crate)`, `pub(super)`) items and `pub use` names, and `#[macro_export]` macros. Items inside an inline module are left out.
+- **Not resolved**: a file or item rust-analyzer doesn't load (no `mod` for it, or switched off by `cfg`) still gives its definitions, imports and calls by name, with `symbol: null`, but no type uses.
+
+The tool is rust-analyzer, saved as `ast.rust`: `rustup component add rust-analyzer rust-src` (without `rust-src`, standard library names and calls inside its macros don't resolve). It analyses each crate or workspace whole, running build scripts and proc macros as a build does and writing under `target/rust-analyzer`. As with a build, Cargo writes a `Cargo.lock` in a crate that has none; unless Git ignores it, it shows as a new file. Each query checks that it is there, even when nothing changed. If it is missing, fails or can't read a manifest, Rust is left out of a name query, and a file or `graph` query exits 3 with the reason.
+
+## The Rust module graph
+
+`graph` answers with every Rust module and what each depends on; `graph <module>` with that module, its neighbours and the dependencies in and out of it. `--repo <worktree>` picks the worktree.
+
+```jsonc
+{
+  "query": "graph",
+  "subject": "string | null",
+  "status": "found | not found | unavailable",
+  "notFound": "string | null",
+  "worktree": "absolute path of the worktree's top",
+  "snapshot": "hash of every Rust and Cargo file's content, committed or not, and of the Cargo files Git ignores",
+  "analysis": {"tool": "string | null", "version": "string | null", "platform": "Linux x86_64", "settings": {}, "complete": "boolean", "notChecked": ["fields"], "error": "string | null"},
+  "modules": [{"id": "shop::orders", "file": "src/orders.rs", "line": 1, "declared": {"file": "src/lib.rs", "line": 1}, "cfg": null}],
+  "dependencies": [{"from": "shop::orders", "to": "shop::pricing", "sites": [{"file": "src/orders.rs", "line": 6, "cfg": null}]}],
+  "unresolved": [{"module": "shop::orders", "name": "missing::Thing", "file": "src/orders.rs", "line": 9, "cfg": "windows"}],
+  "unreached": ["src/unused.rs"],
+  "refresh": {"refreshed": false, "reparsed": [], "removed": []}
+}
+```
+
+- **Identity**: a module's `id` is its crate and path. The crate is its package's name for a library, or for `main.rs` when there is no library; any other crate, and any whose name another crate has too, adds its root file, as in `shop[src/main.rs]`. Modules of one name under different conditions add theirs, as in `shop::sys[unix]` and `shop::sys[windows]`; two whose conditions don't tell them apart add the file and line of their `mod` line.
+- **Where**: `file` and `line` are where the module's code starts, `declared` its `mod` line (`null` for a crate root). Of alternatives, rust-analyzer reads the file of the one that is built, and a use of the name leads to that one. Another's file is still its `file`, but the names in it are all unresolved.
+- **Dependencies**: an edge goes to the module that declares what is used, so a use through an alias or re-export points past it. The re-exporting module has its own edge. A `mod` line, `pub(in ...)` and the steps of a longer path are not dependencies. The standard library and packages outside the checkout are left out.
+- **`cfg`**: the condition written around the place, in its own file; for several uses on one line, `any(...)` of theirs, or `null` when one always applies. rust-analyzer reads the code as built for `analysis.platform`, unless Cargo's config sets another target, with the features and tests `analysis.settings` gives: default features, tests on. It still resolves a switched-off `use`, but nothing inside a switched-off item, which is listed as unresolved.
+- **`unresolved`**: imports, paths, calls, `mod` lines and capitalised names (a type, a struct literal, `Phantom(2)`, a constant) that lead nowhere, including names in a `macro_rules!` body.
+- **`notChecked`**: the kinds of name that are never listed in `unresolved`, the same in every answer: a lowercase name that stands alone without a call, a field, a macro call such as `missing!()`, a name in an attribute such as `#[derive(Missing)]`, and a name the standard library puts in every file's scope, such as `Vec`.
+- **`unreached`**: Rust files that are in no crate's module tree.
+- **`complete`**: false when the whole graph has anything unresolved or unreached, or the tool didn't work. True says nothing about the kinds in `notChecked`: one of those can still lead nowhere. In that last case the query exits 3 with `status` `unavailable`, `error` saying why and every Rust file in `unreached`.
+- **Limits**: SCIP names a library's and a binary's modules alike, so when both declare the same path, a name brought in by `use package::*` is read as the binary's own. A file two crates share is analysed as part of one of them. A change to a `.rs` file Git ignores, such as generated code, to a path dependency outside the checkout, or to Cargo's config in the home folder or above the checkout isn't noticed: delete the store to analyse again.
 
 ## The store
+
+A name query refreshes every language in the repository. One whose tool is missing or not working is left out, with a line on stderr saying which and why; when none is left, it exits 3. A file query refreshes only that file's language, and exits 3 without its tool.
+
+### Rust
+
+One file per worktree, `~/.claude/code-index/<worktree path>.rust.json`, so parallel worktrees never overwrite each other. A changed, added or deleted `.rs` or Cargo file (its lock, config and toolchain files even when Git ignores them), or another tool or tool version, refreshes all of it, module graph included. The file of a worktree that is gone is deleted at the next refresh.
+
+### TypeScript and JavaScript
 
 One file per repository, `~/.claude/code-index/<main checkout path>.json`, shared by every worktree: `files` maps each source file to its content `hash` and `entries`; `configs` holds the hash of each `tsconfig.json`. Before each answer, a file whose hash changed is reparsed, then the files importing any file whose exports changed, until no exports change. A changed `tsconfig.json` reparses everything. When files are added, the files with an unresolved relative import are reparsed too, so an import written before its file existed resolves.
 

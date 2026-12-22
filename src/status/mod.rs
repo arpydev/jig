@@ -1,119 +1,83 @@
-use crate::schedule::{blocked_by_dependency, brief, py, stage_a_over, tickets, STEPS};
-use serde_json::Map;
-use serde_json::Value;
-use std::fmt::Write;
-use std::path::Path;
+mod autonomy;
+mod spec;
+mod ticket;
 
-const NOTE_KINDS: [(&str, &str); 4] = [
-    ("pr", "Draft PR"),
-    ("agreed", "Agreed with the developer"),
-    ("open", "Open items"),
-    ("ships", "Ships with"),
-];
+use crate::cli::{Command, Failure, Outcome};
+use crate::repo::Settings;
+use crate::runs::{self, Kind};
+use serde_json::{Map, Value};
+use std::path::{Path, PathBuf};
 
-pub fn level(ledger: &Path) -> Result<u32, String> {
-    let Ok(text) = std::fs::read_to_string(ledger) else {
-        return Ok(0);
-    };
-    let marker = "**Current autonomy level: ";
-    let start = text
-        .find(marker)
-        .ok_or(format!("{} has no autonomy level line", ledger.display()))?
-        + marker.len();
-    let digits: String = text[start..]
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect();
-    digits
-        .parse()
-        .map_err(|_| format!("{} has no autonomy level line", ledger.display()))
+const SCHEMA_VERSION: u32 = 1;
+
+pub const COMMAND: Command = Command {
+    name: "status",
+    args: "<run> [--json]",
+    about: "Shows a run without joining it or writing anything.",
+    run: command,
+};
+
+pub struct Status {
+    run: String,
+    kind: Kind,
+    state: Value,
+    level: u32,
+    implementers: usize,
+    runs: PathBuf,
 }
 
-fn suffix(text: &str) -> String {
-    if text.is_empty() {
-        String::new()
-    } else {
-        format!(": {text}")
+impl Status {
+    pub fn read(cwd: &Path, run: &str) -> Result<Status, String> {
+        let settings = Settings::load(cwd)?;
+        let runs = settings.runs()?;
+        let (kind, state) = runs::find(&runs, run)?;
+        Ok(Status {
+            run: run.to_string(),
+            kind,
+            state,
+            level: autonomy::level(&settings.run_data()?.join("grades.md"))?,
+            implementers: settings.implementers(),
+            runs,
+        })
     }
-}
 
-fn ticket_lines(out: &mut String, all: &Map<String, Value>) {
-    out.push_str("\nTickets:\n");
-    let stuck = blocked_by_dependency(all);
-    for (id, t) in all {
-        let why = t.get("blockedWhy").and_then(Value::as_str).unwrap_or("");
-        let extra = if !why.is_empty() {
-            why
-        } else if stuck.contains(id) {
-            "behind a blocked ticket"
-        } else {
-            ""
-        };
-        let _ = writeln!(
-            out,
-            "  {id} {}{} - {}",
-            py(&t["status"]),
-            suffix(extra),
-            py(&t["title"])
-        );
-    }
-}
-
-fn step_lines(out: &mut String, state: &Value) {
-    out.push_str("\nSteps (a skipped step keeps its reason for the grader):\n");
-    for (key, label) in STEPS {
-        let step = &state["steps"][key];
-        let current = step
-            .get("state")
-            .and_then(Value::as_str)
-            .unwrap_or("pending");
-        let reason = step.get("reason").and_then(Value::as_str).unwrap_or("");
-        let _ = writeln!(out, "  [{current}] {key}, step {label}{}", suffix(reason));
-    }
-}
-
-fn note_lines(out: &mut String, state: &Value) {
-    let notes = state
-        .get("notes")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    for (kind, label) in NOTE_KINDS {
-        let texts: Vec<String> = notes
-            .iter()
-            .filter(|n| n["kind"] == kind)
-            .map(|n| format!("  - {}", py(&n["text"])))
-            .collect();
-        if !texts.is_empty() {
-            let _ = writeln!(out, "\n{label}:\n{}", texts.join("\n"));
+    pub fn text(&self) -> String {
+        match self.kind {
+            Kind::Spec => spec::text(self),
+            Kind::Ticket => ticket::text(self),
         }
     }
+
+    pub fn json(&self) -> Value {
+        let details = match self.kind {
+            Kind::Spec => spec::json(self),
+            Kind::Ticket => ticket::json(self),
+        };
+        let mut out = Map::new();
+        out.insert("schemaVersion".to_string(), SCHEMA_VERSION.into());
+        out.insert("run".to_string(), self.run.clone().into());
+        out.insert("autonomyLevel".to_string(), self.level.into());
+        if let Value::Object(details) = details {
+            out.extend(details);
+        }
+        Value::Object(out)
+    }
 }
 
-pub fn status_output(spec: &str, state: &Value, level: u32, runs: &Path) -> String {
-    let all = tickets(state);
-    let mut out = format!(
-        "Run {spec}: integration branch {} (worktree {}), autonomy level {level}\n",
-        py(&state["branch"]),
-        py(&state["worktree"])
-    );
-    ticket_lines(&mut out, &all);
-    step_lines(&mut out, state);
-    note_lines(&mut out, state);
-    let _ = writeln!(
-        out,
-        "\nRecords: {}, {}, friction log {spec}.md",
-        runs.join(format!("{spec}-agents.md")).display(),
-        runs.join(format!("{spec}-decisions.md")).display()
-    );
-    if stage_a_over(&all) && state["steps"]["review"]["state"] == "pending" {
-        let _ = writeln!(
-            out,
-            "\nStage A is over. If this session built the tickets, start a fresh one:\n  {}",
-            brief(spec, "review")
-        );
+fn command(cwd: &Path, args: &[String]) -> Outcome {
+    let (flags, runs): (Vec<&String>, Vec<&String>) = args.iter().partition(|a| *a == "--json");
+    let [run] = runs[..] else {
+        return Err(Failure::Usage);
+    };
+    if run.starts_with("--") {
+        return Err(Failure::Usage);
     }
-    out
+    let status = Status::read(cwd, run)?;
+    Ok(if flags.is_empty() {
+        status.text()
+    } else {
+        format!("{:#}\n", status.json())
+    })
 }
 
 #[cfg(test)]
@@ -121,32 +85,53 @@ mod tests {
     use super::*;
     use crate::repo::testing::scratch;
     use serde_json::json;
-    use std::path::PathBuf;
+    use std::fs;
 
-    #[test]
-    fn the_level_is_read_from_the_ledger_and_is_zero_without_one() {
-        let dir = scratch("level");
-        assert_eq!(level(&dir.join("grades.md")), Ok(0));
-        std::fs::write(dir.join("grades.md"), "x\n**Current autonomy level: 2.**\n").unwrap();
-        assert_eq!(level(&dir.join("grades.md")), Ok(2));
+    fn repo(file: &str, state: &str) -> PathBuf {
+        let root = scratch("a status");
+        fs::create_dir_all(root.join(".git")).unwrap();
+        fs::create_dir_all(root.join(".jig/data/runs")).unwrap();
+        fs::write(
+            root.join(".jig/workflow.json"),
+            r#"{"runData": ".jig/data", "implementers": 2}"#,
+        )
+        .unwrap();
+        fs::write(root.join(".jig/data/runs").join(file), state).unwrap();
+        root
     }
 
     #[test]
-    fn a_ledger_without_the_level_line_is_an_error() {
-        let dir = scratch("nolevel");
-        std::fs::write(dir.join("grades.md"), "nothing\n").unwrap();
-        assert!(level(&dir.join("grades.md")).is_err());
+    fn a_spec_run_is_read_with_its_level_and_implementer_limit() {
+        let state = include_str!("../../tests/fixtures/bench/state-bench10.json");
+        let root = repo("b-state.json", state);
+        fs::write(
+            root.join(".jig/data/grades.md"),
+            "**Current autonomy level: 1.**\n",
+        )
+        .unwrap();
+        let shown = Status::read(&root, "b").unwrap().json();
+        assert_eq!(shown["kind"], "spec");
+        assert_eq!(shown["autonomyLevel"], 1);
+        assert_eq!(shown["approvals"], json!([]));
+        assert_eq!(
+            shown["next"],
+            json!([
+                {"action": "wait", "ticket": "3"},
+                {"action": "merge", "ticket": "4"},
+                {"action": "fix", "ticket": "5"},
+                {"action": "resolve-conflict", "ticket": "6"},
+            ])
+        );
     }
 
     #[test]
-    fn status_lists_tickets_with_why_steps_notes_and_records() {
-        let state = json!({"branch": "int", "worktree": "/w", "tickets": {
-            "1": {"title": "A", "status": "blocked", "blockedWhy": "needs a decision", "blockedBy": []},
-            "2": {"title": "B", "status": "pending", "blockedBy": ["1"]}},
-            "steps": {"explore": {"state": "skipped", "reason": "small"}, "review": {"state": "pending"}},
-            "notes": [{"kind": "open", "text": "one"}]});
-        let text = status_output("s", &state, 2, &PathBuf::from("/runs"));
-        let expected = "Run s: integration branch int (worktree /w), autonomy level 2\n\nTickets:\n  1 blocked: needs a decision - A\n  2 pending: behind a blocked ticket - B\n\nSteps (a skipped step keeps its reason for the grader):\n  [skipped] explore, step 2: exploration subagent (optional): small\n  [pending] tickets, step 4-6: implement and merge every ticket\n  [pending] review, step 7: review-change, triage and fixes\n  [pending] e2e, step 7: the full end-to-end suite on the integration branch\n  [pending] grade, step 7b: grade every ticket\n  [pending] pr, step 8: PR ready for review, or tickets resolved\n  [pending] cleanup, step 9: remove the worktrees\n  [pending] retro, step 10: the retro\n\nOpen items:\n  - one\n\nRecords: /runs/s-agents.md, /runs/s-decisions.md, friction log s.md\n\nStage A is over. If this session built the tickets, start a fresh one:\n  Continue implement-spec for run s at review (step 7: review-change, triage and fixes). Run `python3 ~/.claude/skills/implement-spec/scripts/drive.py status s` and follow it.\n";
-        assert_eq!(text, expected);
+    fn a_ticket_run_is_read_without_a_host_or_a_ledger() {
+        let state = include_str!("../../tests/fixtures/bench/implement-over.json");
+        let shown = Status::read(&repo("7-implement.json", state), "7").unwrap();
+        assert_eq!(
+            shown.json()["next"],
+            json!([{"action": "start-session", "phase": "verify"}])
+        );
+        assert!(shown.text().contains("Host: not recorded\n"));
     }
 }

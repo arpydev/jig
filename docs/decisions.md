@@ -18,7 +18,9 @@ A project's settings list step additions: files or skills that a core skill load
 
 ### One installed copy, settings per project
 
-The core is installed once into `~/.claude`. Each repository keeps only its settings in `.claude/workflow.json`. In a team repository that hasn't adopted the workflow, the settings are hidden with `.git/info/exclude` and never committed.
+The core is installed once into `~/.claude`. Each repository keeps only its settings, in `.claude/workflow.json` or `.jig/workflow.json`. In a team repository that hasn't adopted the workflow, the settings are hidden with `.git/info/exclude` and never committed.
+
+The Rust driver's binary will also be installed once per user, in `~/.jig/bin` (#79). Until the skills call it, the core works in full without it.
 
 **Why:** one copy to update, and one person can use the workflow in a team repository without changing it for the team.
 
@@ -32,15 +34,28 @@ Skills use Matt Pocock's names where he has one for the step (`grill-with-docs`,
 
 ### Scripts drive the mechanical steps
 
-In spec to PR, `drive.py` owns the order of the run: the ticket graph, worktrees, checks, merges, gates and records. The agent starts subagents and makes the judgement calls, and does what the driver prints. The run's state is one file, so any session can pick it up.
+In spec to PR, `drive.py` owns the order of the run: the ticket graph, worktrees, checks, merges, gates and records. The agent starts subagents and makes the judgement calls, and does what the driver prints. The run's state is one file, so any session can pick it up. Rust takes over this ownership [one command at a time](#where-a-change-belongs-rust-python-or-a-pack-71); `drive.py` holds it until the skills switch.
 
 **Why:** a script does the same steps the same way every time, costs no tokens, and can't skip a step it was told about.
+
+### One module decides which tickets start (#65)
+
+`schedule.py`, beside `drive.py`, owns ticket eligibility, implementer slots and when stage A is over. It decides from the run's tickets and the implementer limit alone. `drive.py` keeps the commands, the settings, the run lock and the order of the Git and file work: it holds the lock from reading the state, through the decision, to saving the result. `next` and `worktree` ask the same module, so what one offers the other accepts. The Rust `schedule` module runs the same cases (`tests/fixtures/schedule/cases.json`); a new rule about eligibility or slots adds a case there first. The cases don't cover when stage A is over: each language tests that on its own.
+
+**Why:** the rules can be tested without Git, processes or disk, and one set of cases keeps two languages agreeing on which tickets start while both exist.
 
 ### The driver builds each stage's brief (#108)
 
 Each stage's session starts from a brief the driver puts together from the run's saved state, not from a handoff written by the model. The model's handoff carries only decisions and open questions, up to 2 KB. A brief prints its size and sources and is refused over 12 KB without an override.
 
 **Why:** a model-written handoff loses some things and pads others, and nobody can see what a session loaded. A brief built from state is small, repeatable and auditable. The cost is that the driver must know where each part lives.
+
+`jig brief <ticket> <stage>` builds it, for stages A to D. No release carries it yet and nothing calls it, so the live handoff template and `stage.py`'s check keep their old shape until the skills switch. No skill owns the plan file's headings yet either: the brief looks for `Changes`, `Tests` and `Must not change`, and lists each one it can't find as not recorded.
+
+- The plan comes from `<ticket>-plan.md` ("Changes"), or the handoff's "Plan" when that file has none. The criteria and what is done exist only in today's handoff, so they need a saved home before the handoff shrinks.
+- Every handoff section not used elsewhere stays in the brief under the handoff, so an older handoff loses nothing. A part found nowhere is listed as not recorded.
+- The next phase's reference is included whole; grill, deploy and retro have no reference file, so their row of the `implement` skill's table stands in.
+- Limits count bytes, as `stage.py` does: 12,000 for the brief below its list of sources, which exits 3 when it is over and prints with `--oversized`; 2,000 for the handoff, checked by `--check-handoff`.
 
 ### Rewrite code meets an enforced standard (#107)
 
@@ -50,7 +65,7 @@ New code in the runtime rewrite is held to the ratchet: files up to 400 lines, f
 
 ### A Rust driver, grown one command at a time (#72)
 
-A single Rust package (`jig`, serde_json only, private modules) is the seed of the driver. It ships no command yet: hidden `bench-*` subcommands port status, next and the stage-guard Bash decision so `scripts/bench.py` can compare it with today's Python and with a streamlined one-process Python path (`scripts/bench_py.py`). Nothing installs or calls it. `bench.py` runs each path on fresh inputs and refuses to time a path whose output, deny reason (apart from the override note) or exit code differs from today's, or that writes; a difference that fixes a known defect of today's is flagged and timed, never taken as expected output. It has no timing gate; `bench.py --check` runs in `check.sh` and CI with `cargo fmt`, `clippy -D warnings` and `cargo test`.
+A single Rust package (`jig`, serde_json only, private modules) is the seed of the driver. Its first command is [`jig status`](#jig-status-reads-a-run-and-writes-nothing-73); hidden `bench-*` commands port next and the stage-guard Bash decision so `scripts/bench.py` can compare it with today's Python and with a streamlined one-process Python path (`scripts/bench_py.py`). No skill or hook calls it. `bench.py` runs each path on fresh inputs and refuses to time a path whose output, deny reason (apart from the override note) or exit code differs from today's, or that writes; a difference that fixes a known defect of today's is flagged and timed, never taken as expected output. It has no timing gate; `bench.py --check` runs in `check.sh` and CI with `cargo fmt`, `clippy -D warnings` and `cargo test`.
 
 Reference run (i5-13600K under WSL2, Python 3.14, release build, 30 warm samples, warm medians):
 
@@ -68,9 +83,132 @@ Flagged, not preserved: once review is done, `drive.py next` still names review 
 
 **Regression budget:** a replacement path is accepted only if its warm median is no slower than today's Python median for the same case on the reference machine, for each hook and for the whole PreToolUse chain. No machine-specific gate enforces it: run `bench.py` before switching a path over.
 
-**Next extraction:** #73 grows the seed into `jig status`, the first command the workflow calls.
-
 **Why:** the numbers separate launch cost from work, so the engine grows where it pays, and the equivalence check keeps a faster path from being a different one.
+
+### `jig status` reads a run and writes nothing (#73)
+
+`jig status <run>` shows a spec run or a single-ticket run from any worktree. No release carries it yet ([#79](#the-jig-binary-is-proven-before-it-is-switched-in-79)) and no skill calls it: until then, `drive.py status` stays in charge and `bench.py --check` keeps the two texts equal.
+
+- It takes no lock, joins no run and reads no session ID, so looking never competes with work.
+- `--json` carries `schemaVersion`, and adds what the text leaves out for a spec run: next actions and approvals. A single-ticket run shows its phase's approval only while a session is working on that phase: one that joined it and hasn't ended its stage. A session left behind at an earlier phase doesn't count. The version goes up when a field is removed or changes meaning, not when one is added.
+- A saved run may carry a `version`; a run without one is format 1. A newer or malformed run is refused, never guessed at. The Rust command that first changes the format writes the number.
+- Each module exports its `Command`, and `src/main.rs` lists it on one line of `COMMANDS`. A command answers with its text or a failure that has an exit code: 1 when it stops, 2 for wrong usage, or its own.
+
+**Why:** a read-only command proves the Rust reader against real runs before anything in Rust writes one.
+
+### A launch is saved before the host starts (#77)
+
+`jig grill "<idea>"` opens a grill in the terminal, or hands the same brief to the session it is called from. `jig launch <run> --role … --brief … --worktree …` runs one brief unattended and prints Jig events, one JSON line each. No skill calls either.
+
+- **Host adapters.** `src/launch/` defines what a host must do (start, resume, find its saved sessions, read its output) and never names one. `src/hosts/` implements it for each host and hands them to the commands.
+- **Launch record.** `launches/<launch>.json` in the run data is written before the host starts. Claude takes the launch ID as its session ID. Codex picks its own, so its session is found by the first line of the prompt, `Jig launch <id>`.
+- **Lost reply.** Asking again finds the saved launch. It resumes the one session it finds, or gives back a result nobody read. A host that stops without reporting its session is checked for a saved one before the launch counts as failed. If the host is still running, or no single session is found, it stops and says what to check. It never starts a second session or changes host.
+- **Choosing a host.** `--host`, then the only one installed, then a question. An unattended launch from a session stays on that session's host.
+- **Unattended limits.** Codex runs read-only. Claude denies anything that would ask. Neither gets the starting session's ID, and Jig asks for no credentials: each host uses its own sign-in.
+- **Jig events** carry `version`: `launched`, `session`, `message`, `action`, then one `finished` or `failed`.
+
+Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwaway repository:
+
+| Checked | Result |
+|---|---|
+| Unattended launch of each host from a shell | works |
+| Claude session launches Claude, and Codex, and gets each result | works |
+| Reply lost on each host, then asked again | same session resumed, no duplicate |
+| Codex session launches either host | unverified: tried once, and its read-only sandbox couldn't save the launch |
+| `jig grill` in a terminal, each host | opens the host and reaches its folder-trust question |
+| The grill conversation after that question, each host | unverified: never run |
+
+**Unverified, and accepted as such on 2026-12-22:** launching from inside a Codex session, and the grill conversation after the folder-trust question. Neither has been shown to work.
+
+**Why:** the reply is the part that gets lost, so the ID has to exist before anything can fail.
+
+### The `jig` binary is proven before it is switched in (#79)
+
+`install.sh` puts the release's `jig` in `~/.jig/bin` through `scripts/binary.py`, with no Rust on the machine. `binaries.yml` builds it for Linux (static), on x86_64 and arm64; WSL uses the Linux one. The macOS builds and tests are written but switched off while GitHub has no macOS runners free.
+
+- **Three proofs, in order, before anything runs or moves:** the checksum in the release's `SHA256SUMS`; a GitHub attestation that this repository's `binaries.yml` built it from that release's tag, at the commit checked out, on GitHub's own runners; and `jig --version` naming that release. A failure exits 1, installs the rest and keeps the working binary.
+- **Nothing to install is not a failure.** An unsupported platform, a release without binaries, no `gh`, a checkout between releases or a fork each get one line, and exit 0. Contributors run `cargo build --release`.
+- **Only a clone of this repository, checked out at a release tag, downloads anything**, and never at session start: the sync hook passes `--no-binary`.
+- `jig.sha256` beside the binary records what was installed, so a repeat install downloads nothing. With no record, a `jig` already there is left alone, and `jig doctor` reports it. With one, any file that differs from it counts as damaged, so the next install overwrites it, even one you put there yourself; `uninstall.sh` keeps it. `JIG_BIN_DIR` overrides the folder.
+- `binaries.yml` publishes nothing. Attaching its files to a release waits for the migration (#80). A pre-release tag is not a safe way to try it: `update.sh` takes the highest `v*` tag, so it would move everyone.
+- `jig init` writes the project settings it can prove and asks for the rest by flag; the `setup-workflow` skill still covers everything else.
+- `jig doctor` runs the Python checks and adds a fix to each problem. It reports guards as registered, answering a replay, and enforcing in a live session, and always calls the last one not proven.
+
+**Why:** a checksum only proves the download matches the release page, so whoever can change that page can change both. The attestation ties the file to the workflow and the tag. Registration and replay both pass when a session never sends its events, so one word for all three would claim protection nobody checked.
+
+### A pack check reports, and Jig decides (#76)
+
+`jig check <name>` runs one check from an installed pack and exits 0 only when it passes. The contract is in [pack-checks.md](pack-checks.md). No release carries the command yet and no gate calls it.
+
+- A check gets JSON on stdin and answers in JSON on stdout, so it can be written in any language. Rust owns the rules for a valid answer.
+- There are three results: `pass`, `fail` and `needs developer`. A timeout, a crash, a nonzero exit or any answer outside the contract is not a pass, even after a `pass` was printed. An unknown field is refused, so a new field needs a new version.
+- A check runs only if its pack is installed and the project lists it. Neither alone is enough: a repository can't bring its own code, and a pack can't add a check to every project.
+- The command is a list of arguments, never a shell line. Checks run with the developer's own permissions and are not sandboxed.
+
+**Why:** a pack's author knows the project's language, and a broken check that counted as a pass would open a gate.
+
+### `jig claim` records a claim before it makes the worktree (#74)
+
+`jig claim <run> <ticket>` does what `drive.py worktree` does: it decides, makes the branch and worktree, runs `worktreeSetup` and marks the ticket running. No release carries it yet and no skill calls it: until the skills switch, `drive.py worktree` stays in charge. Unlike that, it doesn't join the session to the run or refresh the agents file. A `worktreeSetup` command that outlives a crash isn't waited for, so the next try can start a second one in the same worktree.
+
+- It holds the lock `drive.py` uses (`<run>-state.lock`) from the decision to the last save, so the two never write one run at once. Each run has its own lock. Git holds it too, so a retry waits for a Git command that outlived its claim.
+- Before Git runs, the ticket gets a `claim`: the branch, worktree and commit it is about to make. The ticket stays pending, and the record goes when it is running. The field is optional and older readers ignore it, so the run format stays 1.
+- A retry uses what it finds only if it matches that record exactly: the branch at that commit, or the worktree on that branch at that commit with no changes. If nothing was made, it starts again from the current integration tip.
+- Anything else stops the claim and is named: changes, another commit or branch, a folder that isn't a worktree, or a branch or worktree with no claim on record. Nothing is deleted or forced.
+
+**Why:** the state file and Git can't change together, so a crash between them has to leave enough to tell this run's unfinished work from the developer's.
+
+### Where a change belongs: Rust, Python or a pack (#71)
+
+Ask what decides the outcome, not which language is handiest. The table says where a change belongs once the skills and hooks call `jig` ([#128](https://github.com/arpydev/jig/issues/128)); until then, the next list says where a new one goes.
+
+| The change | Belongs in | Example |
+|---|---|---|
+| Decides what is allowed, what runs next or what survives interruption: transitions, scheduling, policy, locks, saved state, the CLI | The Rust driver | Decide whether a checked tree can merge |
+| Translates a host's events or launches a session | The host adapter, in `src/hosts/` | Turn a Claude edit event into a policy request, and the decision into a reply |
+| Collects evidence, answers a repeated lookup, renders a report or automates an occasional chore | Python by default, shipped with its skill | Count recurring lookups |
+| Encodes one project's convention | That project's pack, in any language its check can run in | A Node check reports a migration that needs review |
+| Works already, and only its speed is in question | The code there now, until a measurement says otherwise | The Node diagram tools stay |
+
+Until #128, nothing installed calls `jig`, so a rule written only in Rust protects nobody:
+
+- **A new guard or policy goes in Python:** a guard in `hooks/`, listed in `hooks/hooks.json`; a rule about runs or stages in `hooks/policy.py`.
+- **A new fact from a host's event goes in Python:** `hooks/claude_events.py` for Claude, `scripts/codex_events.py` for Codex. Launching a session is already in `src/hosts/`.
+- **A new rule about a run's order goes in Python:** `drive.py` with `schedule.py`, or `stage.py`.
+- **Where Rust already has the same rule, change both.** Python stays in charge, and the Rust port stays equal to it.
+
+In both cases:
+
+- **Mixed work splits by authority.** A Python collector or a pack check reports evidence; the driver validates it and decides whether the gate opens.
+- **Speed alone needs a measurement.** A move made for speed first meets the regression budget in [the Rust driver's entry](#a-rust-driver-grown-one-command-at-a-time-72).
+- **A proposal names four things:** where it belongs; the deep module that hides the work, with its small public interface (the `codebase-design` skill has the vocabulary); the invariant it keeps or the result it returns; and a test through that interface.
+- **A check that can run on every change goes in CI or the ratchet.** The ratchet already stops a core Rust module importing a host adapter. This entry covers only what needs judgement.
+
+This rule is for Jig's own repository. Jig's retros load it through this project's step additions, so other projects never see it.
+
+**Why:** a lookup and a rule can come out of the same friction, and in the wrong place a report starts opening gates or two languages decide the same thing.
+
+### One rule finds the settings, the session and the Claude home (#66)
+
+`hooks/resolve.py` answers three questions: which settings file, which session, which Claude home. The guards that read a project's settings, both drivers, the setup scripts and the Codex guard ask it. Some code still works out the Claude home for itself, such as `override.py`, `hooks.py` and the track record. The Rust `repo` module follows the same rule.
+
+- Settings come from the main checkout, in `.jig/workflow.json` or `.claude/workflow.json`. Two files that differ stop a command; a guard uses the `.claude` file and warns.
+- The session is `--session`, then `JIG_SESSION_ID`, then `CLAUDE_CODE_SESSION_ID`.
+- It lives in `hooks/` and starts no subprocess, because the stage guard runs it on every tool call.
+
+**Why:** each hook held its own copy of the lookup, so a new location would have reached some guards and not others. A command can stop and ask, but a guard that stopped would switch protection off.
+
+### The run and stage rules don't know which host asks (#67)
+
+Three parts, all in `hooks/` until the Rust driver takes the decisions over:
+
+- `claude_events.py` parses Claude's event and writes a guard's reply. For the run and stage rules it also names the tools and turns a call into facts, such as "commits in this folder". The other guards, and `override.py`, still read the tool and its input themselves; `inline-guard` and `zsh-guard` don't use it at all.
+- `policy.py` decides from facts and returns a rule and a reason. It reads no file and starts no process. `stage.py` asks it whose stage is over, so the guard and the command can't disagree.
+- Each guard gathers what a rule needs (the marker, the state files, the settings) and spends the developer's override.
+
+A guard that fails still lets the call through, and leaves one line in `<claude home>/guard-errors.log`. The line never holds the error's message, since that can quote a prompt. Which protections need the host's hooks and which the commands keep is in the [guide](guide.md#hosts).
+
+**Why:** the guard and `stage.py` each held the stage rule, and had drifted: one crashed on a state the other accepted, and the guard refused the driver's own brief when Jig's path had a space.
 
 ### Every lesson becomes something executable
 

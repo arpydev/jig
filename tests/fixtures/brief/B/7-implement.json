@@ -1,0 +1,1 @@
+{"run": "7", "phase": "build", "stage": "B", "sessions": ["s1"], "owner": {"host": "claude", "branch": "claude/7-greeting", "worktree": "/work/7"}}

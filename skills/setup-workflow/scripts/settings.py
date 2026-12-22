@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read and check a repository's workflow settings (.claude/workflow.json).
+"""Read and check a repository's workflow settings (.jig/workflow.json or .claude/workflow.json).
 
 Usage (run from anywhere inside the repository, or pass --repo):
   settings.py path                 print the settings file's path (always in the main checkout)
@@ -20,6 +20,7 @@ Usage (run from anywhere inside the repository, or pass --repo):
   settings.py model <role>         print the role's model (session, sonnet, opus or haiku): the
                                    project's override, or the core default; works without settings
 
+Every command stops when both files exist and differ, and shows each difference (hooks/resolve.py).
 The format is in ../references/settings.md.
 """
 import glob
@@ -27,7 +28,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 
 STEPS = ["grill", "domain", "design", "spec", "tickets", "plan", "build", "deploy", "verify", "review", "retro"]
@@ -42,9 +42,11 @@ ROLES = {
     "correctnessReviewer": "opus",
 }
 REQUIRED = ["version", "committed", "tracker", "checks", "docs", "runData", "verifySkill"]
-SETTINGS = os.path.join(".claude", "workflow.json")
 RATCHET = os.path.join(os.path.dirname(os.path.realpath(__file__)), "ratchet.py")
-GUIDE = os.path.normpath(os.path.join(RATCHET, "../../../../docs/guide.md"))
+CORE = os.path.normpath(os.path.join(RATCHET, "../../../.."))
+GUIDE = os.path.join(CORE, "docs", "guide.md")
+sys.path.append(os.path.join(CORE, "hooks"))
+import resolve  # noqa: E402
 
 
 def fail(msg, code=1):
@@ -62,18 +64,24 @@ def node_command():
 
 
 def main_checkout(repo):
-    try:
-        common = subprocess.run(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                                capture_output=True, text=True, check=True).stdout.strip()
-    except (subprocess.CalledProcessError, FileNotFoundError):
+    root = resolve.main_checkout(repo) if os.path.isdir(repo) else None
+    if not root:
         fail(f"not a git repository: {repo}")
-    return os.path.dirname(common)
+    return root
+
+
+def settings_path(root):
+    """The settings file in use, or None; stops when the project's two files differ."""
+    try:
+        return resolve.settings_file(root)
+    except resolve.Conflict as e:
+        fail(str(e))
 
 
 def load(root):
-    path = os.path.join(root, SETTINGS)
-    if not os.path.exists(path):
-        fail(f"no settings at {path}; run the setup-workflow skill (see {GUIDE}#set-up-a-repository)")
+    path = settings_path(root)
+    if not path:
+        fail(f"no settings at {os.path.join(root, resolve.LEGACY)}; run the setup-workflow skill (see {GUIDE}#set-up-a-repository)")
     with open(path) as f:
         try:
             return json.load(f)
@@ -87,8 +95,7 @@ def expand(root, p):
 
 
 def skill_dirs(root):
-    claude = os.environ.get("CLAUDE_HOME") or os.path.expanduser("~/.claude")
-    return (os.path.join(root, ".claude", "skills"), os.path.join(claude, "skills"))
+    return (os.path.join(root, ".claude", "skills"), os.path.join(resolve.claude_home(), "skills"))
 
 
 def skill_exists(root, name):
@@ -105,8 +112,14 @@ def skill_path(root, name):
 
 
 def agent_exists(root, name):
-    claude = os.environ.get("CLAUDE_HOME") or os.path.expanduser("~/.claude")
-    return any(os.path.isfile(os.path.join(d, name + ".md")) for d in (os.path.join(claude, "agents"), os.path.join(root, ".claude", "agents")))
+    return any(os.path.isfile(os.path.join(d, name + ".md")) for d in (os.path.join(resolve.claude_home(), "agents"), os.path.join(root, ".claude", "agents")))
+
+
+def pack_checks_problems(s):
+    names = s.get("packChecks", [])
+    if isinstance(names, list) and all(isinstance(n, str) and n.strip() for n in names):
+        return []
+    return ['packChecks must be a list of check names, such as ["changelog"]']
 
 
 def problems(root, s):
@@ -148,9 +161,8 @@ def problems(root, s):
                 if a.read() != b.read():
                     out.append(f"ratchet: {s['ratchet']} differs from the core's copy; "
                                f"run `ratchet.py install {root} --to {s['ratchet']}`")
-    for k in ("glossary", "adr"):
-        if not s["docs"].get(k):
-            out.append(f"docs.{k} is required")
+    out += [f"docs.{k} is required" for k in ("glossary", "adr") if not s["docs"].get(k)]
+    out += pack_checks_problems(s)
     for step, adds in s.get("steps", {}).items():
         if step not in STEPS:
             out.append(f"steps.{step}: unknown step (use one of {', '.join(STEPS)})")
@@ -186,17 +198,18 @@ def save(root, s, key, value):
     out = problems(root, s)
     if out:
         fail(f"not saved: {key} {value} would leave these problems:\n" + "\n".join(out))
-    with open(os.path.join(root, SETTINGS), "w") as f:
-        json.dump(s, f, indent=2)
-        f.write("\n")
+    for path in resolve.settings_files(root):
+        with open(path, "w") as f:
+            json.dump(s, f, indent=2)
+            f.write("\n")
     print(f"saved {key}")
 
 
-def never_commit(s):
+def never_commit(root, s):
     if s.get("committed"):
         return []
     skills = [s.get("verifySkill", "verify-*")] + [os.path.basename(os.path.normpath(p)) for p in s.get("projectSkills", [])]
-    return [SETTINGS] + [os.path.join(".claude", "skills", n) for n in skills]
+    return [os.path.relpath(p, root) for p in resolve.settings_files(root)] + [os.path.join(".claude", "skills", n) for n in skills]
 
 
 def link(root, s):
@@ -218,7 +231,7 @@ def link(root, s):
 
 
 def exclude(root, s):
-    paths = never_commit(s)
+    paths = never_commit(root, s)
     if not paths:
         print("committed is true; nothing to exclude")
         return
@@ -246,14 +259,14 @@ def main(argv):
     root = main_checkout(repo)
     cmd = argv[0]
     if cmd == "path":
-        print(os.path.join(root, SETTINGS))
+        print(settings_path(root) or os.path.join(root, resolve.LEGACY))
         return
     if cmd == "steps":
         paths = "--paths" in argv
         argv = [a for a in argv if a != "--paths"]
         if len(argv) < 2 or argv[1] not in STEPS:
             fail(f"usage: settings.py steps <{'|'.join(STEPS)}>")
-        if not os.path.exists(os.path.join(root, SETTINGS)):
+        if not settings_path(root):
             print("no workflow settings in this repository; no step additions", file=sys.stderr)
             return
         for a in load(root).get("steps", {}).get(argv[1], []):
@@ -265,8 +278,7 @@ def main(argv):
     if cmd == "model":
         if len(argv) < 2 or argv[1] not in ROLES:
             fail(f"usage: settings.py model <{'|'.join(ROLES)}>")
-        has = os.path.exists(os.path.join(root, SETTINGS))
-        print((load(root).get("models", {}) if has else {}).get(argv[1], ROLES[argv[1]]))
+        print((load(root).get("models", {}) if settings_path(root) else {}).get(argv[1], ROLES[argv[1]]))
         return
     s = load(root)
     if cmd == "get":
@@ -294,7 +306,7 @@ def main(argv):
     elif cmd == "link":
         link(root, s)
     elif cmd == "never-commit":
-        print("\n".join(never_commit(s)))
+        print("\n".join(never_commit(root, s)))
     else:
         fail(__doc__)
 

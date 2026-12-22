@@ -1,0 +1,8 @@
+{
+  "checks": {
+    "migrations": {
+      "command": ["node", "{pack}/checks/migrations.mjs"],
+      "timeoutSeconds": 20
+    }
+  }
+}

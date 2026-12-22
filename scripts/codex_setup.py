@@ -11,6 +11,7 @@ import tempfile
 
 
 GUARD = Path(__file__).resolve().with_name("codex_guard.py")
+sys.path.append(str(GUARD.parents[1] / "hooks"))
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")
 TRUSTED_SKILLS = ("diagram", "grade-run", "implement", "implement-spec", "knowledge-map", "retro", "setup-workflow")
 LIMITS = """Codex can't do these here, so the developer or Claude does them:
@@ -23,6 +24,17 @@ LIMITS = """Codex can't do these here, so the developer or Claude does them:
 def project_root():
     common = subprocess.check_output(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], text=True)
     return Path(common.rstrip("\n")).resolve().parent
+
+
+def check_settings(root):
+    import resolve
+
+    try:
+        path = resolve.settings_file(root)
+    except resolve.Conflict as error:
+        raise ValueError(str(error)) from error
+    if not path or resolve.read(path) is None:
+        raise ValueError("Missing or invalid Jig project settings")
 
 
 def claude_home():
@@ -221,8 +233,7 @@ def main():
     if action == "remove" and not installed:
         return
     if action != "remove":
-        if not isinstance(json.loads((root / ".claude/workflow.json").read_text()), dict):
-            raise ValueError("Invalid Jig project settings")
+        check_settings(root)
     configure(config, root, action == "remove")
     save(path, config)
     print(f"{action} {root} in {path}. Review /hooks in a fresh Codex session. Delivery unverified.")

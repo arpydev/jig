@@ -1,0 +1,38 @@
+{
+  "checks": {
+    "empty": { "command": ["python3", "{pack}/broken.py", "empty"] },
+    "malformed": { "command": ["python3", "{pack}/broken.py", "malformed"] },
+    "two-answers": { "command": ["python3", "{pack}/broken.py", "two-answers"] },
+    "not-an-object": { "command": ["python3", "{pack}/broken.py", "not-an-object"] },
+    "newer-version": { "command": ["python3", "{pack}/broken.py", "newer-version"] },
+    "no-version": { "command": ["python3", "{pack}/broken.py", "no-version"] },
+    "unknown-result": { "command": ["python3", "{pack}/broken.py", "unknown-result"] },
+    "no-result": { "command": ["python3", "{pack}/broken.py", "no-result"] },
+    "no-summary": { "command": ["python3", "{pack}/broken.py", "no-summary"] },
+    "blank-summary": { "command": ["python3", "{pack}/broken.py", "blank-summary"] },
+    "two-line-summary": { "command": ["python3", "{pack}/broken.py", "two-line-summary"] },
+    "details-not-a-list": { "command": ["python3", "{pack}/broken.py", "details-not-a-list"] },
+    "detail-with-escape": { "command": ["python3", "{pack}/broken.py", "detail-with-escape"] },
+    "unknown-field": { "command": ["python3", "{pack}/broken.py", "unknown-field"] },
+    "exactly-64-kb": { "command": ["python3", "{pack}/broken.py", "exactly-64-kb"] },
+    "one-byte-over": { "command": ["python3", "{pack}/broken.py", "one-byte-over"] },
+    "endless-output": { "command": ["python3", "{pack}/broken.py", "endless-output"], "timeoutSeconds": 10 },
+    "exit-3-after-pass": { "command": ["python3", "{pack}/broken.py", "exit-3-after-pass"] },
+    "killed-after-pass": { "command": ["python3", "{pack}/broken.py", "killed-after-pass"] },
+    "noisy-pass": { "command": ["python3", "{pack}/broken.py", "noisy-pass"] },
+    "crashes": { "command": ["python3", "{pack}/broken.py", "crashes"] },
+    "coloured-diagnostics": { "command": ["python3", "{pack}/broken.py", "coloured-diagnostics"] },
+    "shows-request": { "command": ["python3", "{pack}/broken.py", "shows-request"] },
+    "missing-interpreter": { "command": ["no-such-interpreter", "{pack}/broken.py"] },
+    "hangs-with-child": { "command": ["python3", "{pack}/broken.py", "hangs-with-child"], "timeoutSeconds": 2 },
+    "leaves-child-holding-output": {
+      "command": ["python3", "{pack}/broken.py", "leaves-child-holding-output"],
+      "timeoutSeconds": 2
+    },
+    "child-escapes": { "command": ["python3", "{pack}/broken.py", "child-escapes"], "timeoutSeconds": 2 },
+    "closes-output-then-hangs": {
+      "command": ["python3", "{pack}/broken.py", "closes-output-then-hangs"],
+      "timeoutSeconds": 2
+    }
+  }
+}

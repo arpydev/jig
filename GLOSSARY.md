@@ -10,6 +10,10 @@ _Avoid_: base skills, generic skills
 A skill pack: one person's or one organisation's own skills, step files and hooks, kept in their own folder and added on top of the core. Custom skills always go in a pack. A pack skill can later move into the core.
 _Avoid_: extension, profile, plugin
 
+**Pack check**
+A program in a pack that `jig check` runs on a project. It answers `pass`, `fail` or `needs developer`; Jig decides what that allows.
+_Avoid_: validator, plugin check
+
 **Skill overlap**
 Two skills that would trigger on the same request, or that do the same job. Found so that one can be merged into the other or removed.
 _Avoid_: duplicate (a pack skill that reuses a core skill's name)
@@ -23,11 +27,15 @@ An interview in rounds, run by the `grilling` skill, until nothing about a desig
 _Avoid_: interview, Q&A
 
 **Project settings**
-The files that tell the core how one repository works: its tracker, checks, deploy and dev-test steps, where run data goes, and whether its glossary and ADRs are kept in the repository.
+The files that tell the core how one repository works: its tracker, checks, deploy and dev-test steps, where run data goes, and whether its glossary and ADRs are kept in the repository. In `.claude/workflow.json` or `.jig/workflow.json`.
 _Avoid_: profile, config
 
+**Claim**
+Giving a ticket of a run its branch and worktree, so that no other session starts it. An interrupted claim leaves a record of what it was making, and the next try finishes it.
+_Avoid_: reservation, assignment
+
 **Driver**
-The scripts that own the order of a run's mechanical steps (branches, worktrees, checks, merges) and say when an agent is needed. Agents do only the work that needs judgement.
+The code that decides the order of a run's mechanical steps (branches, worktrees, checks, merges) and says when an agent is needed. Agents do only the work that needs judgement. Today it is Python (`drive.py` and `stage.py`); the Rust driver, the `jig` program, takes it over one command at a time.
 _Avoid_: orchestrator
 
 **Host**
@@ -37,6 +45,14 @@ _Avoid_: agent (any worker, subagents included), provider
 **Host adapter**
 The code that launches a session on one host and turns that host's events into Jig events. Workflow code never imports it.
 _Avoid_: runner, launcher
+
+**Jig event**
+One line of what a launched session does, such as a message, an action or its result, in the same shape whichever host it came from.
+_Avoid_: hook event (what Claude Code sends a hook), log line
+
+**Launch record**
+The file `jig launch` or `jig grill` saves before it starts a host: the brief, the host, its session and the result. It is how a lost reply is found again without starting a second session.
+_Avoid_: session log, run state
 
 **Brief**
 What a stage's session starts from, built by the driver from the run's saved state: the agreed criteria, the plan, what is done, the sections the stage needs, and the model's handoff of decisions and open questions.
@@ -83,7 +99,7 @@ The parser a project uses to read one language's code as a syntax tree. Chosen b
 _Avoid_: parser plugin
 
 **Code index**
-A repository's stored definitions, callers, imports, exports and type uses, read from the syntax tree by its AST tool and refreshed from file hashes before every query. Answers where code is, not what a feature means.
+A repository's stored definitions, callers, imports, exports and type uses, read from the syntax tree by its AST tool and refreshed from file hashes before every query. For Rust it also holds the module graph. Answers where code is, not what a feature means.
 _Avoid_: semantic index, embeddings, vector search, feature map (the feature map maps features to code by hand)
 
 **Plan diagram**

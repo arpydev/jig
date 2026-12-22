@@ -38,7 +38,7 @@ def check_run_data(run, repo):
             if runs == claude or runs.startswith(claude + os.sep):
                 fail(f"runData resolves to {run.runs}, inside {claude}, where the desktop app blocks a session "
                      f"started by another session from writing. Set runData to ~/.jig/runs/{os.path.basename(run.main)} "
-                     "in .claude/workflow.json and move the run files there.")
+                     "in the project settings and move the run files there.")
 
 
 def default_names(repo):

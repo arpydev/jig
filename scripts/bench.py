@@ -8,7 +8,7 @@
                                  write bench.md and bench.json there
 
 Paths: python-current (drive.py, stage-guard.py as installed), python-streamlined (scripts/bench_py.py,
-one process, reads only) and rust (target/release/jig, hidden bench-* subcommands). It refuses to time
+one process, reads only) and rust (target/release/jig: status and hidden bench-* commands). It refuses to time
 a path whose output differs from today's. Cold = caches cleared (Python __pycache__, a fresh copy of
 the binary); warm = after three discarded runs. Limits: WSL2 or a laptop is noisy, and the page cache
 is not dropped. There is no timing gate.
@@ -128,7 +128,7 @@ def event_text(name, root):
 
 
 def base_env(home):
-    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+    env = {k: v for k, v in os.environ.items() if k not in ("JIG_SESSION_ID", "CLAUDE_CODE_SESSION_ID")}
     env["CLAUDE_HOME"] = home
     return env
 
@@ -186,7 +186,7 @@ def python_streamlined(case):
 def rust(case):
     if not os.path.exists(BINARY):
         return None
-    return [[BINARY, f"bench-{case['kind']}"] + ([case["spec"]] if case["kind"] != "pre-tool" else [])]
+    return [[BINARY, f"bench-{case['kind']}".replace("bench-status", "status")] + ([case["spec"]] if case["kind"] != "pre-tool" else [])]
 
 
 def python_chain(case):

@@ -1,0 +1,8 @@
+{
+  "checks": {
+    "migrations": {
+      "command": ["python3", "{pack}/checks/migrations.py"],
+      "timeoutSeconds": 20
+    }
+  }
+}

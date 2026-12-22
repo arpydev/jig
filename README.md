@@ -38,12 +38,14 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `uninstall.sh` | What did `install.sh` add to `~/.claude`, and can it be removed? |
 | `scripts/check.sh` | Does the change pass the tests (the ratchet included), Ruff and ShellCheck? Runs all three, then exits 1 if any failed. |
 | `scripts/hooks.py` | Are the hook entries from each `hooks/hooks.json` in `settings.json`? |
+| `scripts/binary.py` | Is the release's `jig` binary the one GitHub built? `install.sh` runs it to check and install that binary, and `uninstall.sh` to remove it. |
 | `scripts/doctor.py` | Would the installed guards stop a direct tool call? Checks the hook entries and links, then replays guarded calls through them, offline. |
 | `hooks/jobs.py` | What has the developer left unfinished, and which jobs can close or have gone stale? Also the session-start reminder. |
 | `hooks/tidy.py` | Which repositories are off their default branch, and which branches and worktrees are merged or gone and can be removed? `--apply` removes them. Also the session-start reminder. |
 | `scripts/skill_refs.py` | Does every skill name only scripts, files and skills that exist? |
 | `scripts/code_size.py` | Which lines run past the size limits (400 a file, 50 a Python function)? One `path:line` each, for the ratchet's size rules. |
 | `scripts/no_regression.py` | Did moving skills between the core and a pack lose any line? |
+| `scripts/pack_check.py` | How does a [pack check](docs/pack-checks.md) written in Python read its request and answer? Authors copy it into their pack. |
 | `scripts/bench.py` | How fast are the Rust driver and a streamlined Python path against today's Python, on the same inputs and with the same output? Benchmark only. |
 | `scripts/bench_py.py` | What do `drive.py status`, `drive.py next` and stage-guard print, from one read-only process? Benchmark only; `bench.py` runs it. |
 | `scripts/codex_setup.py` | Install, update, diagnose or remove [Codex guards](docs/guide.md#opt-in-to-codex-guards) for one repository. |
@@ -58,6 +60,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/setup-workflow/scripts/parallel_tests.py` | Does every test module pass, run in parallel processes? |
 | `skills/setup-workflow/scripts/verify_skeleton.py` | What should a new verify skill start from? |
 | `skills/implement-spec/scripts/drive.py` | What is the next mechanical step of a spec-to-PR run? |
+| `skills/implement-spec/scripts/schedule.py` | Which tickets of a run can start now, and why not the others? Imported by `drive.py`, not run directly. |
 | `skills/implement-spec/scripts/mutate.py` | Does each new test go red when the behaviour it protects is broken? Applies each break, runs the tests, prints the break table, restores the files. |
 | `skills/implement/scripts/stage.py` | Which stage is a ticket run in, has the grill run its knowledge check, has this session's stage ended, is the handoff ready, and may the run close (no unmerged retro branch)? |
 | `skills/implement/scripts/worktree.py` | Where does a run build, is its `runData` outside every `.claude/`, and can a new session's worktree adopt the run? Imported by `stage.py`. |
@@ -76,7 +79,11 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/retro/scripts/overrides.py` | Which guard rules has the developer overridden, and which are overridden often enough to change or cut? |
 | `skills/retro/scripts/trial.py` | Is a code index check due, or has the code index trial ended? |
 | `skills/ast/scripts/ast_tool.py` | Which AST tool does this repository use for a language? |
-| `skills/ast/scripts/code_index.py` | Where is this code defined, called, imported, exported or used as a type? |
+| `skills/ast/scripts/code_index.py` | Where is this code defined, called, imported, exported or used as a type, and which Rust modules depend on which? |
+| `skills/ast/scripts/extract_rust.py` | What does each Rust file define, call, import, export and use, from rust-analyzer? Imported by `code_index.py`. |
+| `skills/ast/scripts/rust_graph.py` | Which Rust modules are there and what does each depend on? Imported by `code_index.py`. |
+| `skills/ast/scripts/rust_source.py` | What does a Rust file write: its tokens, `use` trees and items? Imported by `extract_rust.py`. |
+| `skills/ast/scripts/scip.py` | What does a SCIP index file say? Imported by `extract_rust.py`. |
 | `skills/diagram/scripts/compare.mjs` | Does the proof diagram match the plan diagram? |
 | `skills/to-tickets/scripts/publish.py` | Are the approved ticket drafts on GitHub, with their blocked-by links? |
 

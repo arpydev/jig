@@ -14,6 +14,9 @@ import re
 import subprocess
 import sys
 
+sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "hooks"))
+import resolve  # noqa: E402
+
 ROUTE = re.compile(r"(^|/)app/(.*/)?(page|route)\.[jt]sx?$")
 TEST = re.compile(r"\.(test|spec)\.[jt]sx?$|(^|/)test_[^/]+\.py$")
 
@@ -36,7 +39,7 @@ def main(argv):
         "root": root,
         "remote": remote or None,
         "githubRepo": m.group(1) if m else None,
-        "settingsExists": os.path.exists(os.path.join(root, ".claude", "workflow.json")),
+        "settingsExists": bool(resolve.settings_files(root)),
         "packageScripts": {},
         "glossary": [f for f in files if os.path.basename(f) in ("GLOSSARY.md", "CONTEXT.md", "GLOSSARY-MAP.md")],
         "adrDirs": sorted({os.path.dirname(f) for f in files if re.search(r"(^|/)adr/[^/]+\.md$", f)}),
@@ -45,7 +48,7 @@ def main(argv):
         "features": {},
         "testFiles": len([f for f in files if TEST.search(f)]),
     }
-    claude = os.environ.get("CLAUDE_HOME") or os.path.expanduser("~/.claude")
+    claude = resolve.claude_home()
     packs = os.path.join(claude, "workflow-packs")
     out["packProjectSkills"] = {}
     if os.path.exists(packs):

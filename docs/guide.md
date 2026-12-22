@@ -60,6 +60,8 @@ A pack is optional. To add one, run both commands with `--pack <pack folder>`.
 
 `install.sh` links the core's skills, agents and hooks, and each pack's, into `~/.claude`. It registers the hooks listed in each `hooks/hooks.json` in `settings.json` (the core's are `context-guard`, `brevity-guard` (which, when Claude's last closing message ran over 150 words outside code blocks, reminds it on the next prompt to keep reports to the checkpoint report's shape), `zsh-guard`, `inline-guard` (which denies a program written inline, such as a heredoc fed to `python3 -`, so files change through the Edit tool and reads run committed scripts), `git-guard` (which, among its git rules, denies a push in a workflow repository until `setup-workflow/scripts/checks.py` has recorded that HEAD's tree passed the repository's `checks`, and asks before a new branch in a repository's main checkout rather than a worktree), `outbound-guard` (whose public-push check denies a push to a public repository that adds a word from a pack's `outbound-denylist.txt` (a line starting with `=` matches only in its exact case, for a name that is also a common word), and whose brevity check denies a pull request body over 150 words outside code blocks or one with a "Generated with Claude" footer), `docs-guard`, `comment-guard` (which denies a Write or Edit that adds a comment line to code, in any repository, using the same parser as the `comments` ratchet rule), a skills-check reminder on every prompt, `tidy` (which at session start says when the repository is off its default branch or holds merged branches and worktrees, for `hooks/tidy.py --apply` to remove), and `update-check`, which at session start links and registers anything added to the core or a pack since the last install, links the session repository's `projectSkills`, and tells you when a newer release is out), adds an import of `preferences.md` to `~/.claude/CLAUDE.md`, and asks once whether you own the core. Answer yes only if you maintain your own copy of Jig: the retro then proposes edits to it, rather than drafting an issue for its maintainer. It is safe to rerun. Anything already in the way is reported as a conflict and left alone. With `--backup`, it is moved to `skills-backup/`, `agents-backup/` or `hooks-backup/` in `~/.claude` and the link is made; nothing is deleted. A skill that both the core and a pack have is linked from the core.
 
+A last line starting `binary` says why the optional `jig` program was not installed. No release carries it yet, and nothing here needs it. `--no-binary` leaves that step out.
+
 Start a new Claude Code session afterwards so the skills load.
 
 ### Check the guards
@@ -84,7 +86,7 @@ If the offline check passes and the smoke test doesn't, the hooks are registered
 
 ### Opt in to Codex guards
 
-From Jig or another repository with `.claude/workflow.json`, set `JIG` to the absolute path of a stable Jig checkout. Run these commands in a terminal.
+From Jig or another repository with [project settings](#set-up-a-repository), set `JIG` to the absolute path of a stable Jig checkout. Run these commands in a terminal.
 
 ```bash
 python3 -I "$JIG/scripts/codex_setup.py" install
@@ -153,6 +155,35 @@ Run `/setup-workflow` in the repository. Its scripts find what they can (the tra
 - Check the file at any time with `python3 ~/.claude/skills/setup-workflow/scripts/settings.py check`. It prints `ok`, or one line per problem and exit code 1.
 
 The full format is in [settings.md](../skills/setup-workflow/references/settings.md).
+
+### Keep the settings outside `.claude`
+
+The settings can live in `.jig/workflow.json` instead, in the same format. To opt in, move the file in the main checkout, then check it:
+
+```bash
+mkdir -p .jig && git mv .claude/workflow.json .jig/workflow.json
+python3 ~/.claude/skills/setup-workflow/scripts/settings.py check
+```
+
+Use plain `mv` when git ignores the file, then run `settings.py exclude` so git ignores the new one. Nothing else moves: run data, branches, packs and project skills stay where they are, and a project that keeps `.claude/workflow.json` needs no change. Linked worktrees always use the main checkout's file, never their own copy.
+
+If both files exist and say the same, Jig carries on. If they differ, every command stops and lists each difference, and the guards stay on: they use the `.claude` file and show a warning until you make the two the same or delete one.
+
+### Run from a terminal
+
+A run belongs to a session. Claude Code gives Jig its session ID; in a plain shell you choose one. After [installing](#install) and [checking the guards](#check-the-guards), run this from a repository with settings, with your own ticket:
+
+```bash
+export JIG_SESSION_ID="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+python3 ~/.claude/skills/setup-workflow/scripts/settings.py check
+python3 ~/.claude/skills/implement/scripts/stage.py start <ticket> --host claude
+```
+
+The setup works when `check` prints `ok` and `start` prints the run's phase. To work on the run in Claude Code under the same ID, so the guards know the session has joined, start it from that shell with `claude --session-id "$JIG_SESSION_ID"`.
+
+- `stage.py` and `drive.py` both take the ID from `--session <id>`, then `JIG_SESSION_ID`, then Claude Code's own `CLAUDE_CODE_SESSION_ID`.
+- Set `JIG_SESSION_ID` per shell, never in your shell profile: every session would then count as the same one.
+- If Claude Code keeps its files somewhere other than `~/.claude`, set `CLAUDE_HOME` to that folder in your shell profile before installing. The handoff commands and transcript paths Jig prints then use it.
 
 ### Step additions
 
@@ -251,6 +282,20 @@ To propose a new skill for the core or a pack, follow [Adding a skill](#adding-a
 
 Jig runs on Claude Code today. There, hooks deny a tool call or ask you to approve it: a direct edit or commit outside a run in a repository you have set up, a push before the checks pass, and posting or pushing outward. They check the calls they know, so they are not a sandbox.
 
+Some protections need those hooks. Others live in Jig's own commands and hold wherever you run them, including a plain terminal or a host with no hooks.
+
+| Needs the host to run Jig's hooks | Holds in the commands themselves |
+|---|---|
+| No edit, commit or ticket grill in a set-up repository until the session joins a run | A session whose stage is over can't start, advance, reopen or finish that ticket's run |
+| After a stage ends, that session can only hand over | A stage doesn't end until its handoff is written and its worktree is committed |
+| A run's work isn't sent to another session outside its stages | The retro waits for a pull request and the project's sign-off check |
+| `adhoc` and `override` count only when you type them | A ticket merges only after it reports `PASS`, and is undone if the checks then fail |
+| No push before the checks pass, and your yes before anything goes outward | A ticket starts only when its blockers are merged and an implementer is free |
+
+The commands have their own logged ways past some of these, such as `--no-pr "<reason>"`. They can't stop an edit, a commit or a push made without them: with the hooks off, nothing in the left column holds. Where both sides ask the same question, such as whose stage is over, they use the same code and give the same answer.
+
+If a guard hits an error, it lets the call go ahead rather than block your session, and adds a line to `~/.claude/guard-errors.log`: the time, the guard, the kind of error and where it happened, never your prompt or the command. A check of `outbound-guard` that fails is logged the same way and named in the prompt that asks you. Look there when a guard stays quiet and shouldn't have. (`zsh-guard` and `inline-guard` exit with Python's own error instead.) A repository without project settings is not an error.
+
 When a deny is wrong, you can get past it by typing in your own prompt: `override <guard> <reason>` lifts the next deny from the guard the message names, and is logged; `adhoc` lets a session edit and commit without joining a run. Claude cannot grant either. Each stage of `implement` also ends its session: start the fresh one it offers.
 
 Codex is being added alongside it, as an opt-in, with a smaller set of guarantees. Probed against Codex 0.179.0 in unattended runs: direct edits, shell commands, commits and pushes can be stopped by hooks; approval before an outward action is not supported, so a guard that asks can only deny or allow there; session identity, isolated grading and transcript access are advisory. In supervised Desktop sessions on the same version, the [opt-in guards](#opt-in-to-codex-guards) stopped edits, shell writes, commits and pushes. The full table, with how to reproduce it, is in [decisions.md](decisions.md#what-codex-01790-can-enforce-68).
@@ -272,15 +317,20 @@ If a guard stops firing, a link breaks or a hook entry goes missing, run `python
 
 ### Remove
 
-To remove Jig, run `./uninstall.sh --dry-run`, then `./uninstall.sh`. It removes the links that point into the core or an installed pack, the hook entries `hooks.py` recorded, the `preferences.md` import and the `workflow-*` record files. It keeps `skills-backup/` and `agents-backup/`, and never touches a repository's settings, verification skill or run data.
+To remove Jig, run `./uninstall.sh --dry-run`, then `./uninstall.sh`. It removes the links that point into the core or an installed pack, the hook entries `hooks.py` recorded, the `preferences.md` import, the `workflow-*` record files and `guard-errors.log`. It keeps `skills-backup/` and `agents-backup/`, and never touches a repository's settings, verification skill or run data.
+
+It also removes the `jig` program from `~/.jig/bin` (or `JIG_BIN_DIR`) if `install.sh` put it there and it hasn't changed since. Every Claude home shares that one program, so uninstalling a second Claude home removes it for the first too; run `./install.sh` for the home you keep to get it back.
 
 ## Jig 2.0 (unreleased)
 
-Everything here is planned and not in a release. Do not rely on it. Each entry's issue will write the real section when it ships, replacing the entry.
+Nothing here is in a release, so do not rely on it. The `jig` commands are built and tested in the repository, but no release carries the program yet, so `install.sh` doesn't install it, and no skill or hook calls it. Each entry's issue will write the real section when it ships, replacing the entry.
 
-- **`jig status`: read a run from any worktree (#73).** A read-only command that shows an existing run from a prebuilt or locally built executable.
-- **`jig grill`: start a grill from the terminal (#77).** The same design interview as the `grill-me` skill, started from a shell or from a running Claude session.
-- **`jig init` and `jig doctor`: install a verified binary (#79).** Setup and diagnosis without a Rust toolchain.
+- **`jig status`: read a run from any worktree (#73).** Will show an existing run from any of its worktrees and write nothing.
+- **`jig check`: run a pack's own check, in any language (#76).** A pack will list its checks and a project will pick the ones it uses. The contract and a walkthrough for pack authors are in [pack-checks.md](pack-checks.md).
+- **`jig claim`: start a ticket safely (#74).** Will give a ticket of a spec run its branch and worktree, and finish the job when an earlier try was interrupted.
+- **`jig brief`: see what a stage's session starts from (#108).** Will show the agreed criteria, the plan, what is done and the open questions, read from the run's saved files, with the size and every source listed first.
+- **`jig grill`: start a grill from the terminal (#77).** Will open the same design interview as the `grill-me` skill in your terminal, on the host you pick, or in the session you run it from. The skill itself will never need the command. `jig launch` will run one brief unattended on either host.
+- **`jig init` and `jig doctor`: install a verified binary (#79).** Once a release carries the `jig` program, `install.sh` will check and install it without a Rust toolchain. `jig init` will write a repository's settings, and `jig doctor` will name each problem with its fix.
 - **Upgrade a legacy installation (#80).** A versioned migration with a dry run, backup, verification and rollback, keeping packs, safeguards, history and autonomy.
 - **Opt-in Codex workflow (#69).** The verified subset of Jig from Codex alongside an existing Claude installation, with explicit enforcement limits. See [Hosts](#hosts).
 
@@ -294,7 +344,7 @@ Each command and where it is explained.
 | `./update.sh [--dry-run]` | Moves the core to the latest release and reinstalls with your packs. | [Update](#update) |
 | `./uninstall.sh [--dry-run]` | Removes what `install.sh` added. | [Remove](#remove) |
 | `python3 scripts/doctor.py` | Checks hook registration and replays guarded calls. | [Check the guards](#check-the-guards) |
-| `python3 ~/.claude/skills/setup-workflow/scripts/settings.py check` | Checks a repository's `.claude/workflow.json`. | [Set up a repository](#set-up-a-repository) |
+| `python3 ~/.claude/skills/setup-workflow/scripts/settings.py check` | Checks a repository's settings. | [Set up a repository](#set-up-a-repository) |
 
 ## The core skills today
 

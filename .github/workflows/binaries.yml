@@ -1,0 +1,142 @@
+# Build the jig binary for each platform, attest who built it, and install it on each platform.
+# Nothing is published: the results are this run's `candidate` artifact. Run it on a release tag
+# (`gh workflow run binaries.yml --ref vX.Y.Z`) for binaries scripts/binary.py will accept.
+name: Binaries
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/binaries.yml
+      - Cargo.*
+      - src/**
+      - install.sh
+      - scripts/binary.py
+      - tests/fixtures/candidate-gh.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  JIG_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('v0.0.0-{0}', github.sha) }}
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          # Off while GitHub has no macOS runners free. To turn macOS back on, uncomment these,
+          # expect 4 checksums in `attest`, and add both runners to `install`.
+          # - platform: macos-x86_64
+          #   runner: macos-15-intel
+          #   target: x86_64-apple-darwin
+          # - platform: macos-arm64
+          #   runner: macos-latest
+          #   target: aarch64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Check out the code (actions/checkout v4.4.0)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Install Rust (dtolnay/rust-toolchain stable of 2026-12-10)
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+        with:
+          targets: ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Name the binary and check its version
+        run: |
+          mkdir dist
+          cp "target/${{ matrix.target }}/release/jig" "dist/jig-$JIG_VERSION-${{ matrix.platform }}"
+          test "$("dist/jig-$JIG_VERSION-${{ matrix.platform }}" --version)" = "jig $JIG_VERSION"
+      - name: Save the binary (actions/upload-artifact v7.0.2)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: binary-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+
+  attest:
+    needs: build
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Fetch the binaries (actions/download-artifact v8.0.2)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: binary-*
+          path: dist
+          merge-multiple: true
+      - name: Write the checksums of every binary
+        working-directory: dist
+        run: |
+          sha256sum jig-* > SHA256SUMS
+          cat SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" = 2
+      - name: Attest who built them (actions/attest v4.2.2)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: dist/jig-*
+      - name: Save the candidate (actions/upload-artifact v7.0.2)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: candidate
+          path: dist/*
+
+  install:
+    needs: attest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CANDIDATE: ${{ github.workspace }}/candidate
+    steps:
+      - name: Check out the code (actions/checkout v4.4.0)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Fetch the candidate (actions/download-artifact v8.0.2)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: candidate
+          path: candidate
+      - name: Check this is the commit GitHub attested, on a pull request its merge commit
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install it into an empty home, checked by the real gh
+        run: |
+          REAL_GH="$(command -v gh)"
+          export REAL_GH HOME="$RUNNER_TEMP/home"
+          mkdir -p "$HOME" "$RUNNER_TEMP/path"
+          cp tests/fixtures/candidate-gh.sh "$RUNNER_TEMP/path/gh"
+          export PATH="$RUNNER_TEMP/path:$PATH"
+          git tag -f "$JIG_VERSION"
+          ./install.sh --owner no
+          test "$("$HOME/.jig/bin/jig" --version)" = "jig $JIG_VERSION"
+          git init -q "$RUNNER_TEMP/app"
+          (cd "$RUNNER_TEMP/app" && "$HOME/.jig/bin/jig" init --checks true --tracker github)
+          "$HOME/.jig/bin/jig" doctor
+      - name: Refuse a swapped binary and keep the good one
+        run: |
+          REAL_GH="$(command -v gh)"
+          export REAL_GH HOME="$RUNNER_TEMP/home" PATH="$RUNNER_TEMP/path:$PATH"
+          good="$(cat "$HOME/.jig/bin/jig.sha256")"
+          name="${good#*  }"
+          echo swapped >> "candidate/$name"
+          (cd candidate && shasum -a 256 jig-* > SHA256SUMS)
+          echo "0000  $name" > "$HOME/.jig/bin/jig.sha256"
+          if ./install.sh > out.txt; then cat out.txt; exit 1; fi
+          grep "REJECTED .*attestation" out.txt
+          test "$("$HOME/.jig/bin/jig" --version)" = "jig $JIG_VERSION"
+          test "$(shasum -a 256 < "$HOME/.jig/bin/jig" | cut -d' ' -f1)" = "${good%% *}"

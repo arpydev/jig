@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
 HOOKS = Path(__file__).resolve().parents[1] / "hooks"
+sys.path.insert(1, str(HOOKS))
 
 
 class IdentityError(ValueError):
@@ -33,21 +34,32 @@ def registered_project():
 def check_registration(project, registered):
     from codex_events import Refused
     from codex_setup import check_packs, revision
+    import resolve
 
     check_packs()
     if revision() != registered:
         raise Refused("Stale Jig registration. Run codex_setup.py update, then review /hooks.")
-    if not (Path(project) / ".claude/workflow.json").is_file():
+    if not resolve.settings_files(project):
         raise ValueError("Missing project settings")
 
 
-def covers(run, project, path):
+def covers(project, path):
+    import resolve
+
     if project:
-        return run["main_checkout"](path) == project
-    return run["settings"](path) != (None, None)
+        return resolve.main_checkout(path) == project
+    return resolve.for_guard(path).root is not None
 
 
-def patched_from_outside(run, project, data):
+def run_data_folder(path):
+    import resolve
+
+    found = resolve.for_guard(path)
+    folder = found.root and resolve.run_data(found.root, found.settings)
+    return os.path.realpath(folder) if folder else None
+
+
+def patched_from_outside(project, data):
     if data.get("tool_name") != "apply_patch":
         return False
     from codex_events import patch_targets
@@ -55,8 +67,8 @@ def patched_from_outside(run, project, data):
     run_data = None
     if project:
         with contextlib.suppress(OSError, ValueError, AttributeError):
-            run_data = run["run_data"](*run["settings"](project))
-    return any(covers(run, project, target) or run_data and target.resolve().is_relative_to(run_data)
+            run_data = run_data_folder(project)
+    return any(covers(project, target) or run_data and target.resolve().is_relative_to(run_data)
                for target in patch_targets(data))
 
 
@@ -123,10 +135,11 @@ def normalize(data):
     if not re.fullmatch(r"[\w.-]+", data["session_id"]) or not Path(data["cwd"]).is_absolute():
         raise ValueError("Invalid session or directory")
     os.chdir(data["cwd"])
-    run = runpy.run_path(str(HOOKS / "run-guard.py"))
+    import resolve
+
     project, registered = registered_project()
-    if not covers(run, project, data["cwd"]):
-        if patched_from_outside(run, project, data):
+    if not covers(project, data["cwd"]):
+        if patched_from_outside(project, data):
             from codex_events import Refused
             raise Refused("Patch this project from its own folder.")
         return []
@@ -134,14 +147,12 @@ def normalize(data):
 
     if project:
         check_registration(project, registered)
-    root, settings = run["settings"](data["cwd"])
-    if not isinstance(settings, dict):
-        raise ValueError("Invalid project settings")
-    directory = run["run_data"](root, settings)
+    data["_warning"] = resolve.for_guard(data["cwd"]).warning
+    directory = run_data_folder(data["cwd"])
     data["_directory"] = directory
     data["_runs"] = joined_runs(directory, data["session_id"]) if directory else {}
     data["_resume"] = resume_note(data["_runs"])
-    check_controls(run["claude_home"]())
+    check_controls(resolve.claude_home())
     data["_supervised"] = bool(data.get("agent_id") or data.get("agent_type") or data.get("tool_name") in (SPAWN, WAIT))
     return [data] if data["_supervised"] else tool_actions(data)
 
@@ -160,7 +171,9 @@ def run_guard(name, data):
             if error.code != 0 or name != "zsh":
                 raise RuntimeError(name) from error
     if output.getvalue():
-        result = json.loads(output.getvalue())["hookSpecificOutput"]
+        result = json.loads(output.getvalue()).get("hookSpecificOutput")
+        if not result:
+            return None
         if result["permissionDecision"] not in ("deny", "ask"):
             raise ValueError(name)
         reason = result["permissionDecisionReason"] or name
@@ -235,7 +248,6 @@ class Overrides:
     """Lend the developer's one-use overrides while a call is judged. Spend them only when it goes ahead."""
 
     def __init__(self):
-        sys.path.insert(0, str(HOOKS))
         import override
 
         self.shared = override
@@ -325,20 +337,21 @@ def respond(reason, data):
     next_step = WORKER_NEXT
     if not data.get("agent_id"):
         next_step = f"Stop and hand off to Claude for review. No approval granted.{data.get('_resume', '')}"
+    out = {"systemMessage": data["_warning"]} if data.get("_warning") else {}
     if reason and event in ("SessionStart", "UserPromptSubmit", "PostToolUse"):
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": reason}}))
+        out["hookSpecificOutput"] = {"hookEventName": event, "additionalContext": reason}
     elif reason:
-        print(json.dumps({"hookSpecificOutput": {
-            "hookEventName": "PreToolUse", "permissionDecision": "deny",
-            "permissionDecisionReason": f"{reason} {next_step}"
-        }}))
+        out["hookSpecificOutput"] = {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                     "permissionDecisionReason": f"{reason} {next_step}"}
+    if out:
+        print(json.dumps(out))
 
 
 def main():
     data = {}
     try:
         payload = json.load(sys.stdin)
-        data = dict(payload, _resume="")
+        data = dict(payload, _resume="", _warning=None)
         actions = normalize(data)
         reason = evaluate(actions)
     except IdentityError as error:

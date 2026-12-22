@@ -42,6 +42,11 @@ LOCAL = {
 
 
 PACKAGE_DEPTH = 3
+NO_TOOL = 3
+
+
+class NoTool(Exception):
+    """No tool for a language, or one that doesn't work; the message says why. Commands exit with NO_TOOL."""
 
 
 def local(folder, language):
@@ -78,26 +83,25 @@ def installed(start, language):
 
 def chosen(root, language):
     """The saved ast.<language>, or None when there are no settings or no such key; a broken file fails."""
-    if not os.path.exists(os.path.join(root, settings.SETTINGS)):
+    if not settings.settings_path(root):
         return None
     saved = settings.load(root).get("ast", {})
     return saved.get(language) if isinstance(saved, dict) else None
 
 
-def find(root, start, language):
+def pick(root, start, language):
+    """The tool to use; with none or several, the exit `find` documents."""
     choice = chosen(root, language)
     if choice:
         in_repo = os.path.join(root, choice)
-        print(in_repo if os.path.exists(in_repo) else choice)
-        return
+        return in_repo if os.path.exists(in_repo) else choice
     found = installed(start, language)
     if len(found) == 1:
-        print(found[0])
-        return
+        return found[0]
     if found:
         print("\n".join(found))
         fail(f"several {language} AST tools are installed; ask the developer which to use, then save it", 2)
-    fail(f"no {language} AST tool found; suggest candidates, ask the developer to pick one, then save it", 3)
+    raise NoTool(f"no {language} AST tool found; suggest candidates, ask the developer to pick one, then save it")
 
 
 def main(argv):
@@ -108,7 +112,10 @@ def main(argv):
         del argv[i:i + 2]
     root = settings.main_checkout(repo)
     if len(argv) == 2 and argv[0] == "find":
-        find(root, repo, argv[1].lower())
+        try:
+            print(pick(root, repo, argv[1].lower()))
+        except NoTool as missing:
+            fail(missing, NO_TOOL)
     elif len(argv) == 2 and argv[0] == "installed":
         for tool in installed(repo, argv[1].lower()):
             print(tool)

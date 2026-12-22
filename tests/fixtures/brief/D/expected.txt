@@ -1,0 +1,53 @@
+Brief for 7, stage D (review phase): 526 of 12000 bytes
+
+Sources:
+- run: {runs}/7-implement.json
+- criteria: 29 bytes, "Agreed understanding" in {runs}/7-handoff.md
+- plan: 59 bytes, "Plan" in {runs}/7-handoff.md
+- done: 24 bytes, "Done so far" in {runs}/7-handoff.md
+- sections: 21 bytes, "Read first" in {runs}/7-handoff.md
+- sections: 18 bytes, "Not tested" in {runs}/7-verify.md
+- reference: 36 bytes, {skills}/implement/references/review.md
+- handoff: 29 bytes, the rest of {runs}/7-handoff.md
+
+---
+
+# 7: stage D, from the review phase
+
+Branch claude/7-greeting in worktree /work/7. The run is at the review phase.
+
+# Acceptance criteria as agreed
+
+- AC1: `greet` says the name.
+
+# Plan
+
+| Change | Why |
+|---|---|
+| `greet()` takes a name | AC1 |
+
+# Done so far
+
+- Build and verify pass.
+
+# Sections this stage needs
+
+## Read first
+
+src/greet.rs, `greet`
+
+## Not tested
+
+- Names over 1 KB.
+
+# Reference for the review phase
+
+# Review reference
+
+Review it fresh.
+
+# Decisions and open questions
+
+## Next
+
+Review, then the PR.
