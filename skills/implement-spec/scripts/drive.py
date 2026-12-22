@@ -455,8 +455,7 @@ def cmd_next(run):
 
 
 def cmd_worktree(run, tid):
-    s = run.load()
-    t = run.ticket(tid)
+    s, t = run.load(), run.ticket(tid)
     why = schedule.refusal(s["tickets"], tid, run.implementers())
     if why:
         fail(why)
@@ -467,6 +466,7 @@ def cmd_worktree(run, tid):
     if not awaiting_bootstrap(s, tid):
         setup_worktree(run, wt)
     t.update(status="running", branch=branch, worktree=wt, baseCommit=tip)
+    t.pop("claim", None)
     run.save()
     print(f"{tid}: worktree {wt} on {branch} at {tip[:7]}. Start its implementer there, then "
           f"`drive.py started {run.spec} {tid} --agent <id>`")

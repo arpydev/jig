@@ -51,7 +51,10 @@ def read_marker(session):
     try:
         with open(marker_path(session)) as f:
             return json.load(f)
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:
+        claude_events.note("run-guard", error, f"{session}.json: ")
         return {}
 
 

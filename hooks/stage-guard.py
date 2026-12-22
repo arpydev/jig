@@ -34,14 +34,14 @@ SUFFIX = "-implement.json"
 
 
 def ticket_runs(runs):
-    """(ticket, state) for each ticket run in the folder; a state file that isn't JSON is passed over."""
+    """(ticket, state) for each ticket run in the folder; a state file that isn't JSON is noted and passed over."""
     found = []
     for path in glob.glob(os.path.join(glob.escape(runs), "*" + SUFFIX)):
         try:
             with open(path) as f:
                 found.append((os.path.basename(path)[:-len(SUFFIX)], json.load(f)))
-        except (OSError, ValueError):
-            continue
+        except (OSError, ValueError) as error:
+            claude_events.note("stage-guard", error, f"{os.path.basename(path)}: ")
     return found
 
 

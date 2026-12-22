@@ -7,7 +7,8 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DRIVER_TEST = "test_drive.DriveTest.test_brief_names_the_next_pending_step_for_a_fresh_session"
+SESSION_TESTS = ["test_drive.DriveTest.test_brief_names_the_next_pending_step_for_a_fresh_session",
+                 "test_stage.StartTest.test_needs_a_session_id"]
 UNINSTALLS = ["test_setup_workflow.UninstallTest.test_removes_core_and_pack_links_and_keeps_your_own",
               "test_install.Lifecycle.test_uninstall_keeps_unrelated_settings"]
 
@@ -36,14 +37,15 @@ class DevelopersBinary(unittest.TestCase):
 
 
 class DevelopersSession(unittest.TestCase):
-    def test_the_driver_tests_do_not_join_it(self):
-        with tempfile.TemporaryDirectory() as home:
-            ran = subprocess.run([sys.executable, "-m", "unittest", DRIVER_TEST], cwd=HERE, text=True,
-                                 capture_output=True, stdin=subprocess.DEVNULL,
-                                 env=dict(os.environ, HOME=home, CLAUDE_HOME=home, JIG_SESSION_ID="developers",
-                                          CLAUDE_CODE_SESSION_ID="developers"))
-            self.assertEqual(ran.returncode, 0, ran.stderr)
-            self.assertFalse(os.path.exists(os.path.join(home, "run-sessions")), "the driver tests joined it")
+    def test_the_driver_and_stage_tests_do_not_join_it(self):
+        for test in SESSION_TESTS:
+            with self.subTest(test=test), tempfile.TemporaryDirectory() as home:
+                ran = subprocess.run([sys.executable, "-m", "unittest", test], cwd=HERE, text=True,
+                                     capture_output=True, stdin=subprocess.DEVNULL,
+                                     env=dict(os.environ, HOME=home, CLAUDE_HOME=home, JIG_SESSION_ID="developers",
+                                              CLAUDE_CODE_SESSION_ID="developers"))
+                self.assertEqual(ran.returncode, 0, ran.stderr)
+                self.assertFalse(os.path.exists(os.path.join(home, "run-sessions")), f"{test} joined it")
 
 
 if __name__ == "__main__":

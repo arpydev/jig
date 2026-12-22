@@ -81,6 +81,14 @@ class Recovery(test_claim.ClaimRepo):
         self.advance()
         self.assertNotIn("interrupted", self.recovered())
 
+    def test_drive_worktree_taking_the_ticket_over_leaves_no_claim(self):
+        self.start()
+        self.crash(DIE)
+        self.assertIn("claim", self.ticket())
+        self.ok("worktree", "s1", "1")
+        self.assertEqual(self.ticket()["status"], "running")
+        self.assertNotIn("claim", self.ticket())
+
     def test_a_crash_between_the_branch_and_the_worktree_uses_the_branch(self):
         self.start()
         self.crash(f'"{GIT}" branch claude/s1-1 claude/s1\n{DIE}')

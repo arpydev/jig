@@ -15,7 +15,7 @@
     "tests/test_grade_run.py": 543,
     "tests/test_hooks.py": 1001,
     "tests/test_setup_workflow.py": 247,
-    "tests/test_stage.py": 313,
+    "tests/test_stage.py": 312,
     "tests/test_status_flow.py": 13,
     "tests/test_timing.py": 333,
     "tests/test_track_record.py": 40

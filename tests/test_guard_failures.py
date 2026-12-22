@@ -96,6 +96,30 @@ class Failures(test_resolve.Project):
         self.assert_one_line(self.send("stage", self.event()), "stage", "AttributeError at policy.py:")
         self.assert_one_line(self.send("run", self.event()), "run", "AttributeError at policy.py:")
 
+    def test_a_state_or_marker_file_that_is_not_json_is_named_and_passed_over(self):
+        self.put(test_resolve.LEGACY)
+        self.assertEqual(self.send("run", self.event(tool_input={"command": "ls"})), [])
+        for guard, folder, name in (("stage", self.runs, "7-implement.json"),
+                                    ("run", os.path.join(self.home, "run-sessions"), "s1.json")):
+            with self.subTest(guard=guard):
+                os.makedirs(folder)
+                with open(os.path.join(folder, name), "w") as f:
+                    f.write(f"{{ {SECRET}")
+                self.assert_one_line(self.send(guard, self.event(tool_input={"command": "ls"})), guard,
+                                     f"{name}: JSONDecodeError at {guard}-guard.py:")
+
+    def test_a_broken_state_file_does_not_hide_another_tickets_stage(self):
+        self.put(test_resolve.LEGACY)
+        os.makedirs(self.runs)
+        with open(os.path.join(self.runs, "7-implement.json"), "w") as f:
+            f.write("{")
+        with open(os.path.join(self.runs, "8-implement.json"), "w") as f:
+            json.dump({"phase": "build", "sessions": ["s1"], "ended_sessions": ["s1"], "stay": []}, f)
+        r = subprocess.run([sys.executable, "-I", os.path.join(test_resolve.HOOKS, "stage-guard.py")], input=self.event(),
+                           cwd=self.root, env=self.env, capture_output=True, text=True, check=True)
+        self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(len(self.logged()), 1)
+
     def test_tool_input_of_the_wrong_shape_is_noted_by_the_guards_that_read_it(self):
         self.put(test_resolve.LEGACY)
         for guard, tool in (("run", "Bash"), ("docs", "Write"), ("git", "Bash"), ("outbound", "Bash"), ("comment", "Write")):
