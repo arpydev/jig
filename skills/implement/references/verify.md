@@ -4,6 +4,8 @@ The goal is evidence per acceptance criterion from the running system, plus an h
 
 Verify in the developer's own environment. A deploy anywhere else belongs to the deploy phase and its `gate outward`.
 
+If a check needs a browser and the session has no browser pane, say so before verifying: the developer can start a session that has one, and no script can tell which tools a session holds.
+
 ## Scenarios
 
 - Cover each acceptance criterion, its negative path (flag off, opt-out, missing data) and multiples (several items, several matches).
