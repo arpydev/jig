@@ -12,6 +12,12 @@ import tempfile
 
 GUARD = Path(__file__).resolve().with_name("codex_guard.py")
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")
+TRUSTED_SKILLS = ("diagram", "grade-run", "implement", "implement-spec", "knowledge-map", "retro", "setup-workflow")
+LIMITS = """Codex can't do these here, so the developer or Claude does them:
+- approval before an outward action: denied, never asked
+- commits and pushes, running checks, and any other shell write: denied
+- shell commands run from outside the project folder: not checked
+- unattended runs, and workers beyond one supervised reader: blocked"""
 
 
 def project_root():
@@ -44,6 +50,9 @@ def revision():
     hooks = GUARD.parents[1] / "hooks"
     sources = [GUARD, Path(__file__), GUARD.with_name("codex_events.py"), GUARD.with_name("codex_workers.py"), hooks / "hooks.json"]
     sources.extend(hooks / name for name in json.loads(sources[-1].read_text())["files"])
+    for skill in TRUSTED_SKILLS:
+        scripts = GUARD.parents[1] / "skills" / skill / "scripts"
+        sources.extend(sorted(path for path in scripts.glob("*") if path.suffix in (".py", ".mjs")))
     digest = hashlib.sha256()
     for source in sources:
         digest.update(source.read_bytes())
@@ -162,7 +171,6 @@ def doctor(config, root):
         replay_worker(Path(tmp), env)
     print("Registration and offline replay passed.")
     print("Supervised worker offline replay passed.")
-    print("Supervised read-only worker verified in a disposable Desktop project.")
     print("Live delivery in this session is unchecked. Review /hooks in a fresh session.")
     sys.exit("Unattended automation blocked.")
 
@@ -192,6 +200,8 @@ def main():
     configure(config, root, action == "remove")
     save(path, config)
     print(f"{action} {root} in {path}. Review /hooks in a fresh Codex session. Delivery unverified.")
+    if action != "remove":
+        print(LIMITS)
 
 
 if __name__ == "__main__":

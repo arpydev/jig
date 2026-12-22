@@ -1,0 +1,204 @@
+"""What Codex may touch, and when the developer's one-use override is spent."""
+from concurrent.futures import ThreadPoolExecutor
+import fcntl
+import json
+import re
+import subprocess
+import threading
+import time
+import unittest
+
+import test_codex_guard
+from test_codex_guard import SCRIPT
+
+
+STAGE = SCRIPT.parents[1] / "skills/implement/scripts/stage.py"
+SESSION = '--session "$CODEX_THREAD_ID"'
+
+
+def patch(*body):
+    return "\n".join(["*** Begin Patch", *body, "*** End Patch"])
+
+
+def add(path, line="+x = 1"):
+    return patch(f"*** Add File: {path}", line)
+
+
+class CodexLimits(test_codex_guard.GuardBase):
+    def setUp(self):
+        super().setUp()
+        self.log = self.root / "overrides.jsonl"
+        self.env["JIG_OVERRIDES_LOG"] = str(self.log)
+        self.runs = self.repo / "data/runs"
+        self.runs.mkdir(parents=True)
+
+    def git(self, *args):
+        subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", *args],
+                       cwd=self.repo, check=True, capture_output=True)
+
+    def edit(self, text, **fields):
+        return self.call(text, "apply_patch", **fields)
+
+    def refused(self, text, **fields):
+        return self.denied(text, "apply_patch", **fields)
+
+    def say(self, prompt):
+        self.call(event="UserPromptSubmit", prompt=prompt)
+
+    def uses(self):
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def state(self, **fields):
+        owner = {"host": "codex", "worktree": str(self.repo)} | fields.pop("owner", {})
+        (self.runs / "ex-implement.json").write_text(json.dumps({"sessions": ["parent"], "owner": owner} | fields))
+
+    def test_patches_from_outside_the_project(self):
+        self.say("adhoc")
+        outside = dict(cwd=str(self.root))
+        moved = patch("*** Update File: a.py", "*** Move to: project/a.py", "@@", "+x = 1")
+        for text in (add("project/a.py"), add(self.repo / "a.py"), moved):
+            self.assertIn("own folder", self.refused(text, **outside))
+        self.assertEqual(self.edit(add("elsewhere/a.py"), **outside), {})
+        self.assertEqual(self.edit("not a patch", **outside), {})
+        self.assertEqual(self.call(tool="apply_patch", tool_input={}, **outside), {})
+
+    def test_the_stage_end_can_be_written_from_a_linked_worktree(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "initial")
+        self.git("worktree", "add", "-q", "../linked", "-b", "topic")
+        linked = self.root / "linked"
+        env = {key: value for key, value in self.env.items() if key != "CLAUDECODE"}
+
+        def stage(*args):
+            return subprocess.run(["python3", STAGE, *args, "--session", "parent"], cwd=linked, env=env,
+                                  capture_output=True, text=True)
+
+        started = stage("start", "ex")
+        self.assertEqual(started.returncode, 0, started.stderr)
+        state = self.runs / "ex-implement.json"
+        state.write_text(json.dumps(json.loads(state.read_text()) | {"phase": "build", "stage": "B"}))
+        advance = f"python3 {STAGE} advance ex deploy {SESSION} --to codex"
+        (self.runs.parent / "grades.md").write_text("**Current autonomy level: 1.**")
+        self.assertEqual(self.call(advance, cwd=str(linked)), {})
+        result = stage("advance", "ex", "deploy", "--to", "codex")
+        named = re.search(r"Overwrite (\S+-handoff\.md)", result.stderr)
+        self.assertTrue(named, result.stdout + result.stderr)
+        self.assertEqual(self.edit(add(named.group(1), "+next"), cwd=str(linked)), {})
+        self.assertEqual(self.edit(add(self.runs / "ex.md", "+note"), cwd=str(linked)), {})
+        for name in ("other-handoff.md", "other.md", "ex-implement.json", "ex-review.md"):
+            self.assertIn("Outside working directory", self.refused(add(self.runs / name), cwd=str(linked)))
+        (self.runs / "ex.md").unlink()
+        (self.runs / "ex.md").symlink_to(self.root / "elsewhere.md")
+        self.assertIn("Outside working directory", self.refused(add(self.runs / "ex.md"), cwd=str(linked)))
+
+    def test_run_state_files_are_protected(self):
+        self.say("adhoc")
+        for name in ("s-state.json", "s-plan.json", "s-proof.json"):
+            self.assertIn("Protected run state", self.refused(add(f"data/runs/{name}", "+{}")))
+        self.state(phase="plan")
+        self.assertEqual(self.edit(add("data/runs/ex-plan.json", "+{}")), {})
+        self.assertEqual(self.edit(add("data/runs/ex-proof.json", "+{}")), {})
+        self.assertIn("Protected run state", self.refused(add("data/runs/ex-state.json", "+{}")))
+
+    def test_a_run_named_like_a_grade_cannot_write_that_grade(self):
+        self.say("adhoc")
+        self.state(phase="build")
+        (self.runs / "ex-implement.json").rename(self.runs / "ex-grade-implement.json")
+        self.assertIn("Protected run state", self.refused(add("data/runs/ex-grade.md", "+A")))
+        self.assertEqual(self.edit(add("data/runs/ex-grade-handoff.md", "+next")), {})
+
+    def test_padded_paths_are_refused(self):
+        self.say("adhoc")
+        self.assertIn("guard unavailable", self.refused(add(" a.py")))
+
+    def test_git_folder_is_protected(self):
+        self.say("adhoc")
+        self.assertIn("Outside working directory", self.refused(add(".git/hooks/pre-push", "+exit 0")))
+
+    def test_one_override_covers_one_whole_patch(self):
+        both = patch("*** Add File: a.py", "+x = 1", "*** Add File: b.py", "+y = 1")
+        self.say("override run-guard example")
+        self.assertEqual(self.edit(both), {})
+        self.assertEqual(len(self.uses()), 1)
+        self.assertIn("run-guard", self.refused(both))
+
+    def test_calls_sent_together_share_one_override(self):
+        self.say("override run-guard example")
+        allowed = []
+
+        def send(name):
+            allowed.append(self.edit(add(name)) == {})
+
+        calls = [threading.Thread(target=send, args=(f"{index}.py",)) for index in range(8)]
+        for call in calls:
+            call.start()
+        for call in calls:
+            call.join()
+        self.assertEqual((len(allowed), sum(allowed), len(self.uses())), (8, 1, 1))
+
+    def test_an_override_taken_while_a_call_waits_denies_it(self):
+        self.say("override run-guard example")
+        marker = self.home / "run-sessions/parent.json"
+        lock = marker.with_name("parent.json.lock")
+        with ThreadPoolExecutor() as pool, lock.open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            held.write("held")
+            held.flush()
+            waiting = pool.submit(self.refused, add("a.py"))
+            deadline = time.time() + 20
+            while lock.stat().st_size and not waiting.done() and time.time() < deadline:
+                time.sleep(0.01)
+            self.assertEqual(lock.stat().st_size, 0, "the call never reached the lock")
+            marker.write_text("{}")
+            fcntl.flock(held, fcntl.LOCK_UN)
+            self.assertIn("already used", waiting.result())
+        self.assertEqual(self.uses(), [])
+
+    def test_a_denied_call_keeps_the_override(self):
+        self.say("override run-guard example")
+        self.assertIn("Unsupported shell command", self.denied("git commit -m test"))
+        self.assertIn("comment-guard", self.refused(add("a.py", "+# note")))
+        self.assertEqual(self.uses(), [])
+        self.assertEqual(self.edit(add("a.py")), {})
+        self.assertEqual(len(self.uses()), 1)
+        self.assertIn("run-guard", self.refused(add("a.py")))
+
+    def test_the_start_command_names_its_session_flag(self):
+        self.assertIn('start ex --session "$CODEX_THREAD_ID"', self.denied(f"python3 {STAGE} start ex"))
+        self.assertNotIn("--session", self.denied("touch file"))
+
+    def test_only_the_owner_advances_from_its_worktree(self):
+        (self.runs.parent / "grades.md").write_text("**Current autonomy level: 1.**")
+        advance = f"python3 {STAGE} advance ex deploy {SESSION} --to codex"
+        self.state(phase="build")
+        self.assertEqual(self.call(advance), {})
+        for owner in ({"worktree": str(self.root / "linked")}, {"host": "claude"}):
+            self.state(phase="build", owner=owner)
+            self.assertIn("Unsupported workflow transition", self.denied(advance))
+        self.state(phase="build")
+        for skip in ("review --session parent --to claude", "review --session parent --to codex"):
+            self.assertIn("Unsupported workflow transition", self.denied(f"python3 {STAGE} advance ex {skip}"))
+
+    def test_a_worker_transcript_is_not_the_developer_session(self):
+        for marker in ("agent_id", "agent_nickname"):
+            meta = {"id": "parent", "source": "cli", marker: "worker"}
+            self.transcript.write_text(json.dumps({"type": "session_meta", "payload": meta}) + "\n")
+            self.assertIn("Unconfirmed session transcript", self.denied())
+
+    def test_a_missing_core_outbound_check_blocks(self):
+        checks = self.home / "hooks/outbound-checks"
+        checks.mkdir(parents=True)
+        for name in ("public-push", "knowledge", "brevity"):
+            (checks / f"{name}.py").write_text("")
+        self.assertEqual(self.call(), {})
+        (checks / "brevity.py").unlink()
+        self.assertIn("guard unavailable", self.denied())
+
+    def test_startup_reports_a_repository_off_its_default_branch(self):
+        self.git("checkout", "-q", "-b", "main")
+        self.git("commit", "-q", "--allow-empty", "-m", "initial")
+        self.git("checkout", "-q", "-b", "topic")
+        self.assertIn("is on topic, not main", self.call(event="SessionStart")["additionalContext"])
+
+
+if __name__ == "__main__":
+    unittest.main()

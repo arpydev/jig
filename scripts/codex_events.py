@@ -9,53 +9,97 @@ import sys
 import tempfile
 
 
-def edits(data, directory):
-    lines = data["tool_input"]["command"].strip().splitlines()
+class Refused(Exception):
+    """A denial whose reason is safe to show."""
+
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.shown = reason
+
+
+def patch_targets(data):
+    """Every path a patch names, read loosely so a patch for another project never fails here."""
+    fields = data.get("tool_input")
+    text = fields.get("command") if isinstance(fields, dict) else None
+    if data["hook_event_name"] != "PreToolUse" or data.get("tool_name") != "apply_patch" or not isinstance(text, str):
+        return []
+    paths = re.findall(r"^\s*\*\*\* (?:(?:Add|Delete|Update) File|Move to): (.+)$", text, re.M)
+    return [Path(data["cwd"]) / path.strip() for path in paths]
+
+
+def section_body(kind, line, lines):
+    found = []
+    while line is not None and not line.startswith("*** "):
+        if kind == "Delete" or (kind == "Add" and not line.startswith("+")):
+            raise ValueError("Unexpected patch body")
+        if line and not line.startswith(("+", "-", " ", "@@")):
+            raise ValueError("Unknown patch line")
+        found.append(line)
+        line = next(lines, None)
+    if kind == "Update":
+        if not any(item.startswith(("+", "-")) for item in found):
+            raise ValueError("Empty update")
+        if line == "*** End of File":
+            line = next(lines, None)
+    return [item[1:] for item in found if item.startswith("+")], line
+
+
+def sections(command):
+    lines = command.strip().splitlines()
     if lines[0] != "*** Begin Patch" or lines[-1] != "*** End Patch":
         raise ValueError("Incomplete patch")
-    actions = []
-    sections = iter(lines[1:-1])
-    header = next(sections, None)
+    lines = iter(lines[1:-1])
+    header = next(lines, None)
     while header is not None:
         match = re.fullmatch(r"\*\*\* (Add|Delete|Update) File: (.+)", header)
         if not match:
             raise ValueError("Unknown patch section")
         kind, path = match.groups()
         paths = [path]
-        line = next(sections, None)
+        line = next(lines, None)
         if kind == "Update" and line and line.startswith("*** Move to: "):
             paths.append(line.removeprefix("*** Move to: "))
-            line = next(sections, None)
-        added = []
-        changed = False
-        while line is not None and not line.startswith("*** "):
-            if kind == "Delete" or (kind == "Add" and not line.startswith("+")):
-                raise ValueError("Unexpected patch body")
-            if line.startswith("+"):
-                added.append(line[1:])
-                changed = True
-            elif line.startswith("-"):
-                changed = True
-            elif line and not line.startswith((" ", "@@")):
-                raise ValueError("Unknown patch line")
-            line = next(sections, None)
-        if kind == "Update" and not changed:
-            raise ValueError("Empty update")
-        if line == "*** End of File" and kind == "Update":
-            line = next(sections, None)
-        header = line
+            line = next(lines, None)
+        added, header = section_body(kind, line, lines)
+        yield paths, "\n".join(added)
+
+
+def stage_files(data):
+    if not data["_directory"]:
+        return set()
+    runs = (Path(data["_directory"]) / "runs").resolve()
+    return {runs / f"{ticket}{suffix}" for ticket in data["_runs"] for suffix in ("-handoff.md", ".md")}
+
+
+def protected(name, runs):
+    if name == "grades.md" or name.endswith(("-grade.md", "-implement.json", "-state.json")):
+        return True
+    diagrams = {f"{ticket}-{kind}.json" for ticket in runs for kind in ("plan", "proof")}
+    return name.endswith(("-plan.json", "-proof.json")) and name not in diagrams
+
+
+def check_target(target, data):
+    if not target.strip() or target != target.strip():
+        raise ValueError("Ambiguous path")
+    resolved = Path(target).resolve()
+    guarded = protected(resolved.name, data["_runs"])
+    if resolved in stage_files(data) and not guarded:
+        return
+    if not resolved.is_relative_to(Path.cwd()) or ".git" in resolved.parts:
+        raise Refused("Outside working directory.")
+    if resolved.parts[-2:] == (".claude", "workflow.json"):
+        raise Refused("Project settings require developer review.")
+    directory = data["_directory"]
+    if directory and resolved.is_relative_to(Path(directory).resolve()) and guarded:
+        raise Refused("Protected run state.")
+
+
+def edits(data):
+    actions = []
+    for paths, added in sections(data["tool_input"]["command"]):
         for target in paths:
-            if not target.strip() or target != target.strip():
-                raise ValueError("Ambiguous path")
-            resolved = Path(target).resolve()
-            if not resolved.is_relative_to(Path.cwd()) or ".git" in resolved.parts:
-                raise ValueError("Outside working directory")
-            if resolved.parts[-2:] == (".claude", "workflow.json"):
-                raise ValueError("Project settings require developer review")
-            if directory and resolved.is_relative_to(Path(directory).resolve()):
-                if resolved.name == "grades.md" or resolved.name.endswith(("-grade.md", "-implement.json")):
-                    raise ValueError("Protected run state")
-            content = {"file_path": str(Path(target).absolute()), "new_string": "\n".join(added), "old_string": ""}
+            check_target(target, data)
+            content = {"file_path": str(Path(target).absolute()), "new_string": added, "old_string": ""}
             actions.append(dict(data, tool_name="Edit", tool_input=content))
     if not actions:
         raise ValueError("Empty patch")
@@ -114,23 +158,29 @@ def reminders(hooks, data):
     return "\n".join(messages)
 
 
-def session_matches(data):
-    path = data.get("transcript_path")
-    if not path:
-        return False
-    session = data["session_id"]
-    if "CODEX_THREAD_ID" not in os.environ:
-        home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-        try:
-            relative = Path(path).resolve(strict=True).relative_to((home / "sessions").resolve())
-        except (OSError, ValueError):
-            return False
-        if len(relative.parts) != 4 or not relative.match(f"rollout-*-{session}.jsonl"):
-            return False
+def session_meta(path, session):
+    """The rollout's opening record, or None when it belongs to another session."""
     with open(path) as stream:
         row = json.loads(stream.readline())
-    meta = row["payload"]
-    return (row["type"] == "session_meta" and meta["id"] == data["session_id"]
-            and meta["source"] in ("cli", "vscode")
-            and "subagent" not in str(meta.get("thread_source")).lower()
-            and not meta.get("agent_id") and not meta.get("agent_nickname"))
+    if row["type"] != "session_meta" or row["payload"]["id"] != session:
+        return None
+    return row["payload"]
+
+
+def in_sessions(path, session):
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    try:
+        relative = Path(path).resolve(strict=True).relative_to((home / "sessions").resolve())
+    except (OSError, ValueError):
+        return False
+    return len(relative.parts) == 4 and relative.match(f"rollout-*-{session}.jsonl")
+
+
+def session_matches(data):
+    path = data.get("transcript_path")
+    if not path or ("CODEX_THREAD_ID" not in os.environ and not in_sessions(path, data["session_id"])):
+        return False
+    meta = session_meta(path, data["session_id"])
+    return bool(meta and meta["source"] in ("cli", "vscode")
+                and "subagent" not in str(meta.get("thread_source")).lower()
+                and not meta.get("agent_id") and not meta.get("agent_nickname"))

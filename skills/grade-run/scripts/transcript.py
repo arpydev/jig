@@ -272,14 +272,19 @@ def session_files(run):
     return paths
 
 
+def expand_run(args):
+    if args[:1] != ["--run"]:
+        return args
+    if len(args) != 2:
+        sys.exit("Usage: transcript.py --run <run>")
+    try:
+        return session_files(args[1])
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        sys.exit(f"Cannot collect run evidence: {error}")
+
+
 def main(args):
-    if args[:1] == ["--run"]:
-        if len(args) != 2:
-            sys.exit("Usage: transcript.py --run <run>")
-        try:
-            args = session_files(args[1])
-        except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
-            sys.exit(f"Cannot collect run evidence: {error}")
+    args = expand_run(args)
     user_label = "DEVELOPER"
     if args and not args[-1].endswith(".jsonl"):
         user_label = args[-1]

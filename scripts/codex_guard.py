@@ -1,5 +1,6 @@
 """Translate Codex hook input to Jig decisions. Never execute the requested tool."""
 import contextlib
+import fcntl
 import io
 import json
 import os
@@ -20,63 +21,85 @@ class IdentityError(ValueError):
     pass
 
 
-def normalize(data):
-    from codex_events import edits, session_matches
+def registered_project():
+    args = sys.argv[1:]
+    if not args:
+        return None, None
+    if len(args) != 4 or args[0] != "--jig-project" or args[2] != "--revision":
+        raise ValueError("Unknown registration")
+    return args[1], args[3]
 
-    if not re.fullmatch(r"[\w.-]+", data["session_id"]) or not Path(data["cwd"]).is_absolute():
-        raise ValueError("Invalid session or directory")
-    os.chdir(data["cwd"])
-    run = runpy.run_path(str(HOOKS / "run-guard.py"))
-    if sys.argv[1:]:
-        if len(sys.argv) != 5 or sys.argv[1] != "--jig-project" or sys.argv[3] != "--revision":
-            raise ValueError("Unknown registration")
-        if run["main_checkout"](data["cwd"]) != sys.argv[2]:
-            return []
-        from codex_setup import revision, check_packs
-        check_packs()
-        if revision() != sys.argv[4]:
-            raise ValueError("Changed guard definitions")
-        if not (Path(sys.argv[2]) / ".claude/workflow.json").is_file():
-            raise ValueError("Missing project settings")
-    root, settings = run["settings"](data["cwd"])
-    if settings is None and root is None:
-        return []
-    if not isinstance(settings, dict):
-        raise ValueError("Invalid project settings")
-    if not root:
-        return []
-    data["_runs"] = {}
-    directory = run["run_data"](root, settings)
-    if directory:
-        for path in (Path(directory) / "runs").glob("*-implement.json"):
-            with path.open() as stream:
-                state = json.load(stream)
-                if not isinstance(state, dict):
-                    raise ValueError("Invalid stage")
-                if data["session_id"] in state.get("sessions", []):
-                    ticket = path.name.removesuffix("-implement.json")
-                    data["_runs"][ticket] = state
-                    branch = state.get("owner", {}).get("branch") or ""
-                    phase = state.get("phase", "")
-                    if (re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", ticket)
-                            and re.fullmatch(r"[\w./-]+", branch) and re.fullmatch(r"[a-z]+", phase)):
-                        data["_resume"] = (
-                            f" Resume {ticket} ({phase}, branch {branch}) in the recorded worktree. "
-                            f"After Jig hands ownership to Claude, run stage.py start {ticket} "
-                            f"and read {ticket}-handoff.md and {ticket}.md. Recheck the project gate.")
-    installed = Path(run["claude_home"]()) / "hooks/outbound-checks"
-    checks = Path(os.environ.setdefault("OUTBOUND_CHECKS_DIR", str(installed if installed.exists() else HOOKS / "outbound-checks")))
+
+def check_registration(project, registered):
+    from codex_setup import check_packs, revision
+
+    check_packs()
+    if revision() != registered:
+        raise ValueError("Changed guard definitions")
+    if not (Path(project) / ".claude/workflow.json").is_file():
+        raise ValueError("Missing project settings")
+
+
+def covers(run, project, path):
+    if project:
+        return run["main_checkout"](path) == project
+    return run["settings"](path) != (None, None)
+
+
+def patched_from_outside(run, project, data):
+    if data.get("tool_name") != "apply_patch":
+        return False
+    from codex_events import patch_targets
+
+    run_data = None
+    if project:
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            run_data = run["run_data"](*run["settings"](project))
+    return any(covers(run, project, target) or run_data and target.resolve().is_relative_to(run_data)
+               for target in patch_targets(data))
+
+
+def joined_runs(directory, session):
+    runs = {}
+    for path in (Path(directory) / "runs").glob("*-implement.json"):
+        with path.open() as stream:
+            state = json.load(stream)
+        if not isinstance(state, dict):
+            raise ValueError("Invalid stage")
+        if session in state.get("sessions", []):
+            runs[path.name.removesuffix("-implement.json")] = state
+    return runs
+
+
+def resume_note(runs):
+    note = ""
+    for ticket, state in runs.items():
+        branch = state.get("owner", {}).get("branch") or ""
+        phase = state.get("phase", "")
+        if (re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", ticket)
+                and re.fullmatch(r"[\w./-]+", branch) and re.fullmatch(r"[a-z]+", phase)):
+            note = (f" Resume {ticket} ({phase}, branch {branch}) in the recorded worktree. "
+                    f"After Jig hands ownership to Claude, run stage.py start {ticket} "
+                    f"and read {ticket}-handoff.md and {ticket}.md. Recheck the project gate.")
+    return note
+
+
+def check_controls(claude_home):
+    installed = Path(claude_home) / "hooks/outbound-checks"
+    bundled = HOOKS / "outbound-checks"
+    default = installed if installed.exists() else bundled
+    checks = Path(os.environ.setdefault("OUTBOUND_CHECKS_DIR", str(default)))
     if not checks.is_dir() or not (HOOKS / "override.py").is_file():
         raise ValueError("Missing Jig controls")
-    if checks in (installed, HOOKS / "outbound-checks"):
+    if checks in (installed, bundled):
         for name in ("public-push", "knowledge", "brevity"):
             if not (checks / f"{name}.py").is_file():
                 raise ValueError("Missing outbound check")
-    from codex_workers import SPAWN, WAIT
-    data["_supervised"] = bool(data.get("agent_id") or data.get("agent_type") or data.get("tool_name") in (SPAWN, WAIT))
-    if data["_supervised"]:
-        data["_directory"] = str(directory) if directory else None
-        return [data]
+
+
+def tool_actions(data):
+    from codex_events import edits, session_matches
+
     if "CODEX_THREAD_ID" in os.environ and data["session_id"] != os.environ["CODEX_THREAD_ID"]:
         raise IdentityError("Thread identity mismatch")
     if not session_matches(data):
@@ -84,7 +107,7 @@ def normalize(data):
     if data["hook_event_name"] in ("UserPromptSubmit", "PostToolUse", "SessionStart"):
         return [data]
     if data["hook_event_name"] == "PreToolUse" and data["tool_name"] == "apply_patch":
-        return edits(data, directory)
+        return edits(data)
     if data["hook_event_name"] != "PreToolUse" or not isinstance(data["tool_input"], dict):
         raise ValueError("Invalid tool")
     if data["tool_name"] == "Bash" and set(data["tool_input"]) - {"command", "description"}:
@@ -92,6 +115,33 @@ def normalize(data):
     if data["tool_name"] != "Bash" and not data["tool_name"].startswith("mcp__plugin_atlassian_atlassian__"):
         raise ValueError("Unsupported event")
     return [data]
+
+
+def normalize(data):
+    if not re.fullmatch(r"[\w.-]+", data["session_id"]) or not Path(data["cwd"]).is_absolute():
+        raise ValueError("Invalid session or directory")
+    os.chdir(data["cwd"])
+    run = runpy.run_path(str(HOOKS / "run-guard.py"))
+    project, registered = registered_project()
+    if not covers(run, project, data["cwd"]):
+        if patched_from_outside(run, project, data):
+            from codex_events import Refused
+            raise Refused("Patch this project from its own folder.")
+        return []
+    from codex_workers import SPAWN, WAIT
+
+    if project:
+        check_registration(project, registered)
+    root, settings = run["settings"](data["cwd"])
+    if not isinstance(settings, dict):
+        raise ValueError("Invalid project settings")
+    directory = run["run_data"](root, settings)
+    data["_directory"] = directory
+    data["_runs"] = joined_runs(directory, data["session_id"]) if directory else {}
+    data["_resume"] = resume_note(data["_runs"])
+    check_controls(run["claude_home"]())
+    data["_supervised"] = bool(data.get("agent_id") or data.get("agent_type") or data.get("tool_name") in (SPAWN, WAIT))
+    return [data] if data["_supervised"] else tool_actions(data)
 
 
 def run_guard(name, data):
@@ -119,6 +169,10 @@ def run_guard(name, data):
 
 SKILLS = HOOKS.parent / "skills"
 LEDGER = SKILLS / "grade-run/scripts/ledger.py"
+STAGE = SKILLS / "implement/scripts/stage.py"
+UNSUPPORTED = "Unsupported workflow transition"
+ADVANCES = {("build", "deploy", "codex"), ("build", "deploy", "claude"), ("build", "verify", "codex"),
+            ("build", "verify", "claude"), ("verify", "review", "claude")}
 
 
 def gate(name):
@@ -133,66 +187,116 @@ def gate(name):
     return "wait"
 
 
+def transition(action, operation, ticket, rest):
+    identity = ["--session", action["session_id"]]
+    if operation in ("start", "check"):
+        return None if rest == identity else UNSUPPORTED
+    state = action["_runs"].get(ticket, {})
+    owner = state.get("owner", {})
+    if operation != "advance" or owner.get("host") != "codex" or owner.get("worktree") != action["cwd"]:
+        return UNSUPPORTED
+    phase = state.get("phase")
+    target, flags, host = rest[0], rest[1:-1], rest[-1]
+    if phase == "deploy" and rest == ["verify", *identity]:
+        return None
+    if flags != [*identity, "--to"] or phase not in ("grill", "plan", "build", "verify"):
+        return UNSUPPORTED
+    name = phase if phase in ("grill", "plan") else "layer"
+    if gate(name) != "go":
+        return f"Project gate {name}: wait for the developer"
+    return None if (phase, target, host) in ADVANCES else UNSUPPORTED
+
+
+def session_hint(command):
+    match = re.search(r"stage\.py (start|check) ([A-Za-z0-9][\w.-]*)", command)
+    if not match:
+        return ""
+    return f'. Use python3 {STAGE} {match.group(1)} {match.group(2)} --session "$CODEX_THREAD_ID".'
+
+
 def checkpoint(action):
     command = action["tool_input"]["command"]
-    session = action["session_id"]
-    expanded = command.replace('"$CODEX_THREAD_ID"', session)
-    if re.fullmatch(r"[\w./' -]+", expanded):
-        args = shlex.split(expanded)
-        if (len(args) == 5 and args[:2] == ["python3", "-I"] and args[3] == "gate"
-                and Path(args[2]).resolve() == Path(__file__).resolve()):
-            return None
-        if (len(args) >= 6 and args[0] == "python3"
-                and Path(args[1]).resolve() == SKILLS / "implement/scripts/stage.py"
-                and re.fullmatch(r"[A-Za-z0-9][\w.-]*", args[3])):
-            operation, ticket = args[2:4]
-            identity = ["--session", session]
-            if operation in ("start", "check") and args[4:] == identity:
-                return None
-            state = action["_runs"].get(ticket, {})
-            owner = state.get("owner", {})
-            if (operation != "advance" or owner.get("host") != "codex"
-                    or owner.get("worktree") != action["cwd"]):
-                return "Unsupported workflow transition"
-            phase = state.get("phase")
-            if phase == "deploy" and args[4:] == ["verify", *identity]:
-                return None
-            if len(args) == 9 and args[5:8] == [*identity, "--to"]:
-                if phase in ("grill", "plan", "build", "verify"):
-                    name = phase if phase in ("grill", "plan") else "layer"
-                    if gate(name) != "go":
-                        return f"Project gate {name}: wait for the developer"
-                    if phase == "build" and args[4] in ("deploy", "verify") and args[8] in ("codex", "claude"):
-                        return None
-                    if phase == "verify" and args[4] == "review" and args[8] == "claude":
-                        return None
-            return "Unsupported workflow transition"
+    expanded = command.replace('"$CODEX_THREAD_ID"', action["session_id"])
+    args = shlex.split(expanded) if re.fullmatch(r"[\w./' -]+", expanded) else []
+    if (len(args) == 5 and args[:2] == ["python3", "-I"] and args[3] == "gate"
+            and Path(args[2]).resolve() == Path(__file__).resolve()):
+        return None
+    if (len(args) >= 6 and args[0] == "python3" and Path(args[1]).resolve() == STAGE
+            and re.fullmatch(r"[A-Za-z0-9][\w.-]*", args[3])):
+        reason = transition(action, args[2], args[3], args[4:])
+        return reason + session_hint(command) if reason == UNSUPPORTED else reason
     if not re.fullmatch(r"(pwd|git (status|diff|log)|(?:ls|cat|head|tail|rg)(?: [\w./][\w./-]*)*)", command):
-        return "Unsupported shell command"
+        return "Unsupported shell command" + session_hint(command)
 
 
-def evaluate(actions):
+class Overrides:
+    """Lend the developer's one-use overrides while a call is judged. Spend them only when it goes ahead."""
+
+    def __init__(self):
+        sys.path.insert(0, str(HOOKS))
+        import override
+
+        self.shared = override
+        self.spend_one = override.lifted
+        self.lent = {}
+        override.lifted = self.lend
+
+    def lend(self, data, guard, rule):
+        if data.get("agent_id") or data.get("agent_type") or self.shared.PROTECTED & {guard, rule}:
+            return False
+        if guard not in self.lent:
+            if not self.shared.pending(data["session_id"], guard):
+                return False
+            self.lent[guard] = (data, guard, rule)
+        return True
+
+    def spend(self, session):
+        """False when a call sent at the same time took an override first."""
+        if not self.lent:
+            return True
+        with open(self.shared.marker_path(session) + ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return all([self.spend_one(*use) for use in self.lent.values()])
+
+
+def supervised(action):
+    from codex_workers import supervise
+
+    try:
+        return supervise(action, run_guard, check_tool)
+    except (KeyError, OSError, TypeError, ValueError) as error:
+        raise IdentityError("Worker authorization or identity unavailable") from error
+
+
+def judge(actions):
+    from codex_events import reminders
+
+    first = actions[0]
+    event = first["hook_event_name"]
+    if first["_supervised"]:
+        reason = supervised(first)
+        if reason or event != "PostToolUse" or first.get("agent_id"):
+            return reason
+    if event == "UserPromptSubmit" and not first.get("prompt", "").lstrip().startswith("<codex_delegation>"):
+        run_guard("run", first)
+    if event != "PreToolUse":
+        return reminders(HOOKS, first)
     for action in actions:
-        if action["_supervised"]:
-            from codex_workers import supervise
-            try:
-                reason = supervise(action, run_guard, check_tool)
-            except (KeyError, OSError, TypeError, ValueError) as error:
-                raise IdentityError("Worker authorization or identity unavailable") from error
-            if reason or action["hook_event_name"] != "PostToolUse":
-                return reason
-        if action["hook_event_name"] == "UserPromptSubmit":
-            prompt = action.get("prompt", "")
-            if not prompt.lstrip().startswith("<codex_delegation>"):
-                run_guard("run", action)
-        if action["hook_event_name"] != "PreToolUse":
-            from codex_events import reminders
-            return reminders(HOOKS, action)
         reason = check_tool(action)
         if reason:
             return reason
-        if action["tool_name"] == "Bash":
-            return checkpoint(action)
+    if first["tool_name"] == "Bash":
+        return checkpoint(first)
+
+
+def evaluate(actions):
+    if not actions:
+        return None
+    overrides = Overrides()
+    reason = judge(actions)
+    if not reason and not overrides.spend(actions[0]["session_id"]):
+        return "Another call already used this override."
+    return reason
 
 
 def check_tool(action):
@@ -233,7 +337,7 @@ def main():
     except IdentityError as error:
         reason = f"Jig guard unavailable ({error}). Unattended automation blocked. Contact Claude."
     except Exception as error:
-        reason = f"Jig guard unavailable ({type(error).__name__}). Unattended automation blocked. Contact Claude."
+        reason = getattr(error, "shown", None) or f"Jig guard unavailable ({type(error).__name__}). Unattended automation blocked. Contact Claude."
     respond(reason, event, data.get("_resume", ""))
 
 

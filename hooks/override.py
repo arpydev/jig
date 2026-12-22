@@ -102,6 +102,11 @@ def command_of(data):
     return str(tool_input.get("command") or tool_input.get("file_path") or data.get("tool_name") or "")
 
 
+def pending(session, guard):
+    """True while a typed `override <guard>` waits in this session; spends nothing."""
+    return _valid(session) and any(entry.get("guard") == guard for entry in _read(session).get("overrides", []))
+
+
 def lifted(data, guard, rule):
     """True, once, when the developer typed `override <guard>` in this session; logs the use."""
     if guard in PROTECTED or rule in PROTECTED:

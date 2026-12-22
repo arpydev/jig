@@ -10,7 +10,7 @@ import unittest
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/codex_guard.py"
 
 
-class CodexGuard(unittest.TestCase):
+class GuardBase(unittest.TestCase):
     def setUp(self):
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
@@ -41,6 +41,8 @@ class CodexGuard(unittest.TestCase):
         self.assertEqual(output.get("permissionDecision"), "deny", output)
         return output["permissionDecisionReason"]
 
+
+class CodexGuard(GuardBase):
     def test_shell(self):
         self.assertEqual(self.call(), {})
         for command, reason in [("git push --force", "git-guard"), ("echo ===", "zsh"),

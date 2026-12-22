@@ -59,16 +59,14 @@ def main():
 
 
 def metadata(data, thread):
+    from codex_events import in_sessions, session_meta
+
     if str(UUID(thread)) != thread or os.getenv("CODEX_THREAD_ID", thread) != thread:
         raise ValueError("Worker thread mismatch")
-    path = Path(data["transcript_path"]).resolve(strict=True)
-    relative = path.relative_to(home() / "sessions")
-    if len(relative.parts) != 4 or not relative.match(f"rollout-*-{thread}.jsonl"):
+    if not in_sessions(data["transcript_path"], thread):
         raise ValueError("Unexpected rollout")
-    with path.open() as stream:
-        row = json.loads(stream.readline())
-    meta = row["payload"]
-    if row["type"] != "session_meta" or meta["id"] != thread or meta["cwd"] != data["cwd"]:
+    meta = session_meta(data["transcript_path"], thread)
+    if not meta or meta["cwd"] != data["cwd"]:
         raise ValueError("Unconfirmed rollout")
     return meta
 
@@ -102,46 +100,56 @@ def parent_action(data, record, launch, run_guard):
         return "No supervised launch"
 
 
-def child_action(data, record, folder, run_guard, check_tool):
-    from codex_events import edits
-
+def is_supervised_worker(data, task):
     parent, child = data["session_id"], data["agent_id"]
     meta = metadata(data, child)
     spawn = meta["source"]["subagent"]["thread_spawn"]
-    if (child == parent or meta["session_id"] != parent or meta["parent_thread_id"] != parent
-            or meta["thread_source"] != "subagent" or spawn["parent_thread_id"] != parent
-            or spawn["depth"] != 1 or spawn["agent_path"] != "/root/" + record["task"]):
-        return "Unconfirmed supervised worker"
-    action = dict(data, session_id=child, _runs={})
-    binding = folder / "child"
-    handoff = "cat " + record["note"]
+    expected = dict(session_id=parent, parent_thread_id=parent, thread_source="subagent")
+    return (child != parent and all(meta[key] == value for key, value in expected.items())
+            and spawn["parent_thread_id"] == parent and spawn["depth"] == 1 and spawn["agent_path"] == "/root/" + task)
+
+
+def shell_command(data):
     args = data["tool_input"]
-    tool = data["tool_name"]
-    command = args.get("command") if tool == "Bash" and set(args) <= {"command", "description"} else None
-    read = command in (handoff, "pwd", "git branch --show-current")
-    post = data["hook_event_name"] == "PostToolUse"
-    first = not binding.exists()
-    if not first:
-        if binding.read_text() != child:
-            return "Different worker"
-    elif post or command != handoff:
-        return "Read the assigned handoff first"
-    if post:
-        return None if read else "Unexpected worker action"
+    return args.get("command") if data["tool_name"] == "Bash" and set(args) <= {"command", "description"} else None
+
+
+def guard_worker(data, run_guard, check_tool):
+    from codex_events import edits
+
     reason = run_guard("stage", data)
     if reason:
         return reason
-    if tool == "apply_patch":
-        for edit in edits(action, data["_directory"]):
-            reason = check_tool(edit)
-            if reason:
-                return reason
-    elif command is not None:
-        reason = check_tool(action)
-        if reason:
-            return reason
+    action = dict(data, session_id=data["agent_id"], _runs={})
+    checked = []
+    if data["tool_name"] == "apply_patch":
+        checked = edits(action)
+    elif shell_command(data) is not None:
+        checked = [action]
+    return next(filter(None, map(check_tool, checked)), None)
+
+
+def child_action(data, record, folder, run_guard, check_tool):
+    if not is_supervised_worker(data, record["task"]):
+        return "Unconfirmed supervised worker"
+    child = data["agent_id"]
+    binding = folder / "child"
+    handoff = "cat " + record["note"]
+    command = shell_command(data)
+    read = command in (handoff, "pwd", "git branch --show-current")
+    post = data["hook_event_name"] == "PostToolUse"
+    first = not binding.exists()
+    if first and (post or command != handoff):
+        return "Read the assigned handoff first"
+    if not first and binding.read_text() != child:
+        return "Different worker"
+    if post:
+        return None if read else "Unexpected worker action"
+    reason = guard_worker(data, run_guard, check_tool)
+    if reason:
+        return reason
     if not read:
-        return "Unsupported shell command" if tool == "Bash" else "Supervised workers are read-only"
+        return "Unsupported shell command" if data["tool_name"] == "Bash" else "Supervised workers are read-only"
     if first:
         with binding.open("x") as stream:
             stream.write(child)
@@ -152,10 +160,13 @@ def supervise(data, run_guard, check_tool):
         return "Unsupported supervised event"
     folder = grant(data["session_id"])
     record = json.loads((folder / "grant.json").read_text())
-    if record["expires"] <= time.time() or not scope(record["note"]).items() <= record.items():
+    worker = data.get("agent_id") or data.get("agent_type")
+    returning = data["hook_event_name"] == "PostToolUse" and data["tool_name"] == WAIT and not worker
+    expired = record["expires"] <= time.time() and not returning
+    if expired or not scope(record["note"]).items() <= record.items():
         return "Expired or changed worker authorization"
     launch = folder / "launch"
-    if data.get("agent_id") or data.get("agent_type"):
+    if worker:
         if not launch.is_file():
             return "No supervised launch"
         return child_action(data, record, folder, run_guard, check_tool)

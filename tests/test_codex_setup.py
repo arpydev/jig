@@ -55,7 +55,11 @@ class CodexSetup(unittest.TestCase):
         pack.mkdir()
         (self.root / ".claude/workflow-packs").write_text(str(pack))
         before = {path: path.read_bytes() for path in saved}
-        self.assertIn("/hooks", self.setup_cli("install"))
+        report = self.setup_cli("install")
+        self.assertIn("/hooks", report)
+        for limit in ("approval before an outward action", "commits and pushes", "commands run from outside",
+                      "unattended"):
+            self.assertIn(limit, report)
         first = self.config.read_bytes()
         self.setup_cli("install")
         self.assertEqual(first, self.config.read_bytes())
@@ -123,6 +127,58 @@ class CodexSetup(unittest.TestCase):
         self.setup_cli("remove", CORE)
         self.assertEqual(self.commands(), [other])
 
+    def test_patches_reach_the_project_from_outside_it(self):
+        self.setup_cli("install")
+        command, = self.commands()
+
+        def edit(path):
+            text = f"*** Begin Patch\n*** Add File: {path}\n+x = 1\n*** End Patch"
+            return self.replay(command, self.root, tool_name="apply_patch", tool_input={"command": text})
+
+        self.assertIn("own folder", edit("other project/a.py").get("permissionDecisionReason", ""))
+        self.assertIn("own folder", edit(self.repo / "a.py").get("permissionDecisionReason", ""))
+        self.assertEqual(edit("elsewhere/a.py"), {})
+        settings = self.repo / ".claude/workflow.json"
+        settings.write_text(json.dumps({"runData": str(self.root / "shared/runs")}))
+        self.assertIn("own folder", edit("shared/runs/grades.md").get("permissionDecisionReason", ""))
+        self.assertEqual(edit("shared/other.md"), {})
+        settings.write_text("{")
+        self.assertEqual(edit("elsewhere/a.py"), {})
+
+    def test_changed_workflow_scripts_need_a_fresh_registration(self):
+        copy = self.root / "jig"
+        for folder in ("scripts", "hooks", "skills"):
+            shutil.copytree(CORE / folder, copy / folder, ignore=shutil.ignore_patterns("__pycache__"))
+        self.setup_cli("install", script=copy / "scripts/codex_setup.py")
+        command, = self.commands()
+        self.assertEqual(self.replay(command, self.repo), {})
+        for name in ("grade-run/scripts/ledger.py", "implement/scripts/stage.py", "implement/scripts/worktree.py",
+                     "implement-spec/scripts/drive.py", "diagram/scripts/compare.mjs", "knowledge-map/scripts/knowledge.py", "retro/scripts/log.py",
+                     "setup-workflow/scripts/ratchet.py", "setup-workflow/scripts/settings.py"):
+            with self.subTest(name=name):
+                script = copy / "skills" / name
+                original = script.read_bytes()
+                script.write_bytes(original + b"\n")
+                self.assertEqual(self.replay(command, self.repo).get("permissionDecision"), "deny")
+                script.write_bytes(original)
+        self.assertEqual(self.replay(command, self.repo), {})
+        for name in ("codex_events.py", "codex_workers.py"):
+            with self.subTest(name=name):
+                script = copy / "scripts" / name
+                original = script.read_bytes()
+                script.write_text("broken(")
+                self.assertEqual(self.replay(command, self.repo).get("permissionDecision"), "deny")
+                self.assertEqual(self.replay(command, self.root), {})
+                script.write_bytes(original)
+
+    def test_a_symlinked_hook_file_is_left_alone(self):
+        target = self.root / "dotfiles.json"
+        self.config.rename(target)
+        self.config.symlink_to(target)
+        self.assertIn("symlinked", self.setup_cli("install", status=1))
+        self.assertTrue(self.config.is_symlink())
+        self.assertEqual(json.loads(target.read_text()), self.original)
+
     def test_local_update(self):
         upstream = self.root / "upstream"
         for folder in ("scripts", "hooks"):
@@ -159,10 +215,9 @@ class CodexSetup(unittest.TestCase):
         self.setup_cli("install")
         report = self.setup_cli("doctor", status=1)
         self.assertIn("offline replay passed", report)
-        self.assertIn("Supervised read-only worker verified in a disposable Desktop project", report)
         self.assertIn("Live delivery in this session is unchecked", report)
         self.assertIn("Unattended automation blocked", report)
-        self.assertNotIn("worker delivery unverified", report)
+        self.assertNotIn("verified in a disposable", report)
         self.assertIn("/hooks", report)
         config = json.loads(self.config.read_text())
         config["hooks"]["SessionStart"] *= 2

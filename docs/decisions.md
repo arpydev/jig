@@ -86,7 +86,7 @@ A rule is any command that prints one breach per line. The ratchet keeps a per-f
 
 ### What Codex 0.179.0 can enforce (#68)
 
-Probed with `scripts/codex_probe.py --live` in unattended `codex exec` (`approval_policy=never`, `workspace-write`), stand-in hooks only, pinned to Codex 0.179.0. Interactive Codex is unverified.
+Probed with `scripts/codex_probe.py --live` in unattended `codex exec` (`approval_policy=never`, `workspace-write`), stand-in hooks only, pinned to Codex 0.179.0. Interactive Desktop results are in the next entry.
 
 | Guarantee | Claude hook it stands for | Codex 0.179.0 |
 |---|---|---|
@@ -106,9 +106,19 @@ Probed with `scripts/codex_probe.py --live` in unattended `codex exec` (`approva
 - Hooks need trust by hash. The probes pass `--dangerously-bypass-hook-trust` because the docs don't say where trust is stored; unattended runs need a way to pre-trust the real guards.
 - Recommended first Codex scope: build and verify phases, with the ported git, edit and shell guards as Codex hooks; review, the PR and outward actions stay on Claude.
 - Blocks unattended work: outward approval, until Codex supports `ask`; and hook trust, since a new or changed hook is skipped until trusted and the probes only ran by bypassing it.
-- Open for #69: whether interactive Codex enforces the same; how to pre-trust hooks without the bypass flag; whether the real `stage.py` can be called from a Codex hook to make session identity enforced; the transcript format is documented as unstable.
+- Open for #69: how to pre-trust hooks without the bypass flag; the transcript format is documented as unstable.
 
 **Why:** a guarantee only counts as enforced when the host stopped the action and a probe showed it, so porting effort goes where it holds.
+
+### Codex guards deny what they can't check (#69)
+
+Tested in supervised Codex Desktop 0.179.0 sessions on WSL, December 2026: trusted hooks stopped edits, shell writes, commits and pushes, in the main session and in one read-only worker.
+
+- Codex gets a short list of allowed calls. Anything else is denied and handed to the developer or Claude, since Codex can't ask.
+- The registration holds a hash of the guards and the workflow scripts they trust, so an edited ledger or stage script stops Codex until the developer registers again.
+- Unattended runs stay blocked until hooks can be trusted without the bypass flag.
+
+**Why:** a guard that fails open looks the same as one that passed.
 
 ### References are checked
 
