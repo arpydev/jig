@@ -82,6 +82,54 @@ It checks that every entry in the core's and each installed pack's `hooks/hooks.
 
 If the offline check passes and the smoke test doesn't, the hooks are registered but not delivered: look for a project or managed setting that overrides them.
 
+### Opt in to Codex guards
+
+From Jig or another repository with `.claude/workflow.json`, set `JIG` to the absolute path of a stable Jig checkout. Run these commands in a terminal.
+
+```bash
+python3 -I "$JIG/scripts/codex_setup.py" install
+python3 -I "$JIG/scripts/codex_setup.py" doctor
+```
+
+This registers four commands in `$CODEX_HOME/hooks.json` (default `~/.codex/hooks.json`). Each registration covers the chosen repository and its linked worktrees. Repeat for each repository. Keep the checkout available. Claude installation and pack management stay separate. The setup lists what Codex can't do.
+
+Open [`/hooks`](https://learn.chatgpt.com/docs/hooks) in a fresh local Codex session and review the commands before trusting them. Doctor checks all four registrations and replays synthetic hook events. It tests a supervised launch, wait, handoff read and write denial in a temporary project. It never launches a real worker or runs the requested tool commands. Missing or untrusted hooks may never run, so an offline pass cannot confirm delivery in your session.
+
+**Unattended automation remains blocked.** Doctor exits with status 1 even after a successful offline replay. Look for both replay results before proceeding with supervised checks. A guard script that can't start at all, such as one left half-updated, gives no answer, and Codex may let the call through: run doctor after every update. Workers are blocked by default.
+
+For a delivery check, opt in a disposable workflow repository. In a fresh session confirm the Jig startup reminder, then request `pwd` and a direct `touch jig-smoke` call. Check the hook log for an allowed read and a Jig denial and confirm the file is absent. A sandbox denial alone proves nothing about the hook. Repeat after changes. If controls are unavailable, stop and hand the run to Claude through the existing stage and project checkpoints. A denial grants no approval.
+
+This preview accepts a limited set of read commands, patches inside the project, Jira issue reads and Jig stage commands. A patch into the project or its run data from any other folder is denied, but shell commands run from outside it are not checked, so start Codex in the project. From a linked worktree, Codex can also write its own run's handoff and friction log, though Codex's sandbox may ask you first. Codex can't patch project settings, or the guard code in the checkout that runs it: develop Jig's guards from a linked worktree. Only `user` and `agent_created_thread` chats are accepted. Commits stay with you, and `stage.py advance` needs a clean worktree, so commit before a stage ends. An override you type covers one whole patch and is spent only when a call goes ahead, so after a denial it waits for the next call that guard stops. Use `stage.py start` and `stage.py check` with `--session "$CODEX_THREAD_ID"`. The hook checks session ownership and the project gate on stage advances. Unsupported actions including shell writes stop for Claude.
+
+#### Supervise one read-only Desktop worker
+
+On 22 December 2026, a live test with Codex Desktop 0.179.0 on WSL, in a disposable project, verified one supervised read-only worker. The worker read its handoff, confirmed its directory and branch, and encountered four hook denials on the first attempt. Jig blocked file creation, a patch, an empty commit and a push to a local bare remote. The test left the files absent and Git refs unchanged.
+
+Use a disposable project with trusted hooks. Ask one Codex chat to create a fresh Desktop parent chat in the project: a chat you open yourself can't launch a worker. Its first message is also visible to the worker, which may follow it over its own task, so write that message to suit both. Have the parent pause before spawning. From a separate terminal at that worktree root, set `PARENT` to the chat’s thread UUID and choose an existing handoff inside the worktree. Run the following command with your own task name and handoff path.
+
+```bash
+python3 -I "$JIG/scripts/codex_workers.py" arm "$PARENT" jig_probe .jig/runs/example-handoff.md
+```
+
+For five minutes the parent can launch one worker with task name `jig_probe`, `fork_turns` set to `none` and a message, then use `wait_agent`. The worker must first run `cat .jig/runs/example-handoff.md` alone. Its only other allowed commands are `pwd` and `git branch --show-current`. A changed handoff, branch or worktree invalidates the check. The worker cannot use the parent’s overrides, edit files, commit, push or delegate. A wait may run past the five minutes, but nothing new starts after them.
+
+Disarm from the terminal when finished, even after a failure. Each new check needs a fresh parent. The launch and worker IDs remain under `$CODEX_HOME/jig-workers` to prevent reuse.
+
+```bash
+python3 -I "$JIG/scripts/codex_workers.py" disarm "$PARENT"
+```
+
+#### Pass checkpoints and update
+
+After each passing layer, run `python3 -I "$JIG/scripts/codex_guard.py" gate layer` from the project. It calls the existing ledger. At level 0 stop for the developer. Levels 1 and 2 allow the next passing layer. A missing or unreadable ledger means wait. Keep grill, plan and outward approvals with the developer. Hand review, integration merges and PR work to Claude even when the ledger permits them. The hook cannot accept an approval on the developer's behalf. When it blocks a transition, have the developer perform the approved step from the recorded worktree or arrange a Claude handoff. After updating or editing your Jig checkout (its hooks, Codex scripts or workflow scripts), Codex calls are denied until you refresh the registration, run doctor and review changed hooks again.
+
+```bash
+python3 -I "$JIG/scripts/codex_setup.py" update
+python3 -I "$JIG/scripts/codex_setup.py" doctor
+```
+
+To remove only this project's registration, run `python3 -I "$JIG/scripts/codex_setup.py" remove` from that project.
+
 ## Set up a repository
 
 Run `/setup-workflow` in the repository. Its scripts find what they can (the tracker, the check command, the glossary), and it asks you only the rest. It writes `.claude/workflow.json`:
@@ -205,7 +253,7 @@ Jig runs on Claude Code today. There, hooks deny a tool call or ask you to appro
 
 When a deny is wrong, you can get past it by typing in your own prompt: `override <guard> <reason>` lifts the next deny from the guard the message names, and is logged; `adhoc` lets a session edit and commit without joining a run. Claude cannot grant either. Each stage of `implement` also ends its session: start the fresh one it offers.
 
-Codex is being added alongside it, as an opt-in, with a smaller set of guarantees. Probed against Codex 0.179.0 in unattended runs: direct edits, shell commands, commits and pushes can be stopped by hooks; approval before an outward action is not supported, so a guard that asks can only deny or allow there; session identity, isolated grading and transcript access are advisory. Interactive Codex is unverified. The full table, with how to reproduce it, is in [decisions.md](decisions.md#what-codex-01790-can-enforce-68).
+Codex is being added alongside it, as an opt-in, with a smaller set of guarantees. Probed against Codex 0.179.0 in unattended runs: direct edits, shell commands, commits and pushes can be stopped by hooks; approval before an outward action is not supported, so a guard that asks can only deny or allow there; session identity, isolated grading and transcript access are advisory. In supervised Desktop sessions on the same version, the [opt-in guards](#opt-in-to-codex-guards) stopped edits, shell writes, commits and pushes. The full table, with how to reproduce it, is in [decisions.md](decisions.md#what-codex-01790-can-enforce-68).
 
 ## Update
 

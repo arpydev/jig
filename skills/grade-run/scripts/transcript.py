@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Render Claude Code transcripts (.jsonl) as plain text for the run grader.
 
-Usage: python3 -I transcript.py <run.jsonl> [<run.jsonl> ...] [USER_LABEL] > transcript.txt
+Usage: python3 -I transcript.py --run <run>
+       python3 -I transcript.py <run.jsonl> [<run.jsonl> ...] [USER_LABEL] > transcript.txt
 
 Pass several files, oldest first: the sessions of one developer-driven run (each starts with a
 ===== SESSION line), or the implementer runs of one ticket worked more than once (a rework, each
@@ -26,6 +27,9 @@ stdout and exits 1, so grading stops before a grader starts or a ledger entry is
 """
 
 import json
+import os
+from pathlib import Path
+import re
 import sys
 
 RESULT_HEAD = 200
@@ -233,7 +237,54 @@ def grader_reply(path):
     return prompt, reply
 
 
+def session_files(run):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import ledger
+
+    if not re.fullmatch(r"[A-Za-z0-9][\w.-]*", run):
+        sys.exit("Invalid run name")
+    state_file = Path(ledger.run_data(".")) / "runs" / f"{run}-implement.json"
+    state = json.loads(state_file.read_text())
+    sessions = state["sessions"]
+    if not isinstance(sessions, list) or not sessions or len(set(sessions)) != len(sessions):
+        sys.exit(f"{state_file}: missing or duplicate sessions")
+    paths = []
+    for session in sessions:
+        if not re.fullmatch(r"[\w.-]+", session):
+            sys.exit(f"{state_file}: invalid session")
+        host = state["hosts"][session]
+        if host == "codex":
+            home = Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")
+            matches = list(home.glob(f"sessions/*/*/*/rollout-*-{session}.jsonl"))
+        elif host == "claude":
+            home = Path(os.getenv("CLAUDE_HOME") or Path.home() / ".claude")
+            matches = list(home.glob(f"projects/*/{session}.jsonl"))
+        else:
+            sys.exit(f"Unknown host for {session}")
+        if len(matches) != 1:
+            sys.exit(f"Expected one {host} transcript for {session}, found {len(matches)}")
+        if host == "codex":
+            with matches[0].open() as stream:
+                meta = json.loads(stream.readline())
+            if meta.get("type") != "session_meta" or meta["payload"].get("id") != session:
+                sys.exit(f"Wrong Codex transcript for {session}")
+        paths.append(str(matches[0]))
+    return paths
+
+
+def expand_run(args):
+    if args[:1] != ["--run"]:
+        return args
+    if len(args) != 2:
+        sys.exit("Usage: transcript.py --run <run>")
+    try:
+        return session_files(args[1])
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        sys.exit(f"Cannot collect run evidence: {error}")
+
+
 def main(args):
+    args = expand_run(args)
     user_label = "DEVELOPER"
     if args and not args[-1].endswith(".jsonl"):
         user_label = args[-1]

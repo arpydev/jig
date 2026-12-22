@@ -1,0 +1,355 @@
+"""Translate Codex hook input to Jig decisions. Never execute the requested tool."""
+import contextlib
+import fcntl
+import io
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import sys
+import subprocess
+import shlex
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+
+HOOKS = Path(__file__).resolve().parents[1] / "hooks"
+
+
+class IdentityError(ValueError):
+    pass
+
+
+def registered_project():
+    args = sys.argv[1:]
+    if not args:
+        return None, None
+    if len(args) != 4 or args[0] != "--jig-project" or args[2] != "--revision":
+        raise ValueError("Unknown registration")
+    return args[1], args[3]
+
+
+def check_registration(project, registered):
+    from codex_events import Refused
+    from codex_setup import check_packs, revision
+
+    check_packs()
+    if revision() != registered:
+        raise Refused("Stale Jig registration. Run codex_setup.py update, then review /hooks.")
+    if not (Path(project) / ".claude/workflow.json").is_file():
+        raise ValueError("Missing project settings")
+
+
+def covers(run, project, path):
+    if project:
+        return run["main_checkout"](path) == project
+    return run["settings"](path) != (None, None)
+
+
+def patched_from_outside(run, project, data):
+    if data.get("tool_name") != "apply_patch":
+        return False
+    from codex_events import patch_targets
+
+    run_data = None
+    if project:
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            run_data = run["run_data"](*run["settings"](project))
+    return any(covers(run, project, target) or run_data and target.resolve().is_relative_to(run_data)
+               for target in patch_targets(data))
+
+
+def joined_runs(directory, session):
+    runs = {}
+    for path in (Path(directory) / "runs").glob("*-implement.json"):
+        with path.open() as stream:
+            state = json.load(stream)
+        if not isinstance(state, dict):
+            raise ValueError("Invalid stage")
+        if session in state.get("sessions", []):
+            runs[path.name.removesuffix("-implement.json")] = state
+    return runs
+
+
+def resume_note(runs):
+    note = ""
+    for ticket, state in runs.items():
+        branch = state.get("owner", {}).get("branch") or ""
+        phase = state.get("phase", "")
+        if (re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", ticket)
+                and re.fullmatch(r"[\w./-]+", branch) and re.fullmatch(r"[a-z]+", phase)):
+            note = (f" Resume {ticket} ({phase}, branch {branch}) in the recorded worktree. "
+                    f"When the developer hands it to Claude, run stage.py start {ticket} there, follow what it "
+                    f"asks if the stage hasn't ended, and read {ticket}-handoff.md and {ticket}.md. "
+                    f"Recheck the project gate.")
+    return note
+
+
+def check_controls(claude_home):
+    installed = Path(claude_home) / "hooks/outbound-checks"
+    bundled = HOOKS / "outbound-checks"
+    default = installed if installed.exists() else bundled
+    checks = Path(os.environ.setdefault("OUTBOUND_CHECKS_DIR", str(default)))
+    if not checks.is_dir() or not (HOOKS / "override.py").is_file():
+        raise ValueError("Missing Jig controls")
+    if checks in (installed, bundled):
+        for name in ("public-push", "knowledge", "brevity"):
+            if not (checks / f"{name}.py").is_file():
+                raise ValueError("Missing outbound check")
+
+
+def tool_actions(data):
+    from codex_events import Refused, edits, session_matches
+
+    if "CODEX_THREAD_ID" in os.environ and data["session_id"] != os.environ["CODEX_THREAD_ID"]:
+        raise IdentityError("Thread identity mismatch")
+    if not session_matches(data):
+        raise IdentityError("Unconfirmed session transcript")
+    if data["hook_event_name"] in ("UserPromptSubmit", "PostToolUse", "SessionStart"):
+        return [data]
+    if data["hook_event_name"] == "PreToolUse" and data["tool_name"] == "apply_patch":
+        return edits(data)
+    if data["hook_event_name"] != "PreToolUse" or not isinstance(data["tool_input"], dict):
+        raise ValueError("Invalid tool")
+    if data["tool_name"] == "Bash" and set(data["tool_input"]) - {"command", "description"}:
+        raise ValueError("Unmapped shell input")
+    if data["tool_name"] != "Bash" and not data["tool_name"].startswith("mcp__plugin_atlassian_atlassian__"):
+        raise Refused("Unsupported tool.")
+    return [data]
+
+
+def normalize(data):
+    if not re.fullmatch(r"[\w.-]+", data["session_id"]) or not Path(data["cwd"]).is_absolute():
+        raise ValueError("Invalid session or directory")
+    os.chdir(data["cwd"])
+    run = runpy.run_path(str(HOOKS / "run-guard.py"))
+    project, registered = registered_project()
+    if not covers(run, project, data["cwd"]):
+        if patched_from_outside(run, project, data):
+            from codex_events import Refused
+            raise Refused("Patch this project from its own folder.")
+        return []
+    from codex_workers import SPAWN, WAIT
+
+    if project:
+        check_registration(project, registered)
+    root, settings = run["settings"](data["cwd"])
+    if not isinstance(settings, dict):
+        raise ValueError("Invalid project settings")
+    directory = run["run_data"](root, settings)
+    data["_directory"] = directory
+    data["_runs"] = joined_runs(directory, data["session_id"]) if directory else {}
+    data["_resume"] = resume_note(data["_runs"])
+    check_controls(run["claude_home"]())
+    data["_supervised"] = bool(data.get("agent_id") or data.get("agent_type") or data.get("tool_name") in (SPAWN, WAIT))
+    return [data] if data["_supervised"] else tool_actions(data)
+
+
+def run_guard(name, data):
+    output, errors = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+        sys.stdin = io.StringIO(json.dumps(data))
+        try:
+            module = runpy.run_path(str(HOOKS / f"{name}-guard.py"))
+            if name != "zsh":
+                module["main"]()
+        except SystemExit as error:
+            if error.code == 2:
+                return errors.getvalue() or f"{name} blocked"
+            if error.code != 0 or name != "zsh":
+                raise RuntimeError(name) from error
+    if output.getvalue():
+        result = json.loads(output.getvalue())["hookSpecificOutput"]
+        if result["permissionDecision"] not in ("deny", "ask"):
+            raise ValueError(name)
+        reason = result["permissionDecisionReason"] or name
+        if result["permissionDecision"] == "ask":
+            reason = re.sub(r"Approve[^.]*\.", "", reason).strip()
+        return reason
+
+
+SKILLS = HOOKS.parent / "skills"
+LEDGER = SKILLS / "grade-run/scripts/ledger.py"
+STAGE = SKILLS / "implement/scripts/stage.py"
+UNSUPPORTED = "Unsupported workflow transition"
+ADVANCES = {("build", "deploy", "codex"), ("build", "deploy", "claude"), ("build", "verify", "codex"),
+            ("build", "verify", "claude"), ("verify", "review", "claude")}
+
+
+def gate(name):
+    try:
+        result = subprocess.run([sys.executable, "-I", LEDGER, "gate", name], timeout=10,
+                                capture_output=True, text=True, check=True)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"Project ledger unavailable ({error}). Stop for the developer.", file=sys.stderr)
+        return "wait"
+    if name == "layer" and result.stdout.strip() == "go":
+        return "go"
+    return "wait"
+
+
+def transition(action, operation, ticket, rest):
+    identity = ["--session", action["session_id"]]
+    if operation in ("start", "check"):
+        return None if rest == identity else UNSUPPORTED
+    state = action["_runs"].get(ticket, {})
+    owner = state.get("owner", {})
+    if operation != "advance" or owner.get("host") != "codex" or owner.get("worktree") != action["cwd"]:
+        return UNSUPPORTED
+    phase = state.get("phase")
+    target, flags, host = rest[0], rest[1:-1], rest[-1]
+    if phase == "deploy" and rest == ["verify", *identity]:
+        return None
+    if flags != [*identity, "--to"] or phase not in ("grill", "plan", "build", "verify"):
+        return UNSUPPORTED
+    name = phase if phase in ("grill", "plan") else "layer"
+    if gate(name) != "go":
+        return f"Project gate {name}: wait for the developer"
+    return None if (phase, target, host) in ADVANCES else UNSUPPORTED
+
+
+def session_hint(command):
+    match = re.search(r"stage\.py (start|check) ([A-Za-z0-9][\w.-]*)", command)
+    if not match:
+        return ""
+    return f'. Use python3 {STAGE} {match.group(1)} {match.group(2)} --session "$CODEX_THREAD_ID".'
+
+
+def checkpoint(action):
+    command = action["tool_input"]["command"]
+    expanded = command.replace('"$CODEX_THREAD_ID"', action["session_id"])
+    args = shlex.split(expanded) if re.fullmatch(r"[\w./' -]+", expanded) else []
+    if (len(args) == 5 and args[:2] == ["python3", "-I"] and args[3] == "gate"
+            and Path(args[2]).resolve() == Path(__file__).resolve()):
+        return None
+    if (len(args) >= 6 and args[0] == "python3" and Path(args[1]).resolve() == STAGE
+            and re.fullmatch(r"[A-Za-z0-9][\w.-]*", args[3])):
+        reason = transition(action, args[2], args[3], args[4:])
+        return reason + session_hint(command) if reason == UNSUPPORTED else reason
+    if not re.fullmatch(r"(pwd|git (status|diff|log)|(?:ls|cat|head|tail|rg)(?: [\w./][\w./-]*)*)", command):
+        return "Unsupported shell command" + session_hint(command)
+
+
+class Overrides:
+    """Lend the developer's one-use overrides while a call is judged. Spend them only when it goes ahead."""
+
+    def __init__(self):
+        sys.path.insert(0, str(HOOKS))
+        import override
+
+        self.shared = override
+        self.spend_one = override.lifted
+        self.lent = {}
+        override.lifted = self.lend
+
+    def lend(self, data, guard, rule):
+        if data.get("agent_id") or data.get("agent_type") or self.shared.PROTECTED & {guard, rule}:
+            return False
+        if guard not in self.lent:
+            if not self.shared.pending(data["session_id"], guard):
+                return False
+            self.lent[guard] = (data, guard, rule)
+        return True
+
+    def spend(self, session):
+        """False when a call sent at the same time took an override first."""
+        if not self.lent:
+            return True
+        with open(self.shared.marker_path(session) + ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return all([self.spend_one(*use) for use in self.lent.values()])
+
+
+def supervised(action):
+    from codex_workers import supervise
+
+    try:
+        return supervise(action, run_guard, check_tool)
+    except (KeyError, OSError, TypeError, ValueError) as error:
+        raise IdentityError("Worker authorization or identity unavailable") from error
+
+
+def judge(actions):
+    from codex_events import reminders
+
+    first = actions[0]
+    event = first["hook_event_name"]
+    if first["_supervised"]:
+        reason = supervised(first)
+        if reason or event != "PostToolUse" or first.get("agent_id"):
+            return reason
+    if event == "UserPromptSubmit" and not first.get("prompt", "").lstrip().startswith("<codex_delegation>"):
+        run_guard("run", first)
+    if event != "PreToolUse":
+        return reminders(HOOKS, first)
+    for action in actions:
+        reason = check_tool(action)
+        if reason:
+            return reason
+    if first["tool_name"] == "Bash":
+        return checkpoint(first)
+
+
+def evaluate(actions):
+    if not actions:
+        return None
+    overrides = Overrides()
+    reason = judge(actions)
+    if not reason and not overrides.spend(actions[0]["session_id"]):
+        return "Another call already used this override."
+    return reason
+
+
+def check_tool(action):
+    shell = action["tool_name"] == "Bash"
+    connector = action["tool_name"].startswith("mcp__")
+    guards = ("docs", "comment")
+    if shell:
+        guards = ("zsh", "inline", "git", "outbound")
+    elif connector:
+        guards = ("outbound",)
+    for name in ("stage", "run", *guards):
+        reason = run_guard(name, action)
+        if reason:
+            return reason
+    if connector and action["tool_name"] != "mcp__plugin_atlassian_atlassian__getJiraIssue":
+        return "Unsupported connector"
+
+
+WORKER_NEXT = "Only this call is denied; carry on with the rest of your task. No approval granted."
+
+
+def respond(reason, data):
+    event = data.get("hook_event_name", "PreToolUse")
+    next_step = WORKER_NEXT
+    if not data.get("agent_id"):
+        next_step = f"Stop and hand off to Claude for review. No approval granted.{data.get('_resume', '')}"
+    if reason and event in ("SessionStart", "UserPromptSubmit", "PostToolUse"):
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": reason}}))
+    elif reason:
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny",
+            "permissionDecisionReason": f"{reason} {next_step}"
+        }}))
+
+
+def main():
+    data = {}
+    try:
+        payload = json.load(sys.stdin)
+        data = dict(payload, _resume="")
+        actions = normalize(data)
+        reason = evaluate(actions)
+    except IdentityError as error:
+        reason = f"Jig guard unavailable ({error}). Unattended automation blocked. Contact Claude."
+    except Exception as error:
+        reason = getattr(error, "shown", None) or f"Jig guard unavailable ({type(error).__name__}). Unattended automation blocked. Contact Claude."
+    respond(reason, data)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["gate"] and len(sys.argv) == 3:
+        print(gate(sys.argv[2]))
+    else:
+        main()
