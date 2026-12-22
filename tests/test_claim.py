@@ -130,6 +130,12 @@ class Choices(ClaimRepo):
         self.claimed("2")
         self.assertEqual([os.path.exists(os.path.join(self.path(t), "setup-ran")) for t in "12"], [False, True])
 
+    def test_what_git_says_on_the_side_stays_out_of_the_commit(self):
+        self.start()
+        r = self.claim("1", env=dict(test_drive.ENV, GIT_TRACE="1"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.ticket()["baseCommit"], self.tip())
+
     def test_an_id_with_a_slash_names_one_folder(self):
         self.start([{"id": "docs/x", "title": "a", "touches": ["a"]}])
         self.claimed("docs/x")

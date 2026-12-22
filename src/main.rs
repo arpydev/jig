@@ -19,7 +19,7 @@ const COMMANDS: &[cli::Command] = &[
     hosts::GRILL,
     hosts::LAUNCH,
     init::COMMAND,
-    doctor::COMMAND,
+    hosts::DOCTOR,
     pack::COMMAND,
     claim::COMMAND,
     brief::COMMAND,

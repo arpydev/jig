@@ -146,14 +146,16 @@ impl Brief {
         }
     }
 
-    fn stage_sections(&mut self, pieces: impl Iterator<Item = Option<Piece>>) {
-        let mut pieces = pieces.flatten().peekable();
-        if pieces.peek().is_some() {
+    fn stage_sections(&mut self, wanted: impl Iterator<Item = Result<Piece, &'static str>>) {
+        let (found, missing): (Vec<_>, Vec<_>) = wanted.partition(Result::is_ok);
+        if !found.is_empty() {
             self.text += "\n# Sections this stage needs\n";
         }
-        for piece in pieces {
+        for piece in found.into_iter().flatten() {
             self.add("sections", piece);
         }
+        self.missing
+            .extend(missing.into_iter().filter_map(Result::err));
     }
 
     fn summary(&self) -> String {

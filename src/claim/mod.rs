@@ -3,6 +3,7 @@ mod worktree;
 
 use crate::cli::{Command, Failure, Outcome};
 use crate::repo::Settings;
+use crate::runs::in_run_name;
 use crate::schedule;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -64,8 +65,7 @@ fn integration(state: &Value) -> Result<&str, String> {
 
 fn fresh_target(settings: &Settings, held: &Locked, run: &str, id: &str) -> Result<Target, String> {
     let branch = integration(&held.state)?;
-    let allowed = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
-    let name = id.replace(|c| !allowed(c), "-");
+    let name = id.replace(|c| !in_run_name(c), "-");
     let worktrees = settings.main.join(".claude").join("worktrees");
     Ok(Target {
         branch: format!("{branch}-{name}"),

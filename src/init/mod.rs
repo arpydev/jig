@@ -10,7 +10,7 @@ const FILE: &str = ".claude/workflow.json";
 const TRACKERS: [&str; 3] = ["github", "gitlab", "other"];
 const RUNNERS: [(&str, &str); 5] = [
     ("pnpm-lock.yaml", "pnpm"),
-    ("yarn.lock", "yarn"),
+    ("yarn.lock", "yarn run"),
     ("bun.lockb", "bun run"),
     ("bun.lock", "bun run"),
     ("package-lock.json", "npm run"),

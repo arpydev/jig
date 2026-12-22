@@ -15,7 +15,7 @@ pub fn problems(handoff: &str) -> Vec<String> {
     if !document.intro.is_empty() {
         problems.push("text before the first section".to_string());
     }
-    let names: Vec<&str> = document.sections.iter().map(|s| s.name.as_str()).collect();
+    let names = document.names();
     for name in names.iter().filter(|name| !SECTIONS.contains(name)) {
         problems.push(format!(
             "a section '{name}'; it holds only decisions and open questions"

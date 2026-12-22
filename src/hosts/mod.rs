@@ -2,6 +2,7 @@ mod claude;
 mod codex;
 
 use crate::cli::Command;
+use crate::doctor;
 use crate::grill;
 use crate::launch::{self, Hosts};
 use std::path::PathBuf;
@@ -20,6 +21,13 @@ pub const LAUNCH: Command = Command {
     args: launch::ARGS,
     about: launch::ABOUT,
     run: |cwd, args| launch::run(ALL, cwd, args),
+};
+
+pub const DOCTOR: Command = Command {
+    name: "doctor",
+    args: "",
+    about: doctor::ABOUT,
+    run: |cwd, args| doctor::run(claude::SKILLS, cwd, args),
 };
 
 fn home(variable: &str, folder: &str) -> PathBuf {

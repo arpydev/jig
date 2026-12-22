@@ -1,3 +1,4 @@
+use crate::repo::same_folder;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -35,6 +36,10 @@ fn short(commit: &str) -> &str {
     commit.get(..7).unwrap_or(commit)
 }
 
+fn said(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
 fn text(output: &Output) -> String {
     let all = [&output.stdout[..], &output.stderr[..]].concat();
     String::from_utf8_lossy(&all).trim().to_string()
@@ -65,10 +70,6 @@ fn listed(porcelain: &str) -> Vec<Listed> {
     porcelain.split("\0\0").filter_map(entry).collect()
 }
 
-fn same_path(a: &Path, b: &Path) -> bool {
-    a == b || matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
-}
-
 impl Git<'_> {
     fn output(&self, cwd: &Path, args: &[&str]) -> Result<Output, String> {
         let lock = self
@@ -86,7 +87,7 @@ impl Git<'_> {
     fn run(&self, cwd: &Path, args: &[&str]) -> Result<String, String> {
         let output = self.output(cwd, args)?;
         if output.status.success() {
-            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+            return Ok(said(&output));
         }
         Err(format!("git {} failed:\n{}", args.join(" "), text(&output)))
     }
@@ -95,7 +96,7 @@ impl Git<'_> {
         let name = format!("refs/heads/{branch}");
         let output = self.output(self.main, &["rev-parse", "--verify", "--quiet", &name])?;
         match output.status.code() {
-            Some(0) => Ok(Some(text(&output))),
+            Some(0) => Ok(Some(said(&output).trim().to_string())),
             Some(1) => Ok(None),
             _ => Err(format!("git can't look up {branch}:\n{}", text(&output))),
         }
@@ -109,7 +110,7 @@ impl Git<'_> {
     pub fn find(&self, target: &Target) -> Result<Found, String> {
         let list = self.run(self.main, &["worktree", "list", "--porcelain", "-z"])?;
         let all = listed(&list);
-        let here = all.iter().find(|w| same_path(&w.path, &target.path));
+        let here = all.iter().find(|w| same_folder(&w.path, &target.path));
         let elsewhere = all
             .iter()
             .find(|w| w.branch.as_ref() == Some(&target.branch));

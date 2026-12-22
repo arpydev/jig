@@ -21,11 +21,23 @@ pub struct Document {
     pub sections: Vec<Section>,
 }
 
-fn heading(line: &str) -> Option<&str> {
-    let name = line
-        .strip_prefix("## ")
-        .or_else(|| line.strip_prefix("# "))?;
-    Some(name.trim())
+fn heading(line: &str, deepest: usize) -> Option<&str> {
+    let name = line.trim_start_matches('#');
+    let known = (1..=deepest).contains(&(line.len() - name.len()));
+    name.strip_prefix(' ').filter(|_| known).map(str::trim)
+}
+
+fn headings<'a>(lines: &[&'a str], deepest: usize) -> Vec<(usize, &'a str)> {
+    let mut fenced = false;
+    let mut found = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+        } else if let Some(name) = heading(line, deepest).filter(|_| !fenced) {
+            found.push((at, name));
+        }
+    }
+    found
 }
 
 fn text(lines: &[&str]) -> String {
@@ -38,15 +50,7 @@ impl Document {
         if lines.first().is_some_and(|line| line.starts_with("# ")) {
             lines.remove(0);
         }
-        let mut fenced = false;
-        let mut starts = Vec::new();
-        for (at, line) in lines.iter().enumerate() {
-            if line.trim_start().starts_with("```") {
-                fenced = !fenced;
-            } else if let Some(name) = heading(line).filter(|_| !fenced) {
-                starts.push((at, name));
-            }
-        }
+        let starts = headings(&lines, 2);
         let ends = starts.iter().skip(1).map(|(at, _)| *at);
         let sections = starts
             .iter()
@@ -62,6 +66,16 @@ impl Document {
             intro: text(&lines[..intro]),
             sections,
         }
+    }
+
+    pub fn names(&self) -> Vec<&str> {
+        let mut names = Vec::new();
+        for section in &self.sections {
+            let lines: Vec<&str> = section.body.lines().collect();
+            names.push(section.name.as_str());
+            names.extend(headings(&lines, 6).into_iter().map(|(_, name)| name));
+        }
+        names
     }
 
     pub fn take(&mut self, wanted: &str) -> Option<Section> {

@@ -94,9 +94,12 @@ fn ticket_problem(state: &Value) -> Option<String> {
     (!state["sessions"].is_array()).then(|| "has no sessions list".to_string())
 }
 
+pub fn in_run_name(c: char) -> bool {
+    c.is_ascii_alphanumeric() || "._-".contains(c)
+}
+
 fn check_name(name: &str) -> Result<(), String> {
-    let allowed = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
-    if !name.is_empty() && name.chars().all(allowed) {
+    if !name.is_empty() && name.chars().all(in_run_name) {
         return Ok(());
     }
     Err(format!(

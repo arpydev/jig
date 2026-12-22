@@ -12,6 +12,8 @@ const UNATTENDED: [&str; 6] = [
     "none",
 ];
 
+pub const SKILLS: (&str, &str) = ("claude", "needed to run Jig's skills in Claude Code");
+
 pub struct Claude;
 
 fn command(mode: Mode) -> Command {

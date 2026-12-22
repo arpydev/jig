@@ -83,7 +83,7 @@ class Stages(Repo):
             with self.subTest(phase=phase):
                 self.write("7-implement.json", json.dumps({"phase": phase, "sessions": []}))
                 shown = self.json("7", stage)
-                self.assertEqual((shown["phase"], shown["missing"]), (phase, []))
+                self.assertEqual((shown["phase"], shown["missing"]), (phase, ["Not tested"] if stage == "D" else []))
 
     def test_the_reference_comes_from_the_users_own_claude_folder_by_default(self):
         self.use("B")
@@ -97,8 +97,17 @@ class Stages(Repo):
         self.use("D")
         self.write("7-handoff.md", "# t\n\n## Plan\n\n## Done so far\r\nbuilt\r\n")
         shown = self.json("7", "D")
-        self.assertEqual(shown["missing"], ["criteria", "plan", "handoff"])
+        self.assertEqual(shown["missing"], ["criteria", "plan", "Read first", "handoff"])
         self.assertIn("# Done so far\n\nbuilt\n", shown["brief"])
+
+    def test_each_section_a_stage_needs_is_named_when_it_is_not_recorded(self):
+        for stage, lost, missing in (("B", "7-plan.md", ["Tests", "Must not change"]), ("C", "7-plan.md", ["Tests"]),
+                                     ("D", "7-verify.md", ["Not tested"])):
+            with self.subTest(stage=stage):
+                self.use(stage)
+                os.remove(os.path.join(self.runs, lost))
+                self.assertEqual([m for m in self.json("7", stage)["missing"] if m not in ("plan", "Read first")], missing)
+                self.assertIn(", ".join(missing), self.ok("7", stage).split("\n---\n")[0])
 
 
 class Size(Repo):
@@ -148,6 +157,12 @@ class HandoffCheck(Repo):
         self.assertIn("'Plan'", self.problems(HANDOFF + "\n## Plan\n- step\n"))
         self.assertIn("'Plan'", self.problems(HANDOFF + "\n# Plan\n- step\n"))
         self.assertIn("before the first section", self.problems(HANDOFF.replace("\n\n", "\nBranch: b\n\n", 1)))
+
+    def test_a_plan_under_a_deeper_heading_fails_and_one_in_a_code_block_does_not(self):
+        for hashes in ("###", "####", "######"):
+            self.assertIn("'Plan'", self.problems(HANDOFF + f"\n{hashes} Plan\n- step\n"))
+        self.write("7-handoff.md", HANDOFF + "\n```\n### Plan\n```\n")
+        self.assertIn("Handoff OK", self.ok("7", "--check-handoff"))
 
     def test_a_section_left_out_fails(self):
         self.assertIn("'Open questions'", self.problems(HANDOFF.split("## Open")[0]))

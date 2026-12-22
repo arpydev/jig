@@ -3,7 +3,9 @@
 Installed as `claude` or `codex`, it logs each call, saves a session where the real host does, and in
 unattended mode replays a stream recorded from that host (tests/fixtures/hosts). FAKE_* variables change it:
 FAKE_STREAM names the recording, FAKE_UNSAVED saves no session, FAKE_HANG waits after saving, FAKE_CUT stops
-before the result, FAKE_SILENT prints nothing, FAKE_EXIT sets the exit code."""
+before the result, FAKE_SILENT prints nothing, FAKE_EXIT sets the exit code, FAKE_LOCKS names a launches folder
+it makes read-only before printing, then waits."""
+import fcntl
 import json
 import os
 import pty
@@ -87,7 +89,13 @@ def host_main():
         lines = stream.replace(mine, session).splitlines()
         if "FAKE_CUT" in os.environ:
             lines = [line for line in lines if '"type":"result"' not in line and "turn.completed" not in line]
-        print("" if "FAKE_SILENT" in os.environ else "\n".join(lines))
+        if "FAKE_LOCKS" in os.environ:
+            with open(os.path.join(os.environ["FAKE_LOCKS"], ".lock")) as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                os.chmod(os.environ["FAKE_LOCKS"], 0o500)
+        print("" if "FAKE_SILENT" in os.environ else "\n".join(lines), flush=True)
+        if "FAKE_LOCKS" in os.environ:
+            time.sleep(60)
     sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 
 

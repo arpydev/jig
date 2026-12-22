@@ -1,7 +1,7 @@
 mod home;
 mod steps;
 
-pub use home::{claude_home, quote, script, skill_file};
+pub use home::{claude_home, on_path, quote, same_folder, script, skill_file};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

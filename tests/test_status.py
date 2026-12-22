@@ -320,16 +320,19 @@ class TicketRuns(test_stage.StageBase):
             "Run 7: plan phase (stage A), no branch recorded yet, autonomy level 0\n"
             "Host: claude\n\nPhases:\n  [done] grill\n  [current] plan\n  [pending] build\n  [pending] deploy\n"
             "  [pending] verify\n  [pending] review\n  [pending] retro\n\n"
-            "Waiting for the developer: the plan checkpoint\nNext: carry on with the plan phase\n\n"
+            "Next: carry on with the plan phase, which ends at the plan checkpoint, for the developer's approval\n\n"
             f"Records: {path}-handoff.md, friction log {path}.md\n"))
 
     def test_a_stage_that_is_over_needs_a_fresh_session_for_the_phase_stage_py_names(self):
         self.to_build()
         phase = re.search(r" at the (\w+) phase", self.ok("check", "7", session=None)).group(1)
         self.assertEqual(self.show("--json")["next"], [{"action": "start-session", "phase": phase}])
+        self.assertEqual(self.show("--json")["approvals"], [])
+        self.assertNotIn("checkpoint", self.show())
         self.assertRegex(self.show(), r"Next: start a fresh session for the build phase: `python3 \S+stage.py start 7`")
         self.ok("start", "7", session="s2")
         self.assertEqual(self.show("--json")["next"], [{"action": "continue", "phase": "build"}])
+        self.assertEqual(self.show("--json")["approvals"], [{"checkpoint": "layer"}])
 
     def test_a_session_the_developer_kept_open_still_carries_on(self):
         self.to_build()

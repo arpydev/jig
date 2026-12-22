@@ -1,23 +1,10 @@
-use super::{has_terminal, Host, Launcher};
+use super::{has_terminal, Host, Launcher, CANCELLED};
 use crate::cli::Failure;
+use crate::repo::on_path;
 use std::io::{stderr, stdin, Write as _};
-use std::os::unix::fs::PermissionsExt as _;
-
-const CANCELLED: u8 = 130;
-
-fn installed(host: &dyn Host) -> bool {
-    std::env::var_os("PATH").is_some_and(|path| {
-        std::env::split_paths(&path).any(|folder| {
-            folder
-                .join(host.name())
-                .metadata()
-                .is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0)
-        })
-    })
-}
 
 pub fn check_installed(host: &dyn Host) -> Result<(), String> {
-    if installed(host) {
+    if on_path(host.name()) {
         return Ok(());
     }
     Err(format!(
@@ -81,7 +68,7 @@ impl Launcher {
             .roster
             .iter()
             .copied()
-            .filter(|host| installed(*host))
+            .filter(|host| on_path(host.name()))
             .collect();
         match ready[..] {
             [] => Err(format!("no host is installed: use {}", choices(self.roster)).into()),

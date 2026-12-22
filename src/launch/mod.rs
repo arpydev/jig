@@ -59,6 +59,8 @@ pub trait Host: Sync {
     fn reader(&self) -> Reader;
 }
 
+const CANCELLED: u8 = 130;
+
 pub type Hosts = [&'static dyn Host];
 
 pub struct Launcher {
@@ -136,7 +138,7 @@ impl Launcher {
 
     fn reopen(&self, host: &dyn Host, mut launch: Launch, lock: std::fs::File) -> Outcome {
         if let Some(result) = launch.result.clone() {
-            return self.deliver(launch, Event::Finished(result));
+            return self.deliver(host, launch, Event::Finished(result));
         }
         let still_running = launch.pid.filter(|pid| is_running(*pid));
         if let Some(pid) = still_running.filter(|_| launch.status == Status::Launched) {

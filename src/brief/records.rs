@@ -40,8 +40,9 @@ impl Record {
         })
     }
 
-    pub fn headed(&mut self, name: &str) -> Option<Piece> {
-        self.body(name).map(|piece| Piece {
+    pub fn headed(&mut self, name: &'static str) -> Result<Piece, &'static str> {
+        let piece = self.body(name).ok_or(name)?;
+        Ok(Piece {
             heading: piece.section.clone(),
             ..piece
         })

@@ -2,8 +2,9 @@
 import json
 import os
 import subprocess
+from unittest import mock
 
-from fake_host import BINARY, HOSTS, SESSION_VARS, Project, build, write
+from fake_host import BINARY, HOSTS, SESSION_VARS, Project, build, save_session, write
 
 READ_ONLY = ["-c", 'sandbox_mode="read-only"', "-c", 'approval_policy="never"']
 CLAUDE = ["-p", "--output-format", "stream-json", "--verbose", "--permission-prompts", "none"]
@@ -189,8 +190,50 @@ class LostReply(Launch):
         self.assertEqual(self.events(r), [{"event": "finished", "result": "DONE"}])
         self.assertEqual(len(self.calls()), 1)
 
-    def test_a_host_that_never_reported_a_session_offers_no_resume_and_can_be_started_again(self):
-        r = self.piped(*self.args("--host", "codex"), FAKE_SILENT="1", FAKE_EXIT="1")
+    def test_a_saved_session_the_host_never_reported_is_continued_not_repeated(self):
+        for host in HOSTS:
+            with self.subTest(host=host):
+                command = self.args("--host", host)
+                for path in (self.log, os.path.join(self.data, "launches")):
+                    subprocess.run(["rm", "-rf", path], check=True)
+                r = self.piped(*command, FAKE_SILENT="1", FAKE_EXIT="1")
+                self.assertEqual((r.returncode, self.events(r)[-1]["event"]), (1, "failed"))
+                self.assertIn(f"jig launch --resume {self.record()['id']}", r.stderr)
+                self.assertEqual(self.piped(*command).returncode, 0)
+                first, second = self.calls()
+                self.assertEqual(second["session"], first["session"])
+                self.assertEqual(self.record()["status"], "ended")
+
+    def test_two_saved_sessions_and_none_reported_fail_with_what_to_check(self):
+        process = self.start(*self.args("--host", "codex"), FAKE_HANG="1")
+        self.addCleanup(process.stdout.close)
+        self.wait_for(self.calls)
+        with mock.patch.dict(os.environ, CODEX_HOME=self.env["CODEX_HOME"]):
+            save_session("codex", "01a29e4c-0000-7000-8000-000000000009", self.calls()[0]["prompt"])
+        self.kill_host()
+        self.assertEqual(json.loads(process.stdout.read().splitlines()[-1])["event"], "failed")
+        self.assertEqual((process.wait(timeout=20), self.record()["status"]), (1, "launched"))
+        self.assertIn("2 sessions", self.piped(*self.args("--host", "codex")).stderr)
+
+    def test_a_host_that_cannot_start_ends_the_events_with_failed(self):
+        with open(os.path.join(self.bin, "codex"), "w") as f:
+            f.write("#!/no/such/program\n")
+        r = self.piped(*self.args("--host", "codex"))
+        self.assertEqual((r.returncode, [e["event"] for e in self.events(r)]), (1, ["launched", "failed"]))
+        self.assertIn("could not be started", r.stderr)
+
+    def test_the_host_is_stopped_when_its_launch_can_no_longer_be_saved(self):
+        folder = os.path.join(self.data, "launches")
+        self.addCleanup(self.kill_host)
+        self.addCleanup(os.chmod, folder, 0o700)
+        r = self.piped(*self.args("--host", "codex"), FAKE_LOCKS=folder)
+        self.assertEqual((r.returncode, self.events(r)[-1]["event"]), (1, "failed"), r.stderr)
+        self.assertIn("can't save", r.stderr)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(self.calls()[0]["pid"], 0)
+
+    def test_a_host_that_never_saved_a_session_offers_no_resume_and_can_be_started_again(self):
+        r = self.piped(*self.args("--host", "codex"), FAKE_SILENT="1", FAKE_EXIT="1", FAKE_UNSAVED="1")
         self.assertEqual((r.returncode, self.record()["status"]), (1, "failed"))
         self.assertNotIn("--resume", r.stderr)
         self.assertEqual(self.piped(*self.args("--host", "codex")).returncode, 0)

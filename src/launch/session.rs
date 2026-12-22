@@ -1,11 +1,21 @@
 use super::record::Status;
-use super::{resume_command, Event, Host, Launch, Launcher, Mode, Reader};
+use super::{resume_command, Event, Host, Launch, Launcher, Mode, Reader, CANCELLED};
 use crate::cli::{Failure, Outcome};
 use std::fs::File;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
 
-const CANCELLED: u8 = 130;
+fn stop(child: &mut Child, launch: &Launch, problem: String) -> Outcome {
+    let _ = child.kill().and_then(|()| child.wait());
+    fail(launch, problem)
+}
+
+fn fail(launch: &Launch, problem: String) -> Outcome {
+    if launch.ask.mode == Mode::Unattended {
+        Event::Failed(problem.clone()).deliver(&launch.id);
+    }
+    Err(problem.into())
+}
 
 fn feed(child: &mut Child, prompt: String) {
     if let Some(mut stdin) = child.stdin.take() {
@@ -45,19 +55,19 @@ impl Launcher {
                 if launch.session.is_none() {
                     launch.status = Status::Failed;
                 }
-                self.records.save(&launch)?;
-                return Err(format!("{} could not be started: {e}", host.name()).into());
+                let saved = self.records.save(&launch);
+                let problem = format!("{} could not be started: {e}", host.name());
+                return fail(&launch, saved.err().unwrap_or(problem));
             }
         };
         launch.pid = Some(child.id());
         if let Err(problem) = self.records.save(&launch) {
-            let _ = child.kill().and_then(|()| child.wait());
-            return Err(problem.into());
+            return stop(&mut child, &launch, problem);
         }
         drop(lock);
         if unattended {
             feed(&mut child, prompt);
-            self.follow(host.reader(), launch, child)
+            self.follow(host, launch, child)
         } else {
             self.attend(host, launch, child)
         }
@@ -65,11 +75,11 @@ impl Launcher {
 
     fn attend(&self, host: &dyn Host, mut launch: Launch, mut child: Child) -> Outcome {
         let status = child.wait().map_err(|e| e.to_string())?;
-        let next = if launch.session.is_none() && host.sessions(&launch)?.is_empty() {
+        self.find_session(host, &mut launch)?;
+        let next = if launch.session.is_none() {
             launch.status = Status::Failed;
             "It saved no session, so there is nothing to reopen.".to_string()
         } else {
-            launch.session = Some(self.known_session(host, &launch)?);
             launch.status = Status::Ended;
             format!("Reopen it with: {}", resume_command(&launch))
         };
@@ -86,16 +96,25 @@ impl Launcher {
         ))
     }
 
-    fn follow(&self, mut reader: Reader, mut launch: Launch, mut child: Child) -> Outcome {
-        let last = match child.stdout.take() {
-            Some(output) => self.relay(output, &mut reader, &mut launch)?,
-            None => None,
+    fn find_session(&self, host: &dyn Host, launch: &mut Launch) -> Result<(), String> {
+        if launch.session.is_none() && !host.sessions(launch)?.is_empty() {
+            launch.session = Some(self.known_session(host, launch)?);
+        }
+        Ok(())
+    }
+
+    fn follow(&self, host: &dyn Host, mut launch: Launch, mut child: Child) -> Outcome {
+        let output = child.stdout.take();
+        let relayed = output.map(|output| self.relay(output, &mut host.reader(), &mut launch));
+        let last = match relayed.transpose() {
+            Ok(last) => last.flatten(),
+            Err(problem) => return stop(&mut child, &launch, problem),
         };
         let status = child.wait().map_err(|e| e.to_string())?;
         let last = last.unwrap_or_else(|| {
             Event::Failed(format!("{} ended with no result ({status})", launch.host))
         });
-        self.deliver(launch, last)
+        self.deliver(host, launch, last)
     }
 
     fn relay(
@@ -122,13 +141,18 @@ impl Launcher {
         Ok(last)
     }
 
-    pub(super) fn deliver(&self, mut launch: Launch, last: Event) -> Outcome {
+    pub(super) fn deliver(&self, host: &dyn Host, mut launch: Launch, last: Event) -> Outcome {
+        let reported = launch.session.is_some();
+        let mut search = Ok(());
         if let Event::Finished(result) = &last {
             launch.result = Some(result.clone());
             self.records.save(&launch)?;
+        } else {
+            search = self.find_session(host, &mut launch);
         }
-        if last.deliver(&launch.id) {
-            launch.status = if launch.session.is_some() {
+        let to_continue = search.is_err() || launch.session.is_some() != reported;
+        if last.deliver(&launch.id) && !to_continue {
+            launch.status = if reported {
                 Status::Ended
             } else {
                 Status::Failed
@@ -136,7 +160,10 @@ impl Launcher {
         }
         self.records.save(&launch)?;
         match last {
-            Event::Failed(reason) if launch.session.is_none() => Err(reason.into()),
+            Event::Failed(reason) if launch.session.is_none() => {
+                let unresolved = search.err().map(|problem| format!("\n{problem}"));
+                Err((reason + &unresolved.unwrap_or_default()).into())
+            }
             Event::Failed(reason) => {
                 Err(format!("{reason}\nContinue it with: {}", resume_command(&launch)).into())
             }

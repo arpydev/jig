@@ -1,36 +1,23 @@
 mod report;
 
-use crate::cli::{Command, Failure, Outcome};
-use crate::repo::{self, Settings};
+use crate::cli::{Failure, Outcome};
+use crate::repo::{self, on_path, Settings};
 use report::{Line, Report};
-use std::env;
 use std::path::{Path, PathBuf};
 use std::process;
 
 const REQUIRED: [&str; 2] = ["git", "python3"];
-const OPTIONAL: [(&str, &str); 2] = [
-    (
-        "gh",
-        "needed to install this binary and for tickets on GitHub (https://cli.github.com)",
-    ),
-    ("claude", "needed to run Jig's skills in Claude Code"),
-];
+const GH: (&str, &str) = (
+    "gh",
+    "needed to install this binary and for tickets on GitHub (https://cli.github.com)",
+);
 const REPLAY: &str = "replay ";
 const LIVE: &str = "not proven: nothing offline can show that a session sends its tool calls to these hooks.
 To prove it, start a new session in a throwaway repository that has settings:
 run /hooks and check the guards are listed, then ask for a direct file edit. The run guard must deny it.";
 
-pub const COMMAND: Command = Command {
-    name: "doctor",
-    args: "",
-    about: "Checks this machine's Jig and this repository's settings, with a fix for each problem. Changes nothing.",
-    run: command,
-};
-
-fn on_path(program: &str) -> bool {
-    env::var_os("PATH")
-        .is_some_and(|path| env::split_paths(&path).any(|folder| folder.join(program).is_file()))
-}
+pub const ABOUT: &str =
+    "Checks this machine's Jig and this repository's settings, with a fix for each problem. Changes nothing.";
 
 struct Install {
     home: PathBuf,
@@ -77,6 +64,12 @@ impl Install {
                 if lines.is_empty() {
                     lines.extend(text(&out.stderr).pop());
                 }
+                if lines.is_empty() && !out.status.success() {
+                    lines.push(format!(
+                        "{script} stopped and said nothing ({})",
+                        out.status
+                    ));
+                }
                 Probe::Ran {
                     passed: out.status.success(),
                     lines,
@@ -94,7 +87,7 @@ impl Install {
     }
 }
 
-fn programs() -> Vec<Line> {
+fn programs(host: (&str, &str)) -> Vec<Line> {
     let required = REQUIRED.iter().map(|name| {
         if on_path(name) {
             Line::Ok((*name).to_string())
@@ -105,9 +98,9 @@ fn programs() -> Vec<Line> {
             )
         }
     });
-    let optional = OPTIONAL.iter().map(|(name, why)| {
+    let optional = [GH, host].into_iter().map(|(name, why)| {
         if on_path(name) {
-            Line::Ok((*name).to_string())
+            Line::Ok(name.to_string())
         } else {
             Line::Note(format!("{name} not found: {why}"))
         }
@@ -211,7 +204,7 @@ fn guards(install: &Install, cwd: &Path) -> (Vec<Line>, Vec<Line>) {
     if !clean && replayed.is_empty() && registered.is_empty() {
         registered.push(format!(
             "the guard check stopped: {}",
-            lines.last().map_or("it said nothing", String::as_str)
+            lines.last().map_or("", String::as_str)
         ));
     }
     (
@@ -220,14 +213,14 @@ fn guards(install: &Install, cwd: &Path) -> (Vec<Line>, Vec<Line>) {
     )
 }
 
-fn command(cwd: &Path, args: &[String]) -> Outcome {
+pub fn run(host: (&str, &str), cwd: &Path, args: &[String]) -> Outcome {
     if !args.is_empty() {
         return Err(Failure::Usage);
     }
     let install = Install::find();
     let (registered, replayed) = guards(&install, cwd);
     Report(vec![
-        ("Programs", programs()),
+        ("Programs", programs(host)),
         ("Binary", binary(&install, cwd)),
         ("Project", project(&install, cwd)),
         ("Guards registered", registered),

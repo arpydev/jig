@@ -50,7 +50,7 @@ impl<'a> View<'a> {
 
     fn approval(&self) -> Option<&'static str> {
         checkpoint_after(self.phase)
-            .filter(|c| self.finished.is_none() && waits(c, self.status.level))
+            .filter(|c| self.next() == Some("continue") && waits(c, self.status.level))
     }
 
     fn next(&self) -> Option<&'static str> {
@@ -96,32 +96,22 @@ impl<'a> View<'a> {
     }
 
     fn next_lines(&self) -> String {
-        let mut out = String::new();
-        if let Some(checkpoint) = self.approval() {
-            let _ = writeln!(
-                out,
-                "Waiting for the developer: the {checkpoint} checkpoint"
-            );
-        }
+        let phase = self.phase;
         match self.next() {
             Some("continue") => {
-                let _ = writeln!(out, "Next: carry on with the {} phase", self.phase);
+                let end = self.approval().map_or_else(String::new, |checkpoint| {
+                    format!(
+                        ", which ends at the {checkpoint} checkpoint, for the developer's approval"
+                    )
+                });
+                format!("\nNext: carry on with the {phase} phase{end}\n")
             }
-            Some(_) => {
-                let _ = writeln!(
-                    out,
-                    "Next: start a fresh session for the {} phase: `python3 {} start {}`",
-                    self.phase,
-                    crate::repo::script("implement", "stage.py"),
-                    self.status.run
-                );
-            }
-            None => {}
-        }
-        if out.is_empty() {
-            out
-        } else {
-            format!("\n{out}")
+            Some(_) => format!(
+                "\nNext: start a fresh session for the {phase} phase: `python3 {} start {}`\n",
+                crate::repo::script("implement", "stage.py"),
+                self.status.run
+            ),
+            None => String::new(),
         }
     }
 }

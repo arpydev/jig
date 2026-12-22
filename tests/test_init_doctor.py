@@ -84,7 +84,7 @@ class Init(Project):
 
     def test_the_package_manager_comes_from_the_lockfile(self):
         self.write("package.json", '{"scripts": {"check": "x"}}')
-        for lock, command in (("yarn.lock", "yarn check"), ("package-lock.json", "npm run check"),
+        for lock, command in (("yarn.lock", "yarn run check"), ("package-lock.json", "npm run check"),
                               ("bun.lockb", "bun run check")):
             self.track(lock)
             self.assertIn(f'"checks": "{command}"', self.jig_("init", "--dry-run"))
@@ -196,6 +196,32 @@ class Doctor(Project):
         body = self.section(self.jig_("doctor", code=1), "Binary")
         self.assertRegex(body, r"FAIL +.*not the file Jig installed")
         self.assertIn("fix: ", body)
+
+    def test_a_check_that_dies_silently_is_a_problem(self):
+        for script, title in ((os.path.join("scripts", "binary.py"), "Binary"),
+                              (os.path.join("skills", "setup-workflow", "scripts", "settings.py"), "Project")):
+            with self.subTest(script=script):
+                path = os.path.join(self.core, script)
+                with open(path) as f:
+                    good = f.read()
+                with open(path, "w") as f:
+                    f.write("raise SystemExit(9)\n")
+                self.assertRegex(self.section(self.jig_("doctor", code=1), title), r"FAIL +.*said nothing")
+                with open(path, "w") as f:
+                    f.write(good)
+
+    def test_a_jig_that_jig_did_not_install_is_a_problem(self):
+        os.remove(self.jig + ".sha256")
+        body = self.section(self.jig_("doctor", code=1), "Binary")
+        self.assertRegex(body, r"FAIL +.*not installed by Jig")
+        self.assertIn("move it away first", body)
+
+    def test_a_program_that_cannot_be_executed_is_not_found(self):
+        with open(os.path.join(self.path, "claude"), "w") as f:
+            f.write("x")
+        self.assertRegex(self.section(self.jig_("doctor"), "Programs"), r"note +claude not found")
+        os.chmod(os.path.join(self.path, "claude"), 0o755)
+        self.assertRegex(self.section(self.jig_("doctor"), "Programs"), r"ok +claude")
 
     def test_a_binary_from_another_release_has_its_fix(self):
         self.publish("v9.2.0")
