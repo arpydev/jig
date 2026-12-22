@@ -12,13 +12,15 @@ Prints one JSON answer on stdout: the query, `status` ("found" or "not found"), 
 with file and line, shaped as references/code-index.md says) and `refresh` (whether the index was
 refreshed first, and which files were reparsed or dropped). Progress goes to stderr.
 
-The index lives at ~/.claude/code-index/<repository>.json, one per repository, shared by its
-worktrees. Before every answer, each source file's content hash is compared with the stored one:
-changed files are reparsed, and so are the files importing a file whose exports changed and, when
-files were added, the files with an unresolved import. The first
-query builds the whole index. The parser comes from `ast_tool.py find`; when it finds no single tool,
-this exits with its code and message.
+The index lives in ~/.claude/code-index/. TypeScript and JavaScript share one file per repository
+between its worktrees. Before every answer, each source file's content hash is compared with the stored
+one: changed files are reparsed, and so are the files importing a file whose exports changed and, when
+files were added, the files with an unresolved import. Rust keeps one file per worktree, and any changed
+Rust or Cargo file refreshes all of it. The first query builds the whole index. A file query refreshes
+only that file's language. The parser comes from `ast_tool.py find`; when it finds no single tool, this
+exits with its code and message, and a saved Rust tool that is missing or fails exits with 3.
 """
+import contextlib
 import hashlib
 import json
 import os
@@ -29,12 +31,16 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import ast_tool  # noqa: E402
+import extract_rust  # noqa: E402
 
 settings = ast_tool.settings
 EXTRACTORS = {
     "typescript": (os.path.join(HERE, "extract_typescript.mjs"), (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")),
 }
 CONFIGS = ("tsconfig.json",)
+RUST = ".rs"
+RUST_CONFIGS = ("Cargo.toml", "Cargo.lock", ".cargo/config.toml", "rust-toolchain", "rust-toolchain.toml")
+RUST_STORE = ".rust.json"
 BY_NAME = {"definition": "definition", "callers": "call", "types": "type"}
 BY_FILE = {"imports": "import", "exports": "export"}
 MISSING = {"definition": "no definition of {}", "callers": "no callers of {}", "types": "no uses of the type {}",
@@ -49,9 +55,9 @@ def checkout(repo):
         settings.fail(f"not a git repository: {repo}")
 
 
-def store_path(repo):
-    key = re.sub(r"[^A-Za-z0-9]+", "-", os.path.realpath(settings.main_checkout(repo))).strip("-")
-    return os.path.join(os.path.expanduser("~"), ".claude", "code-index", f"{key}.json")
+def store_path(checkout_path, suffix=".json"):
+    key = re.sub(r"[^A-Za-z0-9]+", "-", os.path.realpath(checkout_path)).strip("-")
+    return os.path.join(os.path.expanduser("~"), ".claude", "code-index", f"{key}{suffix}")
 
 
 def load(path):
@@ -142,6 +148,53 @@ def refresh(root, index):
     return {"refreshed": bool(reparsed or removed), "reparsed": sorted(reparsed), "removed": removed}
 
 
+def refresh_typescript(root):
+    path = store_path(settings.main_checkout(root))
+    index = load(path)
+    refreshed = refresh(root, index)
+    save(path, index)
+    return index["files"], refreshed
+
+
+def drop_removed_worktrees(folder):
+    for name in os.listdir(folder):
+        path = os.path.join(folder, name)
+        if name.endswith(RUST_STORE) and not os.path.isdir(load(path).get("root", folder)):
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(path)
+
+
+def refresh_rust(root):
+    """The checkout's own Rust records, all extracted again when any Rust or Cargo file changed."""
+    path = store_path(root, RUST_STORE)
+    index = load(path)
+    before, files = index["files"], source_files(root)
+    hashes = {f: digest(root, f) for f in files if f.endswith(RUST)}
+    configs = {f: digest(root, f) for f in files if f"/{f}".endswith(tuple(f"/{c}" for c in RUST_CONFIGS))}
+    if configs == index["configs"] and hashes == {f: record["hash"] for f, record in before.items()}:
+        return before, {"refreshed": False, "reparsed": [], "removed": []}
+    print(f"code index: reparsing {len(hashes)} of {len(hashes)} rust files", file=sys.stderr)
+    manifests = [f for f in configs if os.path.basename(f) == "Cargo.toml"]
+    entries = extract_rust.extract(root, sorted(hashes), manifests) if hashes else {}
+    records = {f: {"hash": hashes[f], "entries": found} for f, found in entries.items()}
+    save(path, {"root": root, "files": records, "configs": configs})
+    drop_removed_worktrees(os.path.dirname(path))
+    return records, {"refreshed": True, "reparsed": sorted(records), "removed": sorted(set(before) - set(records))}
+
+
+def refresh_all(root, only):
+    """The records of every language, or of just the one the file `only` is in, and what was refreshed."""
+    records, report = {}, {"refreshed": False, "reparsed": [], "removed": []}
+    for refresher, wanted in ((refresh_typescript, not only or not only.endswith(RUST)),
+                              (refresh_rust, not only or only.endswith(RUST))):
+        if wanted:
+            found, refreshed = refresher(root)
+            records.update(found)
+            report = {"refreshed": report["refreshed"] or refreshed["refreshed"],
+                      **{k: sorted(report[k] + refreshed[k]) for k in ("reparsed", "removed")}}
+    return {"files": records}, report
+
+
 def answer(index, query, subject):
     if query in BY_FILE:
         record = index["files"].get(subject, {"entries": []})
@@ -164,10 +217,7 @@ def main(argv):
     root = checkout(repo)
     if query in BY_FILE:
         subject = os.path.relpath(os.path.realpath(os.path.join(repo, subject)), root)
-    path = store_path(root)
-    index = load(path)
-    refreshed = refresh(root, index)
-    save(path, index)
+    index, refreshed = refresh_all(root, subject if query in BY_FILE else None)
     results = answer(index, query, subject)
     missing = f"{subject} is not in the index" if query in BY_FILE and subject not in index["files"] else MISSING[query].format(subject)
     print(json.dumps({"query": query, "subject": subject, "status": "found" if results else "not found",

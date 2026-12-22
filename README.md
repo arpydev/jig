@@ -78,6 +78,9 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/retro/scripts/trial.py` | Is a code index check due, or has the code index trial ended? |
 | `skills/ast/scripts/ast_tool.py` | Which AST tool does this repository use for a language? |
 | `skills/ast/scripts/code_index.py` | Where is this code defined, called, imported, exported or used as a type? |
+| `skills/ast/scripts/extract_rust.py` | What does each Rust file define, call, import, export and use, from rust-analyzer? Imported by `code_index.py`. |
+| `skills/ast/scripts/rust_source.py` | What does a Rust file write: its tokens, `use` trees and items? Imported by `extract_rust.py`. |
+| `skills/ast/scripts/scip.py` | What does a SCIP index file say? Imported by `extract_rust.py`. |
 | `skills/diagram/scripts/compare.mjs` | Does the proof diagram match the plan diagram? |
 | `skills/to-tickets/scripts/publish.py` | Are the approved ticket drafts on GitHub, with their blocked-by links? |
 

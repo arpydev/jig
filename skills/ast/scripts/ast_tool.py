@@ -84,16 +84,15 @@ def chosen(root, language):
     return saved.get(language) if isinstance(saved, dict) else None
 
 
-def find(root, start, language):
+def pick(root, start, language):
+    """The tool to use; with none or several, the exit `find` documents."""
     choice = chosen(root, language)
     if choice:
         in_repo = os.path.join(root, choice)
-        print(in_repo if os.path.exists(in_repo) else choice)
-        return
+        return in_repo if os.path.exists(in_repo) else choice
     found = installed(start, language)
     if len(found) == 1:
-        print(found[0])
-        return
+        return found[0]
     if found:
         print("\n".join(found))
         fail(f"several {language} AST tools are installed; ask the developer which to use, then save it", 2)
@@ -108,7 +107,7 @@ def main(argv):
         del argv[i:i + 2]
     root = settings.main_checkout(repo)
     if len(argv) == 2 and argv[0] == "find":
-        find(root, repo, argv[1].lower())
+        print(pick(root, repo, argv[1].lower()))
     elif len(argv) == 2 and argv[0] == "installed":
         for tool in installed(repo, argv[1].lower()):
             print(tool)

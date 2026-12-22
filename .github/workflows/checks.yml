@@ -26,6 +26,6 @@ jobs:
           version: 10
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy, rustfmt
+          components: clippy, rustfmt, rust-analyzer, rust-src
       - run: pip install "ruff==0.17.8"
       - run: scripts/check.sh

@@ -36,9 +36,28 @@ Every entry takes this shape, whatever the language. A new language adds only an
 - `symbol`: the declaration it resolves to, or `null` when it doesn't resolve.
 - `file`, `line`: where the site is, relative to the checkout's top, with the first line as 1.
 - `from`: the file the declaration is in (for an import, the module imported), or `null` when it is a package or doesn't resolve.
-- `package`: the package name when the declaration is in `node_modules`, else `null`. Package files are never indexed.
+- `package`: the package or crate name when the declaration is outside the repository (in `node_modules`, a registry crate, `std`), else `null`. Package files are never indexed.
+
+## Rust
+
+- **Names**: a method is `Type.method`, or `Trait.method` where the trait declares it; an enum variant is `Enum.Variant`. Modules count as definitions; fields don't.
+- **`callers`**: function, method and macro calls. A function passed as a value, a tuple struct or variant built with `(...)`, and anything in the standard library is left out. A call through a generic or `dyn` value resolves to the trait's method, so query `Trait.method` too.
+- **`types`**: uses of a struct, enum, union, trait, type alias or variant, under any alias. `Self` and the standard library are left out.
+- **`imports`**: one entry per leaf of each `use` tree. `from` is the module named before the leaf, so a re-export gives the re-exporting file.
+- **`exports`**: the file's top-level `pub` (also `pub(crate)`, `pub(super)`) items and `pub use` names, and `#[macro_export]` macros. Items inside an inline module are left out.
+- **Not resolved**: a file or item rust-analyzer doesn't load (no `mod` for it, or switched off by `cfg`) still gives its definitions, imports and calls by name, with `symbol: null`, but no type uses.
+
+The tool is rust-analyzer, saved as `ast.rust`: `rustup component add rust-analyzer rust-src` (without `rust-src`, standard library names and calls inside its macros don't resolve). It analyses each crate or workspace whole, running build scripts and proc macros as a build does and writing under `target/rust-analyzer`. If it is missing, fails or can't read a manifest, the query exits 3 with the reason.
 
 ## The store
+
+A name query refreshes every language in the repository, so it needs each one's tool. A file query refreshes only that file's language.
+
+### Rust
+
+One file per worktree, `~/.claude/code-index/<worktree path>.rust.json`, so parallel worktrees never overwrite each other. A changed, added or deleted `.rs` or Cargo file refreshes all of it. The file of a worktree that is gone is deleted at the next refresh.
+
+### TypeScript and JavaScript
 
 One file per repository, `~/.claude/code-index/<main checkout path>.json`, shared by every worktree: `files` maps each source file to its content `hash` and `entries`; `configs` holds the hash of each `tsconfig.json`. Before each answer, a file whose hash changed is reparsed, then the files importing any file whose exports changed, until no exports change. A changed `tsconfig.json` reparses everything. When files are added, the files with an unresolved relative import are reparsed too, so an import written before its file existed resolves.
 

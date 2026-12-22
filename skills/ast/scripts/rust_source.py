@@ -1,0 +1,176 @@
+"""Read what a Rust file writes: its tokens, `use` leaves and items. Names resolve elsewhere (extract_rust.py).
+
+read(data) takes the file's bytes and returns a Source. Columns are byte offsets, as in a SCIP index.
+"""
+import re
+from collections import namedtuple
+
+Token = namedtuple("Token", "text line start word")
+Leaf = namedtuple("Leaf", "path alias glob public")
+Item = namedtuple("Item", "keyword name public")
+Source = namedtuple("Source", "tokens leaves items used")
+
+LEXER = re.compile(r"""
+    (?P<skip>\s+|//[^\n]*)
+  | (?P<block>/\*)
+  | (?P<raw>(?:b|c)?r(?P<hashes>\#*)".*?"(?P=hashes))
+  | (?P<string>(?:b|c)?"(?:\\.|[^"\\])*")
+  | (?P<char>b?'(?:\\(?:u\{[^}]*\}|x..|.)|[^\\'\n\x80-\xff]|[\xc2-\xf4][\x80-\xbf]{1,3})')
+  | (?P<lifetime>'\w+)
+  | (?P<word>(?:r\#)?[A-Za-z_\x80-\xff][\w\x80-\xff]*)
+  | (?P<number>\d[\w]*)
+  | (?P<mark>::|->|=>|.)
+""", re.VERBOSE | re.DOTALL | re.ASCII)
+BLOCK_EDGE = re.compile(r"/\*|\*/")
+ITEMS = {"fn", "struct", "enum", "union", "trait", "type", "const", "static", "mod", "macro_rules"}
+KEYWORDS = {"as", "async", "await", "break", "const", "continue", "dyn", "else", "enum", "extern", "fn", "for", "if",
+            "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "static", "struct",
+            "trait", "type", "unsafe", "use", "where", "while", "yield"}
+MODIFIERS = {"unsafe", "async", "extern", "default", "const"}
+CLOSER = {"(": ")", "[": "]", "{": "}", "<": ">"}
+
+
+def block_end(text, at):
+    depth = 0
+    for edge in BLOCK_EDGE.finditer(text, at):
+        depth += 1 if edge.group() == "/*" else -1
+        if not depth:
+            return edge.end()
+    return len(text)
+
+
+def tokenize(text):
+    tokens, at, line, line_start = [], 0, 0, 0
+    while at < len(text):
+        found = LEXER.match(text, at)
+        end = block_end(text, at) if found.lastgroup == "block" else found.end()
+        if found.lastgroup not in ("skip", "block"):
+            tokens.append(Token(found.group(), line, at - line_start, found.lastgroup == "word"))
+        breaks = text.count("\n", at, end)
+        if breaks:
+            line += breaks
+            line_start = text.rindex("\n", at, end) + 1
+        at = end
+    return tokens
+
+
+def closing(tokens, at):
+    """The index after the bracket that closes the one at `at`."""
+    opener, depth = tokens[at].text, 0
+    for i in range(at, len(tokens)):
+        depth += (tokens[i].text == opener) - (tokens[i].text == CLOSER[opener])
+        if not depth:
+            return i + 1
+    return len(tokens)
+
+
+def text_at(tokens, at):
+    return tokens[at].text if 0 <= at < len(tokens) else ""
+
+
+def without_attributes(tokens):
+    """The tokens outside attributes, and the index of each item a `#[macro_export]` stands before."""
+    kept, exported, at = [], set(), 0
+    while at < len(tokens):
+        opener = at + (2 if text_at(tokens, at + 1) == "!" else 1)
+        if tokens[at].text == "#" and text_at(tokens, opener) == "[":
+            end = closing(tokens, opener)
+            if any(t.text == "macro_export" for t in tokens[opener:end]):
+                exported.add(len(kept))
+            at = end
+        else:
+            kept.append(tokens[at])
+            at += 1
+    return kept, exported
+
+
+def use_tree(tokens, at, prefix, public):
+    """The leaves of the use tree starting at `at`, and the index after it."""
+    path, alias = list(prefix), None
+    while at < len(tokens):
+        token = tokens[at]
+        if token.text == "{":
+            return use_group(tokens, at + 1, path, public)
+        if token.text == "*":
+            return [Leaf(path + [token], None, True, public)], at + 1
+        if token.text == "as":
+            alias, at = tokens[at + 1] if at + 1 < len(tokens) else None, at + 2
+        elif token.word:
+            path.append(token)
+            at += 1
+        elif token.text == "::":
+            at += 1
+        else:
+            break
+    return ([Leaf(path, alias, False, public)] if len(path) > len(prefix) else []), at
+
+
+def use_group(tokens, at, path, public):
+    leaves = []
+    while at < len(tokens) and tokens[at].text not in ("}", ";"):
+        if tokens[at].text == ",":
+            at += 1
+            continue
+        found, after = use_tree(tokens, at, path, public)
+        leaves += found
+        at = max(after, at + 1)
+    return leaves, at + 1
+
+
+def visibility(tokens, at):
+    """Whether the `pub` at `at` shows the item to other files, and the index after it."""
+    if text_at(tokens, at + 1) == "(" and text_at(tokens, at + 2) in ("crate", "super", "self", "in"):
+        return tokens[at + 2].text != "self", closing(tokens, at + 1)
+    return True, at + 1
+
+
+def item_at(tokens, at, public):
+    """The item whose keyword is at `at`, or None: `const fn` is a modifier, `fn(u32)` a type."""
+    keyword = tokens[at].text
+    name = at + 1
+    if keyword == "macro_rules" or (keyword == "static" and text_at(tokens, name) == "mut"):
+        name += 1
+    if keyword not in ITEMS or name >= len(tokens) or not tokens[name].word:
+        return None
+    if tokens[name].text in KEYWORDS or tokens[name].text == "_":
+        return None
+    return Item(keyword, tokens[name], public)
+
+
+def read(data):
+    tokens, exported = without_attributes(tokenize(data.decode("latin-1")))
+    leaves, items, used = [], [], set()
+    at = depth = 0
+    public = False
+    while at < len(tokens):
+        text = tokens[at].text
+        public = public or at in exported
+        if text == "pub":
+            public, at = visibility(tokens, at)
+            continue
+        if text == "use" and text_at(tokens, at + 1) != "<":
+            found, end = use_tree(tokens, at + 1, [], public and not depth)
+            leaves += found
+            used.update(range(at, end))
+            at = end
+        else:
+            item = item_at(tokens, at, public and not depth)
+            if item:
+                items.append(item)
+            depth += (text == "{") - (text == "}")
+            at += 1
+        public = public and (text in MODIFIERS or text.startswith('"'))
+    return Source(tokens, leaves, items, used)
+
+
+def is_call(source, at):
+    """Whether the name at `at` is called: `name(` or `name::<T>(`."""
+    tokens = source.tokens
+    after = at + 1
+    if text_at(tokens, after) == "::" and text_at(tokens, after + 1) == "<":
+        after = closing(tokens, after + 1)
+    return text_at(tokens, after) == "(" and text_at(tokens, at - 1) not in ("fn", "$")
+
+
+def written(token):
+    return token.text.removeprefix("r#").encode("latin-1").decode("utf-8", "replace")
