@@ -243,8 +243,8 @@ def read_file(root, path, document, names):
 
 
 def extract(root, files, manifests):
-    """Every Rust file's entries, and per crate or workspace the Files behind them by path. rust-analyzer reads whole
-    crates, so a refresh always covers them all."""
+    """Every Rust file's entries, per crate or workspace the Files behind them by path, and the Files in none.
+    rust-analyzer reads whole crates, so a refresh always covers them all."""
     entries, loaded = {}, []
     for found in workspaces(root, set(files), manifests):
         names = Names(found)
@@ -252,5 +252,6 @@ def extract(root, files, manifests):
         entries.update({path: file.read() for path, file in read.items()})
         loaded.append(read)
     unloaded = {"occurrences": [], "symbols": {}}
-    return {path: entries[path] if path in entries else read_file(root, path, unloaded, Names({})).read()
-            for path in files}, loaded
+    unread = {path: read_file(root, path, unloaded, Names({})) for path in files if path not in entries}
+    entries.update({path: file.read() for path, file in unread.items()})
+    return {path: entries[path] for path in files}, loaded, unread

@@ -203,6 +203,153 @@ class ChangeTest(GraphRepo):
         self.assertEqual((answer["status"], answer["notFound"]), ("not found", "no Rust modules"))
 
 
+class OneCrateRepo(RustRepo):
+    """A repository holding one small crate, written from FILES."""
+
+    shared = True
+    FILES = {}
+
+    @classmethod
+    def make_repo(cls, target, tool="rust-analyzer"):
+        target.tmp = tempfile.TemporaryDirectory()
+        base = os.path.realpath(target.tmp.name)
+        target.home, target.root = os.path.join(base, "home"), os.path.join(base, "repo")
+        os.makedirs(target.home)
+        for name, text in {"Cargo.toml": '[package]\nname = "a"\nversion = "0.1.0"\nedition = "2021"\n', **cls.FILES}.items():
+            os.makedirs(os.path.dirname(os.path.join(target.root, name)), exist_ok=True)
+            RustRepo.write(target, name, text)
+        RustRepo.save_tool(target, tool)
+        run("git", "init", "-q", target.root)
+
+    def sites(self, answer):
+        return {(d["from"], d["to"]): [(s["file"], s["line"]) for s in d["sites"]] for d in answer["dependencies"]}
+
+    def modules(self, answer):
+        return [(m["id"], m["file"], m["line"], m["cfg"]) for m in answer["modules"]]
+
+
+class AlternativeModulesTest(OneCrateRepo):
+    """Modules of one name under different conditions stay apart, each at its own file."""
+
+    FILES = {
+        "src/lib.rs": "mod helper;\nmod other;\n"
+                      "#[cfg(not(unix))]\nmod imp { pub fn go() { crate::other::two(); } }\n"
+                      "#[cfg(unix)]\nmod imp { pub fn go() { crate::helper::one(); } }\n"
+                      '#[cfg(windows)]\n#[path = "os/w.rs"]\npub(crate) mod sys;\n'
+                      '#[cfg(unix)]\n#[path = "os/u.rs"]\npub(crate) mod sys;\n'
+                      "pub fn run() { imp::go(); sys::go(); }\n"
+                      "mod same;\n",
+        "src/helper.rs": "pub fn one() {}\n",
+        "src/other.rs": "pub fn two() {}\n",
+        "src/os/u.rs": "pub fn go() { crate::helper::one(); }\n",
+        "src/os/w.rs": "use crate::other;\npub fn go() { other::two(); }\n",
+        "src/same.rs": '#[cfg(unix)]\nmod deep;\n#[cfg(windows)]\n#[path = "deep_w.rs"]\nmod deep;\n'
+                       "#[test]\nmod y { use crate::helper::one; }\n#[test]\nmod y { use crate::other::two; }\n",
+        "src/same/deep.rs": "use crate::helper::one;\n",
+        "src/deep_w.rs": "use crate::other::two;\n",
+    }
+
+    def test_each_has_its_own_id_and_file(self):
+        self.assertEqual(self.modules(self.query("graph")), [
+            ("a", "src/lib.rs", 1, None),
+            ("a::helper", "src/helper.rs", 1, None),
+            ("a::imp[not(unix)]", "src/lib.rs", 4, "not(unix)"),
+            ("a::imp[unix]", "src/lib.rs", 6, "unix"),
+            ("a::other", "src/other.rs", 1, None),
+            ("a::same", "src/same.rs", 1, None),
+            ("a::same::deep[unix]", "src/same/deep.rs", 1, "unix"),
+            ("a::same::deep[windows]", "src/deep_w.rs", 1, "windows"),
+            ("a::same::y[src/same.rs:7]", "src/same.rs", 7, None),
+            ("a::same::y[src/same.rs:9]", "src/same.rs", 9, None),
+            ("a::sys[unix]", "src/os/u.rs", 1, "unix"),
+            ("a::sys[windows]", "src/os/w.rs", 1, "windows")])
+
+    def test_each_keeps_its_own_dependencies(self):
+        sites = self.sites(self.query("graph"))
+        self.assertEqual(sites["a::imp[unix]", "a::helper"], [("src/lib.rs", 6)])
+        self.assertEqual(sites["a::imp[not(unix)]", "a::other"], [("src/lib.rs", 4)])
+        self.assertNotIn(("a::imp[unix]", "a::other"), sites)
+        self.assertEqual(sites["a::sys[unix]", "a::helper"], [("src/os/u.rs", 1)])
+
+    def test_a_use_of_the_name_leads_to_the_one_that_is_built(self):
+        sites = self.sites(self.query("graph"))
+        self.assertEqual({pair for pair in sites if pair[0] == "a"}, {("a", "a::imp[unix]"), ("a", "a::sys[unix]")})
+
+    def test_a_file_the_tool_did_not_read_is_reached_with_its_names_unresolved(self):
+        answer = self.query("graph")
+        self.assertEqual(answer["unreached"], [])
+        self.assertEqual([(u["name"], u["file"], u["line"]) for u in answer["unresolved"] if u["module"] == "a::sys[windows]"],
+                         [("crate::other", "src/os/w.rs", 1), ("other::two", "src/os/w.rs", 2)])
+        self.assertIs(answer["analysis"]["complete"], False)
+
+
+class ModuleFileTest(OneCrateRepo):
+    """Each alternative is found where Rust would look for it."""
+
+    FILES = {
+        "src/lib.rs": "mod helper;\n"
+                      'mod outer {\n#[cfg(unix)]\n#[path = "leaf_u.rs"]\nmod leaf;\n#[cfg(windows)]\nmod leaf;\n}\n'
+                      '#[path = "os/u.rs"]\nmod sys;\n'
+                      '#[cfg_attr(unix, path = "attr_u.rs")]\nmod attr;\n'
+                      '#[cfg(windows)]\n#[cfg_attr(windows, path = "pair_w.rs")]\nmod pair;\n'
+                      '#[cfg(unix)]\n#[cfg_attr(unix, path = "pair_u.rs")]\nmod pair;\n'
+                      '#[path = "moved"]\nmod outside { mod inside; }\n'
+                      "#[cfg(unix)]\nmod both;\n#[cfg(windows)]\nmod both;\n",
+        "src/helper.rs": "pub fn one() {}\n",
+        "src/outer/leaf_u.rs": "",
+        "src/outer/leaf.rs": "",
+        "src/os/u.rs": '#[cfg(unix)]\n#[path = "part_u.rs"]\nmod part;\n#[cfg(windows)]\nmod part;\n',
+        "src/os/part_u.rs": "",
+        "src/os/part.rs": "",
+        "src/attr.rs": "",
+        "src/attr_u.rs": "",
+        "src/pair_u.rs": "",
+        "src/pair_w.rs": "",
+        "src/moved/inside.rs": "",
+        "src/both.rs": "use crate::helper::one;\n",
+    }
+
+    def test_the_file_follows_the_module_it_is_declared_in(self):
+        files = {m["id"]: m["file"] for m in self.query("graph")["modules"]}
+        self.assertEqual((files["a::outer::leaf[unix]"], files["a::outer::leaf[windows]"]), ("src/outer/leaf_u.rs", "src/outer/leaf.rs"))
+        self.assertEqual((files["a::sys::part[unix]"], files["a::sys::part[windows]"]), ("src/os/part_u.rs", "src/os/part.rs"))
+
+    def test_a_conditional_path_is_the_file_the_tool_read(self):
+        answer = self.query("graph")
+        files = {m["id"]: m["file"] for m in answer["modules"]}
+        self.assertEqual(files["a::attr"], "src/attr_u.rs")
+        self.assertEqual((files["a::pair[unix]"], files["a::pair[windows]"]), ("src/pair_u.rs", "src/pair_w.rs"))
+        self.assertEqual(answer["unreached"], ["src/attr.rs"])
+
+    def test_a_file_found_by_a_rule_the_index_does_not_know_is_the_one_the_tool_read(self):
+        files = {m["id"]: m["file"] for m in self.query("graph")["modules"]}
+        self.assertEqual(files["a::outside::inside"], "src/moved/inside.rs")
+
+    def test_alternatives_that_share_a_file_each_have_its_dependencies(self):
+        self.assertEqual(self.sites(self.query("graph")), {
+            (f"a::both[{name}]", "a::helper"): [("src/both.rs", 1)] for name in ("unix", "windows")})
+
+
+class UnknownNamesTest(OneCrateRepo):
+    """A name that does not exist is listed though nothing imports it."""
+
+    FILES = {"src/lib.rs": "pub struct S<T>(T);\n"
+                           "pub fn f<K: Copy>(x: Nope, k: K) -> Missing<K> {\n"
+                           "    Ghost { a: 1 };\n"
+                           "    Phantom(2);\n"
+                           "    let y: Vec<Unknown> = Vec::new();\n"
+                           "    LIMIT\n"
+                           "}\n"
+                           "macro_rules! make { ($Kind:ident) => { struct Made; fn made<Q>(q: Q) -> Option<$Kind> { Some(Lost) } } }\n"
+                           "pub fn g<B: Into<Bound>>(_: B) {}\n"}
+
+    def test_types_literals_and_constructors_are_listed(self):
+        answer = self.query("graph")
+        self.assertEqual([(u["name"], u["line"]) for u in answer["unresolved"]], [
+            ("Missing", 2), ("Nope", 2), ("Ghost", 3), ("Phantom", 4), ("Unknown", 5), ("LIMIT", 6), ("Lost", 8), ("Bound", 9)])
+        self.assertIs(answer["analysis"]["complete"], False)
+
+
 class RuntimeTest(RustRepo):
     """The graph of Jig's own runtime leads to its source."""
 

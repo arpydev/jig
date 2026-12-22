@@ -9,7 +9,7 @@ Token = namedtuple("Token", "text line start word")
 Leaf = namedtuple("Leaf", "path alias glob public")
 Item = namedtuple("Item", "keyword name public at")
 Condition = namedtuple("Condition", "text start end")
-Source = namedtuple("Source", "tokens leaves items used scopes conditions")
+Source = namedtuple("Source", "tokens leaves items used scopes conditions paths")
 
 LEXER = re.compile(r"""
     (?P<skip>\s+|//[^\n]*)
@@ -107,9 +107,17 @@ def block_end_after(tokens, at):
     return at
 
 
+def given_paths(attribute):
+    """The files a `#[path = "..."]` or `#[cfg_attr(..., path = "...")]` names, then None when it may name none."""
+    found = [written(value).split('"')[1] for name, mark, value in zip(attribute, attribute[1:], attribute[2:])
+             if (name.text, mark.text) == ("path", "=") and '"' in value.text]
+    return found + [None] if found and attribute[0].text == "cfg_attr" else found
+
+
 def without_attributes(tokens):
-    """The tokens outside attributes, the index of each item a `#[macro_export]` stands before, and what each `cfg` covers."""
-    kept, exported, cfgs, at = [], set(), [], 0
+    """The tokens outside attributes, the index of each item a `#[macro_export]` stands before, what each `cfg` covers
+    and the files the attributes before an index give a module there."""
+    kept, exported, cfgs, paths, at = [], set(), [], {}, 0
     while at < len(tokens):
         opener = at + (2 if text_at(tokens, at + 1) == "!" else 1)
         if tokens[at].text == "#" and text_at(tokens, opener) == "[":
@@ -119,11 +127,13 @@ def without_attributes(tokens):
             if text_at(tokens, opener + 1) == "cfg":
                 text = "".join(SPACED.get(t.text, written(t)) for t in tokens[opener + 3:end - 2])
                 cfgs.append((text, len(kept), block_end_after if opener == at + 2 else covered_end))
+            if text_at(tokens, opener + 1) in ("path", "cfg_attr"):
+                paths.setdefault(len(kept), []).extend(given_paths(tokens[opener + 1:end]))
             at = end
         else:
             kept.append(tokens[at])
             at += 1
-    return kept, exported, [Condition(text, start, end(kept, start)) for text, start, end in cfgs]
+    return kept, exported, [Condition(text, start, end(kept, start)) for text, start, end in cfgs], paths
 
 
 def use_tree(tokens, at, prefix, public):
@@ -180,13 +190,13 @@ def item_at(tokens, at, public):
 
 
 def read(data):
-    tokens, exported, cfgs = without_attributes(tokenize(data.decode("latin-1")))
-    leaves, items, used, scopes = [], [], set(), set()
+    tokens, exported, cfgs, named = without_attributes(tokenize(data.decode("latin-1")))
+    leaves, items, used, scopes, paths = [], [], set(), set(), {}
     at = depth = 0
-    public = False
+    public, path = False, None
     while at < len(tokens):
         text = tokens[at].text
-        public = public or at in exported
+        public, path = public or at in exported, named.get(at, path)
         if text == "pub":
             public, end = visibility(tokens, at)
             scopes.update(range(at, end))
@@ -201,16 +211,38 @@ def read(data):
             item = item_at(tokens, at, public and not depth)
             if item:
                 items.append(item)
+                paths[item.at], path = path or [None], None
             depth += (text == "{") - (text == "}")
             at += 1
         public = public and (text in MODIFIERS or text.startswith('"'))
-    return Source(tokens, leaves, items, used, scopes, cfgs)
+    return Source(tokens, leaves, items, used, scopes, cfgs, paths)
 
 
 def condition(source, at):
     """The `cfg` written around the token at `at`, or None."""
     found = [c.text for c in source.conditions if c.start <= at < c.end]
     return f"all({', '.join(found)})" if len(found) > 1 else next(iter(found), None)
+
+
+def parameter_names(tokens, at):
+    """The names the `<...>` at `at` declares, not those its bounds use."""
+    end, names = closing(tokens, at) - 1, set()
+    at += 1
+    while at < end:
+        if tokens[at].text in ("<", "(", "["):
+            at = closing(tokens, at)
+            continue
+        if tokens[at].word and tokens[at - 1].text in ("<", ",", "const"):
+            names.add(tokens[at].text)
+        at += 1
+    return names
+
+
+def type_parameters(source):
+    """Each item or `impl` that declares type parameters, as the indexes it covers and their names."""
+    tokens = source.tokens
+    starts = [(i.at - 1, i.at + 1) for i in source.items] + [(at, at + 1) for at, t in enumerate(tokens) if t.text == "impl"]
+    return [(start, covered_end(tokens, start), parameter_names(tokens, at)) for start, at in starts if text_at(tokens, at) == "<"]
 
 
 def is_call(source, at):
