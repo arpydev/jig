@@ -266,6 +266,21 @@ class CodexGuard(GuardBase):
         self.assertIn("Codex project config",
                       self.denied(patch("*** Add File: into/config.toml\n+x"), "apply_patch"))
 
+    def test_project_settings(self):
+        def patch(body):
+            return f"*** Begin Patch\n{body}\n*** End Patch"
+
+        self.call(event="UserPromptSubmit", prompt="adhoc")
+        (self.repo / "real.json").write_text("{}")
+        (self.repo / ".claude/settings.json").symlink_to("../real.json")
+        for body in ("*** Delete File: .claude/settings.json",
+                     "*** Update File: .claude/settings.json\n@@\n+x",
+                     "*** Add File: .Claude/settings.local.json\n+{}",
+                     "*** Add File: .claude/Settings.JSON\n+{}",
+                     "*** Update File: a\n*** Move to: .CLAUDE/workflow.json\n@@\n+{}"):
+            with self.subTest(body=body):
+                self.assertIn("Project settings", self.denied(patch(body), "apply_patch"))
+
     def test_checkout_under_codex_home(self):
         worktrees = self.root / ".codex/worktrees"
         worktrees.mkdir(parents=True)

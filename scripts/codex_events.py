@@ -91,7 +91,8 @@ def in_codex_folder(path, checkout):
 def check_project_file(resolved, written):
     from codex_setup import guard_folders
 
-    if resolved.parent.name == ".claude" and resolved.name in DEVELOPER_SETTINGS:
+    if any(path.parent.name.casefold() == ".claude" and path.name.casefold() in DEVELOPER_SETTINGS
+           for path in (resolved, written)):
         raise Refused("Project settings require developer review.")
     cwd = Path.cwd()
     checkout = next((folder for folder in (cwd, *cwd.parents) if (folder / ".git").exists()), cwd)
