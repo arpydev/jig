@@ -31,11 +31,12 @@ def registered_project():
 
 
 def check_registration(project, registered):
+    from codex_events import Refused
     from codex_setup import check_packs, revision
 
     check_packs()
     if revision() != registered:
-        raise ValueError("Changed guard definitions")
+        raise Refused("Stale Jig registration. Run codex_setup.py update, then review /hooks.")
     if not (Path(project) / ".claude/workflow.json").is_file():
         raise ValueError("Missing project settings")
 
@@ -79,8 +80,9 @@ def resume_note(runs):
         if (re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", ticket)
                 and re.fullmatch(r"[\w./-]+", branch) and re.fullmatch(r"[a-z]+", phase)):
             note = (f" Resume {ticket} ({phase}, branch {branch}) in the recorded worktree. "
-                    f"After Jig hands ownership to Claude, run stage.py start {ticket} "
-                    f"and read {ticket}-handoff.md and {ticket}.md. Recheck the project gate.")
+                    f"When the developer hands it to Claude, run stage.py start {ticket} there, follow what it "
+                    f"asks if the stage hasn't ended, and read {ticket}-handoff.md and {ticket}.md. "
+                    f"Recheck the project gate.")
     return note
 
 
@@ -98,7 +100,7 @@ def check_controls(claude_home):
 
 
 def tool_actions(data):
-    from codex_events import edits, session_matches
+    from codex_events import Refused, edits, session_matches
 
     if "CODEX_THREAD_ID" in os.environ and data["session_id"] != os.environ["CODEX_THREAD_ID"]:
         raise IdentityError("Thread identity mismatch")
@@ -113,7 +115,7 @@ def tool_actions(data):
     if data["tool_name"] == "Bash" and set(data["tool_input"]) - {"command", "description"}:
         raise ValueError("Unmapped shell input")
     if data["tool_name"] != "Bash" and not data["tool_name"].startswith("mcp__plugin_atlassian_atlassian__"):
-        raise ValueError("Unsupported event")
+        raise Refused("Unsupported tool.")
     return [data]
 
 
@@ -315,30 +317,35 @@ def check_tool(action):
         return "Unsupported connector"
 
 
-def respond(reason, event, resume):
+WORKER_NEXT = "Only this call is denied; carry on with the rest of your task. No approval granted."
+
+
+def respond(reason, data):
+    event = data.get("hook_event_name", "PreToolUse")
+    next_step = WORKER_NEXT
+    if not data.get("agent_id"):
+        next_step = f"Stop and hand off to Claude for review. No approval granted.{data.get('_resume', '')}"
     if reason and event in ("SessionStart", "UserPromptSubmit", "PostToolUse"):
         print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": reason}}))
     elif reason:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "permissionDecision": "deny",
-            "permissionDecisionReason": f"{reason} Stop and hand off to Claude for review. No approval granted.{resume}"
+            "permissionDecisionReason": f"{reason} {next_step}"
         }}))
 
 
 def main():
-    event = "PreToolUse"
     data = {}
     try:
         payload = json.load(sys.stdin)
         data = dict(payload, _resume="")
-        event = data["hook_event_name"]
         actions = normalize(data)
         reason = evaluate(actions)
     except IdentityError as error:
         reason = f"Jig guard unavailable ({error}). Unattended automation blocked. Contact Claude."
     except Exception as error:
         reason = getattr(error, "shown", None) or f"Jig guard unavailable ({type(error).__name__}). Unattended automation blocked. Contact Claude."
-    respond(reason, event, data.get("_resume", ""))
+    respond(reason, data)
 
 
 if __name__ == "__main__":

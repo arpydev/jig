@@ -75,7 +75,7 @@ class CodexSetup(unittest.TestCase):
 
     def replay(self, command, repo, tool="pwd", source="cli", **fields):
         transcript = self.root / "events"
-        transcript.write_text(json.dumps({"type": "session_meta", "payload": {"id": "sample", "source": source}}))
+        transcript.write_text(json.dumps({"type": "session_meta", "payload": {"id": "sample", "source": source, "thread_source": "user"}}))
         payload = dict(hook_event_name="PreToolUse", cwd=str(repo), session_id="sample",
                        transcript_path=str(transcript), tool_name="Bash", tool_input={"command": tool})
         result = subprocess.run(shlex.split(command), input=json.dumps(payload | fields), text=True,
@@ -154,12 +154,15 @@ class CodexSetup(unittest.TestCase):
         self.assertEqual(self.replay(command, self.repo), {})
         for name in ("grade-run/scripts/ledger.py", "implement/scripts/stage.py", "implement/scripts/worktree.py",
                      "implement-spec/scripts/drive.py", "diagram/scripts/compare.mjs", "knowledge-map/scripts/knowledge.py", "retro/scripts/log.py",
-                     "setup-workflow/scripts/ratchet.py", "setup-workflow/scripts/settings.py"):
+                     "setup-workflow/scripts/ratchet.py", "setup-workflow/scripts/settings.py",
+                     "../hooks/git-guard.py", "../hooks/override.py", "../scripts/codex_guard.py",
+                     "../scripts/codex_setup.py"):
             with self.subTest(name=name):
                 script = copy / "skills" / name
                 original = script.read_bytes()
                 script.write_bytes(original + b"\n")
-                self.assertEqual(self.replay(command, self.repo).get("permissionDecision"), "deny")
+                self.assertIn("Stale Jig registration",
+                              self.replay(command, self.repo).get("permissionDecisionReason", ""))
                 script.write_bytes(original)
         self.assertEqual(self.replay(command, self.repo), {})
         for name in ("codex_events.py", "codex_workers.py"):
@@ -170,6 +173,16 @@ class CodexSetup(unittest.TestCase):
                 self.assertEqual(self.replay(command, self.repo).get("permissionDecision"), "deny")
                 self.assertEqual(self.replay(command, self.root), {})
                 script.write_bytes(original)
+
+    def test_pack_hooks_that_codex_skips_are_listed(self):
+        pack = self.root / "extra-pack"
+        (pack / "hooks").mkdir(parents=True)
+        (pack / "hooks/hooks.json").write_text(json.dumps({"files": ["deploy-guard.py"]}))
+        home = Path(self.env["CLAUDE_HOME"])
+        home.mkdir(parents=True, exist_ok=True)
+        (home / "workflow-packs").write_text(f"{pack}\n")
+        self.assertIn("extra-pack/deploy-guard.py", self.setup_cli("install"))
+        self.assertIn("extra-pack/deploy-guard.py", self.setup_cli("doctor", status=1))
 
     def test_a_symlinked_hook_file_is_left_alone(self):
         target = self.root / "dotfiles.json"

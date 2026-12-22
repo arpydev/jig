@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import json
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -198,6 +199,45 @@ class CodexLimits(test_codex_guard.GuardBase):
         self.git("commit", "-q", "--allow-empty", "-m", "initial")
         self.git("checkout", "-q", "-b", "topic")
         self.assertIn("is on topic, not main", self.call(event="SessionStart")["additionalContext"])
+
+    def test_a_path_holding_a_line_separator_is_refused(self):
+        self.say("adhoc")
+        for separator in "\x0c\x0b\r\x85\u2028\x1c":
+            with self.subTest(separator=separator):
+                self.refused(add(f"a{separator}+/../.claude/workflow.json"))
+        self.assertEqual(self.edit(add("a.py").replace("\n", "\r\n")), {})
+
+    def test_project_settings_need_the_developer(self):
+        self.say("adhoc")
+        for name in ("workflow.json", "settings.json", "settings.local.json"):
+            with self.subTest(name=name):
+                self.assertIn("developer review", self.refused(add(f".claude/{name}")))
+
+    def test_the_checkout_running_the_guard_cannot_patch_it(self):
+        core = SCRIPT.parents[1]
+        for folder in ("scripts", "hooks", "skills"):
+            shutil.copytree(core / folder, self.repo / folder, ignore=shutil.ignore_patterns("__pycache__"))
+        own = dict(script=self.repo / "scripts/codex_guard.py")
+        self.call(event="UserPromptSubmit", prompt="adhoc", **own)
+        for name in ("scripts/codex_guard.py", "scripts/tempfile.py", "hooks/git-guard.py",
+                     "skills/implement/scripts/stage.py"):
+            with self.subTest(name=name):
+                self.assertIn("linked worktree", self.refused(add(name), **own))
+        self.assertEqual(self.edit(add("docs/a.py"), **own), {})
+
+    def test_only_a_developer_thread_is_accepted(self):
+        for source in ("automation", "memory_consolidation", None):
+            meta = {"id": "parent", "source": "cli", "thread_source": source}
+            self.transcript.write_text(json.dumps({"type": "session_meta", "payload": meta}) + "\n")
+            self.assertIn("Unconfirmed session transcript", self.denied())
+
+    def test_a_comment_that_only_moves_is_kept(self):
+        self.say("adhoc")
+        moved = patch("*** Update File: a.py", "@@", "-# keep", "-x = 1", "+if y:", "+    # keep", "+    x = 1")
+        self.assertEqual(self.edit(moved), {})
+
+    def test_an_unmapped_tool_says_so(self):
+        self.assertIn("Unsupported tool", self.denied(tool="update_plan", tool_input={}))
 
 
 if __name__ == "__main__":

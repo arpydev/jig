@@ -9,6 +9,10 @@ import sys
 import tempfile
 
 
+DEVELOPER_SETTINGS = ("workflow.json", "settings.json", "settings.local.json")
+DEVELOPER_THREADS = ("user", "agent_created_thread")
+
+
 class Refused(Exception):
     """A denial whose reason is safe to show."""
 
@@ -41,11 +45,12 @@ def section_body(kind, line, lines):
             raise ValueError("Empty update")
         if line == "*** End of File":
             line = next(lines, None)
-    return [item[1:] for item in found if item.startswith("+")], line
+    changed = ["\n".join(item[1:] for item in found if item.startswith(sign)) for sign in "+-"]
+    return changed, line
 
 
 def sections(command):
-    lines = command.strip().splitlines()
+    lines = [line.removesuffix("\r") for line in command.strip().split("\n")]
     if lines[0] != "*** Begin Patch" or lines[-1] != "*** End Patch":
         raise ValueError("Incomplete patch")
     lines = iter(lines[1:-1])
@@ -60,8 +65,8 @@ def sections(command):
         if kind == "Update" and line and line.startswith("*** Move to: "):
             paths.append(line.removeprefix("*** Move to: "))
             line = next(lines, None)
-        added, header = section_body(kind, line, lines)
-        yield paths, "\n".join(added)
+        changed, header = section_body(kind, line, lines)
+        yield paths, *changed
 
 
 def stage_files(data):
@@ -78,6 +83,15 @@ def protected(name, runs):
     return name.endswith(("-plan.json", "-proof.json")) and name not in diagrams
 
 
+def check_project_file(resolved):
+    from codex_setup import guard_folders
+
+    if resolved.parent.name == ".claude" and resolved.name in DEVELOPER_SETTINGS:
+        raise Refused("Project settings require developer review.")
+    if any(resolved.is_relative_to(folder) for folder in guard_folders()):
+        raise Refused("This checkout runs the Codex guards. Change them from a linked worktree.")
+
+
 def check_target(target, data):
     if not target.strip() or target != target.strip():
         raise ValueError("Ambiguous path")
@@ -87,8 +101,7 @@ def check_target(target, data):
         return
     if not resolved.is_relative_to(Path.cwd()) or ".git" in resolved.parts:
         raise Refused("Outside working directory.")
-    if resolved.parts[-2:] == (".claude", "workflow.json"):
-        raise Refused("Project settings require developer review.")
+    check_project_file(resolved)
     directory = data["_directory"]
     if directory and resolved.is_relative_to(Path(directory).resolve()) and guarded:
         raise Refused("Protected run state.")
@@ -96,10 +109,10 @@ def check_target(target, data):
 
 def edits(data):
     actions = []
-    for paths, added in sections(data["tool_input"]["command"]):
+    for paths, added, removed in sections(data["tool_input"]["command"]):
         for target in paths:
             check_target(target, data)
-            content = {"file_path": str(Path(target).absolute()), "new_string": added, "old_string": ""}
+            content = {"file_path": str(Path(target).absolute()), "new_string": added, "old_string": removed}
             actions.append(dict(data, tool_name="Edit", tool_input=content))
     if not actions:
         raise ValueError("Empty patch")
@@ -182,5 +195,5 @@ def session_matches(data):
         return False
     meta = session_meta(path, data["session_id"])
     return bool(meta and meta["source"] in ("cli", "vscode")
-                and "subagent" not in str(meta.get("thread_source")).lower()
+                and meta.get("thread_source") in DEVELOPER_THREADS
                 and not meta.get("agent_id") and not meta.get("agent_nickname"))

@@ -25,12 +25,15 @@ def project_root():
     return Path(common.rstrip("\n")).resolve().parent
 
 
-def check_packs():
-    home = Path(os.getenv("CLAUDE_HOME") or Path.home() / ".claude")
-    packs = home / "workflow-packs"
+def claude_home():
+    return Path(os.getenv("CLAUDE_HOME") or Path.home() / ".claude")
+
+
+def pack_files():
+    """(pack, its hooks folder, its hook files) for each installed pack."""
+    packs = claude_home() / "workflow-packs"
     if not packs.exists():
         return
-    installed = Path(os.getenv("OUTBOUND_CHECKS_DIR") or home / "hooks/outbound-checks")
     for line in packs.read_text().splitlines():
         if not line.strip():
             continue
@@ -39,19 +42,41 @@ def check_packs():
             raise ValueError("An installed Jig pack is unavailable")
         manifest = pack / "hooks/hooks.json"
         if manifest.is_file():
-            for name in json.loads(manifest.read_text()).get("files", []):
-                if name.startswith("outbound-checks/"):
-                    target = installed / Path(name).name
-                    if not target.is_file() or not target.samefile(manifest.parent / name):
-                        raise ValueError(f"Missing pack check {name}. Repair the pack in Claude.")
+            yield pack, manifest.parent, json.loads(manifest.read_text()).get("files", [])
+
+
+def check_packs():
+    installed = Path(os.getenv("OUTBOUND_CHECKS_DIR") or claude_home() / "hooks/outbound-checks")
+    for _, hooks, names in pack_files():
+        for name in names:
+            if name.startswith("outbound-checks/"):
+                target = installed / Path(name).name
+                if not target.is_file() or not target.samefile(hooks / name):
+                    raise ValueError(f"Missing pack check {name}. Repair the pack in Claude.")
+
+
+def limits():
+    skipped = [f"{pack.name}/{name}" for pack, _, names in pack_files()
+               for name in names if not name.startswith("outbound-checks/")]
+    if not skipped:
+        return LIMITS
+    return f"{LIMITS}\n- pack hooks that don't run in Codex: {', '.join(skipped)}"
+
+
+def script_folders():
+    return [GUARD.parents[1] / "skills" / skill / "scripts" for skill in TRUSTED_SKILLS]
+
+
+def guard_folders():
+    """The folders holding the code a registered command runs."""
+    return [GUARD.parent, GUARD.parents[1] / "hooks", *script_folders()]
 
 
 def revision():
     hooks = GUARD.parents[1] / "hooks"
     sources = [GUARD, Path(__file__), GUARD.with_name("codex_events.py"), GUARD.with_name("codex_workers.py"), hooks / "hooks.json"]
     sources.extend(hooks / name for name in json.loads(sources[-1].read_text())["files"])
-    for skill in TRUSTED_SKILLS:
-        scripts = GUARD.parents[1] / "skills" / skill / "scripts"
+    for scripts in script_folders():
         sources.extend(sorted(path for path in scripts.glob("*") if path.suffix in (".py", ".mjs")))
     digest = hashlib.sha256()
     for source in sources:
@@ -172,6 +197,7 @@ def doctor(config, root):
     print("Registration and offline replay passed.")
     print("Supervised worker offline replay passed.")
     print("Live delivery in this session is unchecked. Review /hooks in a fresh session.")
+    print(limits())
     sys.exit("Unattended automation blocked.")
 
 
@@ -201,7 +227,7 @@ def main():
     save(path, config)
     print(f"{action} {root} in {path}. Review /hooks in a fresh Codex session. Delivery unverified.")
     if action != "remove":
-        print(LIMITS)
+        print(limits())
 
 
 if __name__ == "__main__":

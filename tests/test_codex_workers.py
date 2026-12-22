@@ -196,6 +196,16 @@ class SupervisedWorker(unittest.TestCase):
         self.assertIn("identity unavailable", self.event(self.worker(cwd=str(self.home)), read))
         self.assertEqual(self.event(self.worker(), read), "")
 
+    def test_a_denied_worker_is_told_to_carry_on(self):
+        self.launched()
+        reason = self.event(self.child, "touch marker")
+        self.assertIn("carry on with the rest of your task", reason)
+        self.assertNotIn("Stop and hand off", reason)
+
+    def test_a_wait_needs_a_whole_number_of_milliseconds(self):
+        self.launched()
+        self.assertIn("Invalid wait arguments", self.event(self.parent, {"timeout_ms": 10000.5}, WAIT))
+
     def test_a_worker_leaves_the_parent_session_alone(self):
         self.launched()
         marker = self.home / ".claude/run-sessions" / (PARENT + ".json")

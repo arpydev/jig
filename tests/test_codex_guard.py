@@ -23,15 +23,15 @@ class GuardBase(unittest.TestCase):
         self.settings.parent.mkdir()
         self.settings.write_text(json.dumps({"runData": "data", "docs": {"glossary": "../docs"}}))
         self.transcript = self.root / "events"
-        self.transcript.write_text('{"type":"session_meta","payload":{"id":"parent","source":"cli"}}\n')
+        self.transcript.write_text('{"type":"session_meta","payload":{"id":"parent","source":"cli","thread_source":"user"}}\n')
         self.env = dict(os.environ, HOME=str(self.root), CLAUDE_HOME=str(self.home), SHELL="/bin/zsh",
                         WORKFLOW_CORE=str(SCRIPT.parents[1]), CODEX_THREAD_ID="parent")
 
-    def call(self, command="pwd", tool="Bash", event="PreToolUse", **fields):
+    def call(self, command="pwd", tool="Bash", event="PreToolUse", script=SCRIPT, **fields):
         payload = dict(transcript_path=str(self.transcript), session_id="parent", cwd=str(self.repo), hook_event_name=event)
         if event == "PreToolUse":
             payload.update(tool_name=tool, tool_input={"command": command})
-        result = subprocess.run([sys.executable, "-I", SCRIPT], cwd=self.repo, env=self.env,
+        result = subprocess.run([sys.executable, "-I", script], cwd=self.repo, env=self.env,
                                 input=json.dumps(payload | fields), text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout or "{}").get("hookSpecificOutput", {})

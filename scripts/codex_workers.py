@@ -78,7 +78,7 @@ def parent_action(data, record, launch, run_guard):
     meta = metadata(data, parent)
     if (not session_matches(data) or meta.get("thread_source") != "agent_created_thread"
             or meta.get("session_id") != parent or meta.get("parent_thread_id")):
-        return "Unconfirmed Desktop parent"
+        return "Unconfirmed Desktop parent: arm a chat that another Codex chat created."
     args = data["tool_input"]
     spawning = data["tool_name"] == SPAWN
     if spawning:
