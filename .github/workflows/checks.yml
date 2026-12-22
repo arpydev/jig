@@ -31,7 +31,8 @@ jobs:
       - run: scripts/check.sh
 
   rust-macos:
-    runs-on: macos-15-intel
+    if: false # Off while GitHub has no macOS runners free; delete this line to turn it back on
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

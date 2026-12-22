@@ -31,12 +31,14 @@ jobs:
           - platform: linux-arm64
             runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
-          - platform: macos-x86_64
-            runner: macos-15-intel
-            target: x86_64-apple-darwin
-          - platform: macos-arm64
-            runner: macos-15
-            target: aarch64-apple-darwin
+          # Off while GitHub has no macOS runners free. To turn macOS back on, uncomment these,
+          # expect 4 checksums in `attest`, and add both runners to `install`.
+          # - platform: macos-x86_64
+          #   runner: macos-15-intel
+          #   target: x86_64-apple-darwin
+          # - platform: macos-arm64
+          #   runner: macos-latest
+          #   target: aarch64-apple-darwin
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Check out the code (actions/checkout v4.4.0)
@@ -67,18 +69,18 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - name: Fetch the four binaries (actions/download-artifact v8.0.2)
+      - name: Fetch the binaries (actions/download-artifact v8.0.2)
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: binary-*
           path: dist
           merge-multiple: true
-      - name: Write the checksums of all four
+      - name: Write the checksums of every binary
         working-directory: dist
         run: |
           sha256sum jig-* > SHA256SUMS
           cat SHA256SUMS
-          test "$(wc -l < SHA256SUMS)" = 4
+          test "$(wc -l < SHA256SUMS)" = 2
       - name: Attest who built them (actions/attest v4.2.2)
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
@@ -94,7 +96,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-15]
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read

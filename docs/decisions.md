@@ -124,7 +124,7 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 ### The `jig` binary is proven before it is switched in (#79)
 
-`install.sh` puts the release's `jig` in `~/.jig/bin` through `scripts/binary.py`, with no Rust on the machine. `binaries.yml` builds it for Linux (static) and macOS, on x86_64 and arm64; WSL uses the Linux one.
+`install.sh` puts the release's `jig` in `~/.jig/bin` through `scripts/binary.py`, with no Rust on the machine. `binaries.yml` builds it for Linux (static), on x86_64 and arm64; WSL uses the Linux one. The macOS builds and tests are written but switched off while GitHub has no macOS runners free.
 
 - **Three proofs, in order, before anything runs or moves:** the checksum in the release's `SHA256SUMS`; a GitHub attestation that this repository's `binaries.yml` built it from that release's tag, at the commit checked out, on GitHub's own runners; and `jig --version` naming that release. A failure exits 1, installs the rest and keeps the working binary.
 - **Nothing to install is not a failure.** An unsupported platform, a release without binaries, no `gh`, a checkout between releases or a fork each get one line, and exit 0. Contributors run `cargo build --release`.
