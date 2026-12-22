@@ -10,6 +10,7 @@ Sources:
 - sections: 23 bytes, "Must not change" in {runs}/7-plan.md
 - reference: 45 bytes, {skills}/implement/references/build.md
 - handoff: 85 bytes, the rest of {runs}/7-handoff.md
+Left out, as it differs from the plan file: "Plan" in {runs}/7-handoff.md
 
 ---
 

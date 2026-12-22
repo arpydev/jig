@@ -330,6 +330,20 @@ class ModuleFileTest(OneCrateRepo):
             (f"a::both[{name}]", "a::helper"): [("src/both.rs", 1)] for name in ("unix", "windows")})
 
 
+class UncheckedNamesTest(OneCrateRepo):
+    """The answer says which kinds of name it never lists, even when it lists nothing."""
+
+    FILES = {"src/lib.rs": "#[derive(Missing)]\npub struct S;\npub fn f(s: S) -> u32 { gone!(); s.missing; missing }\n"}
+
+    def test_names_it_does_not_check_are_named_beside_complete(self):
+        answer = self.query("graph")
+        self.assertEqual((answer["unresolved"], answer["analysis"]["complete"]), ([], True))
+        kinds = ["lowercase names used alone", "fields", "macro calls", "names in attributes", "standard prelude names"]
+        self.assertEqual(answer["analysis"]["notChecked"], kinds)
+        self.save_tool("no-such-analyzer")
+        self.assertEqual(json.loads(self.index("graph").stdout)["analysis"]["notChecked"], kinds)
+
+
 class UnknownNamesTest(OneCrateRepo):
     """A name that does not exist is listed though nothing imports it."""
 

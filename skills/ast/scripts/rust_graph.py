@@ -12,6 +12,7 @@ import rust_source
 from extract_rust import DESCRIPTOR, STANDARD, parse
 
 EMPTY = {"modules": [], "dependencies": [], "unresolved": [], "unreached": []}
+NOT_CHECKED = ["lowercase names used alone", "fields", "macro calls", "names in attributes", "standard prelude names"]
 OWN = ("crate", "self", "super")
 PRELUDE = {"Self", "Some", "None", "Ok", "Err", "Option", "Result", "Vec", "Box", "String", "Default", "Clone", "Copy", "Send",
            "Sync", "Sized", "Drop", "Fn", "FnMut", "FnOnce", "AsRef", "AsMut", "Into", "From", "TryFrom", "TryInto",

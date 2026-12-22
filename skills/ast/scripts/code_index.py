@@ -260,7 +260,8 @@ def module_graph(root, module):
     complete = not (error or whole["unresolved"] or whole["unreached"])
     return {"query": GRAPH, "subject": module, "status": status, "notFound": missing if status == "not found" else None,
             "worktree": root, "snapshot": index["snapshot"],
-            "analysis": {**(index["analysis"] or {}), "complete": complete, "error": error}, **graph, "refresh": refreshed}
+            "analysis": {**(index["analysis"] or {}), "complete": complete, "notChecked": rust_graph.NOT_CHECKED, "error": error},
+            **graph, "refresh": refreshed}
 
 
 def answer(index, query, subject):

@@ -103,6 +103,22 @@ class Stages(Repo):
         self.assertIn("Trim names.", shown["brief"])
         self.assertEqual([s["path"] for s in shown["sources"] if s["part"] == "plan"], [os.path.join(self.runs, "7-plan.md")])
 
+    def test_a_handoff_plan_left_out_is_named_unless_it_matches_the_plan_file(self):
+        self.use("B")
+        handoff = os.path.join(self.runs, "7-handoff.md")
+        for plan, left_out in (("- the older plan", True), ("- step one  \r\n- step two", False), (None, False)):
+            with self.subTest(plan=plan):
+                self.write("7-plan.md", "## Changes\n- step one\n- step two\n")
+                self.write("7-handoff.md", HANDOFF + (f"\n## Plan\n{plan}\n" if plan else ""))
+                found = [{"part": "plan", "path": handoff, "section": "Plan", "bytes": len(plan)}] if left_out else []
+                self.assertEqual(self.json("7", "B")["leftOut"], found)
+                summary = self.ok("7", "B").split("\n---\n")[0]
+                self.assertEqual(f'Left out, as it differs from the plan file: "Plan" in {handoff}' in summary, left_out)
+                self.assertEqual("Left out" in summary, left_out)
+        os.remove(os.path.join(self.runs, "7-plan.md"))
+        self.write("7-handoff.md", HANDOFF + "\n## Plan\n- the only plan\n")
+        self.assertEqual(self.json("7", "B")["leftOut"], [])
+
     def test_an_empty_section_counts_as_not_recorded(self):
         self.use("D")
         self.write("7-handoff.md", "# t\n\n## Plan\n\n## Done so far\r\nbuilt\r\n")
@@ -198,7 +214,7 @@ class Output(Repo):
         review = os.path.join(self.skills, "implement", "references", "review.md")
         self.assertEqual(self.json("7", "D"), {
             "schemaVersion": 1, "run": "7", "stage": "D", "phase": "review", "bytes": 526, "limit": LIMIT,
-            "missing": [], "brief": self.expected("D").split("\n---\n\n", 1)[1],
+            "missing": [], "leftOut": [], "brief": self.expected("D").split("\n---\n\n", 1)[1],
             "sources": [
                 {"part": "run", "path": os.path.join(self.runs, "7-implement.json"), "section": None, "bytes": None},
                 {"part": "criteria", "path": handoff, "section": "Agreed understanding", "bytes": 29},

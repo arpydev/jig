@@ -61,7 +61,7 @@ The tool is rust-analyzer, saved as `ast.rust`: `rustup component add rust-analy
   "notFound": "string | null",
   "worktree": "absolute path of the worktree's top",
   "snapshot": "hash of every Rust and Cargo file's content, committed or not, and of the Cargo files Git ignores",
-  "analysis": {"tool": "string | null", "version": "string | null", "platform": "Linux x86_64", "settings": {}, "complete": "boolean", "error": "string | null"},
+  "analysis": {"tool": "string | null", "version": "string | null", "platform": "Linux x86_64", "settings": {}, "complete": "boolean", "notChecked": ["fields"], "error": "string | null"},
   "modules": [{"id": "shop::orders", "file": "src/orders.rs", "line": 1, "declared": {"file": "src/lib.rs", "line": 1}, "cfg": null}],
   "dependencies": [{"from": "shop::orders", "to": "shop::pricing", "sites": [{"file": "src/orders.rs", "line": 6, "cfg": null}]}],
   "unresolved": [{"module": "shop::orders", "name": "missing::Thing", "file": "src/orders.rs", "line": 9, "cfg": "windows"}],
@@ -75,9 +75,9 @@ The tool is rust-analyzer, saved as `ast.rust`: `rustup component add rust-analy
 - **Dependencies**: an edge goes to the module that declares what is used, so a use through an alias or re-export points past it. The re-exporting module has its own edge. A `mod` line, `pub(in ...)` and the steps of a longer path are not dependencies. The standard library and packages outside the checkout are left out.
 - **`cfg`**: the condition written around the place, in its own file; for several uses on one line, `any(...)` of theirs, or `null` when one always applies. rust-analyzer reads the code as built for `analysis.platform`, unless Cargo's config sets another target, with the features and tests `analysis.settings` gives: default features, tests on. It still resolves a switched-off `use`, but nothing inside a switched-off item, which is listed as unresolved.
 - **`unresolved`**: imports, paths, calls, `mod` lines and capitalised names (a type, a struct literal, `Phantom(2)`, a constant) that lead nowhere, including names in a `macro_rules!` body.
-- **Not listed when unresolved**, so `complete` can be true with one in the code: a lowercase name that stands alone without a call, a field, a macro call such as `missing!()`, a name in an attribute such as `#[derive(Missing)]`, and a name the standard library puts in every file's scope, such as `Vec`.
+- **`notChecked`**: the kinds of name that are never listed in `unresolved`, the same in every answer: a lowercase name that stands alone without a call, a field, a macro call such as `missing!()`, a name in an attribute such as `#[derive(Missing)]`, and a name the standard library puts in every file's scope, such as `Vec`.
 - **`unreached`**: Rust files that are in no crate's module tree.
-- **`complete`**: false when the whole graph has anything unresolved or unreached, or the tool didn't work. In that last case the query exits 3 with `status` `unavailable`, `error` saying why and every Rust file in `unreached`.
+- **`complete`**: false when the whole graph has anything unresolved or unreached, or the tool didn't work. True says nothing about the kinds in `notChecked`: one of those can still lead nowhere. In that last case the query exits 3 with `status` `unavailable`, `error` saying why and every Rust file in `unreached`.
 - **Limits**: SCIP names a library's and a binary's modules alike, so when both declare the same path, a name brought in by `use package::*` is read as the binary's own. A file two crates share is analysed as part of one of them. A change to a `.rs` file Git ignores, such as generated code, to a path dependency outside the checkout, or to Cargo's config in the home folder or above the checkout isn't noticed: delete the store to analyse again.
 
 ## The store

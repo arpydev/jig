@@ -64,6 +64,7 @@ pub struct Brief {
     text: String,
     sources: Vec<Source>,
     missing: Vec<&'static str>,
+    left_out: Option<Source>,
 }
 
 impl Brief {
@@ -81,8 +82,7 @@ impl Brief {
 
         let criteria = handoff.body("Agreed understanding");
         brief.part("criteria", "Acceptance criteria as agreed", criteria);
-        let handoff_plan = handoff.body("Plan");
-        brief.part("plan", "Plan", plan.body("Changes").or(handoff_plan));
+        brief.plan(plan.body("Changes"), handoff.body("Plan"));
         brief.part("done", "Done so far", handoff.body("Done so far"));
 
         let own = match stage {
@@ -120,7 +120,23 @@ impl Brief {
                 bytes: None,
             }],
             missing: Vec::new(),
+            left_out: None,
         }
+    }
+
+    fn plan(&mut self, agreed: Option<Piece>, handoff: Option<Piece>) {
+        if let (Some(agreed), Some(other)) = (&agreed, &handoff) {
+            let lines = |piece: &Piece| -> Vec<String> {
+                piece.text.lines().map(|l| l.trim_end().into()).collect()
+            };
+            self.left_out = (lines(agreed) != lines(other)).then(|| Source {
+                part: "plan",
+                path: other.path.clone(),
+                section: other.section.clone(),
+                bytes: Some(other.text.len()),
+            });
+        }
+        self.part("plan", "Plan", agreed.or(handoff));
     }
 
     fn add(&mut self, part: &'static str, piece: Piece) {
@@ -170,6 +186,14 @@ impl Brief {
         if !self.missing.is_empty() {
             let _ = writeln!(out, "Not recorded: {}", self.missing.join(", "));
         }
+        if let Some(Source { path, section, .. }) = &self.left_out {
+            let name = section.as_deref().unwrap_or("Plan");
+            let path = path.display();
+            let _ = writeln!(
+                out,
+                "Left out, as it differs from the plan file: \"{name}\" in {path}"
+            );
+        }
         out
     }
 
@@ -187,6 +211,7 @@ impl Brief {
             "limit": MAX_BYTES,
             "sources": self.sources.iter().map(Source::json).collect::<Vec<_>>(),
             "missing": self.missing,
+            "leftOut": self.left_out.iter().map(Source::json).collect::<Vec<_>>(),
             "brief": self.text,
         })
     }
