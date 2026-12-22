@@ -14,7 +14,8 @@ customer identifier, or the core's public-push check, and warn(text, cwd), retur
 knowledge-map check.
 
 Never breaks a session: on any error the normal permission flow applies, and a line goes in
-<claude home>/guard-errors.log.
+<claude home>/guard-errors.log. A check that crashes gets such a line and is named in the prompt; the other
+checks still run.
 """
 import glob
 import importlib.util
@@ -99,19 +100,26 @@ def check_name(module):
     return module.__name__.replace("_", "-")
 
 
+def run_check(module, failed, call):
+    """What a check answers, or None when it crashes: its name goes in failed and the error in the log."""
+    try:
+        return call()
+    except Exception as error:
+        failed.append(check_name(module))
+        claude_events.note("outbound-guard", error, f"{check_name(module)} check: ")
+        return None
+
+
 def outbound_text_check(text: str, cwd: str, ask_reason: str, data=None):
     """Deny on the first check's reason, unless the developer typed `override outbound-guard`; otherwise ask,
     with every check's warnings added. A lifted deny still asks, since the write still goes out."""
     modules = list(checks())
-    lifted = []
+    lifted, failed = [], []
     for module in modules:
         check = getattr(module, "check", None)
         if not check:
             continue
-        try:
-            reason = check(text, cwd) if len(inspect.signature(check).parameters) > 1 else check(text)
-        except Exception:
-            continue
+        reason = run_check(module, failed, lambda: check(text, cwd) if len(inspect.signature(check).parameters) > 1 else check(text))
         if reason:
             name = check_name(module)
             if override and data is not None and override.lifted(data, "outbound-guard", name):
@@ -120,10 +128,9 @@ def outbound_text_check(text: str, cwd: str, ask_reason: str, data=None):
             return ("deny", reason + (override.note("outbound-guard", name) if override else ""))
     warnings = []
     for module in modules:
-        try:
-            warnings += getattr(module, "warn", lambda *_: [])(text, cwd) or []
-        except Exception:
-            pass
+        warnings += run_check(module, failed, lambda: list(getattr(module, "warn", lambda *_: [])(text, cwd) or [])) or []
+    if failed:
+        warnings.append(f"These checks didn't run because they failed: {', '.join(dict.fromkeys(failed))}.")
     return ("ask", " ".join([ask_reason, *lifted, *warnings]))
 
 

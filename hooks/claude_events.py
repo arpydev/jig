@@ -152,13 +152,18 @@ def guarded(guard, main, catch=Exception):
     try:
         main()
     except catch as error:
-        try:
-            _note(guard, error)
-        except Exception:
-            pass
+        note(guard, error)
 
 
-def _note(guard, error):
+def note(guard, error, part=""):
+    """Log that a guard, or the named part of it, gave no answer. A log that can't be written changes nothing."""
+    try:
+        _log(guard, error, part)
+    except Exception:
+        pass
+
+
+def _log(guard, error, part):
     own, where, step = os.path.dirname(os.path.realpath(__file__)), "unknown", error.__traceback__
     while step:
         file = os.path.realpath(step.tb_frame.f_code.co_filename)
@@ -171,4 +176,4 @@ def _note(guard, error):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     full = os.path.exists(path) and os.path.getsize(path) > LOG_MAX_BYTES
     with open(path, "w" if full else "a", encoding="utf-8") as f:
-        f.write(f"{now} {guard} gave no answer: {type(error).__name__} at {where}{ours}\n")
+        f.write(f"{now} {guard} gave no answer: {part}{type(error).__name__} at {where}{ours}\n")

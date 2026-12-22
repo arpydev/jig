@@ -516,7 +516,7 @@ def cmd_red(run, tid, command):
     if not t["worktree"]:
         fail(f"ticket {tid} has no worktree yet")
     if not command:
-        fail("give the test command after --")
+        fail("put the test command after `--`: drive.py red <spec> <ticket> -- <test command>")
     r = subprocess.run(command, cwd=t["worktree"], capture_output=True, text=True)
     tail = (r.stdout + r.stderr).rstrip().splitlines()[-TAIL:]
     if r.returncode == 0:
@@ -1027,7 +1027,7 @@ def main(argv):
     c.add_argument("spec")
     c.add_argument("step")
     c.add_argument("--reason", required=True)
-    args = p.parse_args(argv)
+    args = p.parse_args(argv, argparse.Namespace(after_dashes=argv[4:] if argv[3:4] == ["--"] else []))
     if args.cmd == "tickets":
         tickets = read_tickets(args.check)
         root = git("rev-parse", "--show-toplevel", cwd=repo, check=False).stdout.strip() or repo
@@ -1058,7 +1058,7 @@ def dispatch(run, args):
             fail("give a ticket or --work <label>, not both")
         cmd_started(run, args.ticket, args.work, args.agent)
     elif args.cmd == "red":
-        cmd_red(run, args.ticket, args.command[1:] if args.command[:1] == ["--"] else args.command)
+        cmd_red(run, args.ticket, args.after_dashes)
     elif args.cmd == "keep":
         run.load()
         for f in args.files:

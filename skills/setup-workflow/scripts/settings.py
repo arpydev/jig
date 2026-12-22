@@ -115,6 +115,13 @@ def agent_exists(root, name):
     return any(os.path.isfile(os.path.join(d, name + ".md")) for d in (os.path.join(resolve.claude_home(), "agents"), os.path.join(root, ".claude", "agents")))
 
 
+def pack_checks_problems(s):
+    names = s.get("packChecks", [])
+    if isinstance(names, list) and all(isinstance(n, str) and n.strip() for n in names):
+        return []
+    return ['packChecks must be a list of check names, such as ["changelog"]']
+
+
 def problems(root, s):
     out = [f"missing key: {k}" for k in REQUIRED if k not in s]
     if out:
@@ -154,9 +161,8 @@ def problems(root, s):
                 if a.read() != b.read():
                     out.append(f"ratchet: {s['ratchet']} differs from the core's copy; "
                                f"run `ratchet.py install {root} --to {s['ratchet']}`")
-    for k in ("glossary", "adr"):
-        if not s["docs"].get(k):
-            out.append(f"docs.{k} is required")
+    out += [f"docs.{k} is required" for k in ("glossary", "adr") if not s["docs"].get(k)]
+    out += pack_checks_problems(s)
     for step, adds in s.get("steps", {}).items():
         if step not in STEPS:
             out.append(f"steps.{step}: unknown step (use one of {', '.join(STEPS)})")

@@ -10,6 +10,9 @@ import tempfile
 import time
 import unittest
 
+from test_resolve import SETTINGS_PY
+from test_setup_workflow import GOOD as GOOD_SETTINGS
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORE = os.path.dirname(HERE)
 BINARY = os.path.join(CORE, "target", "debug", "jig")
@@ -345,6 +348,21 @@ class WhichChecksRun(Project):
             with self.subTest(args=args):
                 done = self.jig(*args)
                 self.assertEqual((done.returncode, done.stderr), (USAGE, "usage: jig check <name>\n"))
+
+
+class Setting(unittest.TestCase):
+    def test_the_settings_check_wants_a_list_of_check_names(self):
+        with tempfile.TemporaryDirectory() as root:
+            subprocess.run(["git", "init", "-q", root], check=True)
+            path = os.path.join(root, ".jig", "workflow.json")
+            os.makedirs(os.path.dirname(path))
+            for value, good in (("changelog", False), ([1], False), ([" "], False), (None, False), ({"changelog": 1}, False),
+                                (["changelog"], True), ([], True)):
+                with self.subTest(value=value):
+                    with open(path, "w") as f:
+                        json.dump(dict(GOOD_SETTINGS, packChecks=value), f)
+                    r = subprocess.run([sys.executable, SETTINGS_PY, "check", "--repo", root], capture_output=True, text=True)
+                    self.assertEqual((r.returncode, "packChecks must be" in r.stdout), (0, False) if good else (1, True))
 
 
 if __name__ == "__main__":

@@ -153,6 +153,9 @@ class SessionIdentity(Project):
             f.write("import sys\nprint(sys.argv[1:])\nsys.exit(1)\n")
         self.ok(DRIVE, "red", "spec", "1", "--", sys.executable, script, "--session", "theirs", JIG_SESSION_ID="s2")
         self.assertEqual(self.state("spec-state.json")["sessions"], ["s1", "s2"])
+        out = self.refused(DRIVE, "red", "spec", "1", sys.executable, script, "--session", "theirs")
+        self.assertIn("drive.py red <spec> <ticket> -- <test command>", out)
+        self.assertEqual(self.state("spec-state.json")["sessions"], ["s1", "s2"])
 
 
 class CommandSettings(Project):

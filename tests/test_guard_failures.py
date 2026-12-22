@@ -72,7 +72,8 @@ class Failures(test_resolve.Project):
         with open(path, "w") as f:
             f.write(f"{{ {SECRET}")
         write = self.event("Write", {"file_path": os.path.join(self.root, "GLOSSARY.md"), "content": "x"})
-        for guard, event in (("stage", self.event()), ("run", self.event()), ("run", write), ("docs", write)):
+        push = self.event(tool_input={"command": "git push"})
+        for guard, event in (("stage", self.event()), ("run", self.event()), ("run", write), ("docs", write), ("git", push)):
             with self.subTest(guard=guard):
                 self.assert_one_line(self.send(guard, event), guard, "Unreadable at resolve.py:",
                                      f"{path} can't be read as a JSON object")
@@ -100,6 +101,38 @@ class Failures(test_resolve.Project):
         for guard, tool in (("run", "Bash"), ("docs", "Write"), ("git", "Bash"), ("outbound", "Bash"), ("comment", "Write")):
             with self.subTest(guard=guard):
                 self.assert_one_line(self.send(guard, self.event(tool, SECRET)), guard, "AttributeError at ")
+
+    def post(self, **checks):
+        """Send a GitHub comment past these outbound checks: the decision, its reason and the lines logged."""
+        folder = os.path.join(self.top, "checks")
+        os.makedirs(folder, exist_ok=True)
+        for name, code in checks.items():
+            with open(os.path.join(folder, f"{name}.py"), "w") as f:
+                f.write(code + "\n")
+        before = len(self.logged())
+        r = subprocess.run([sys.executable, "-I", os.path.join(test_resolve.HOOKS, "outbound-guard.py")], cwd=self.root,
+                           input=self.event(tool_input={"command": f"gh pr comment 1 -b {SECRET}"}), text=True,
+                           env=dict(self.env, OUTBOUND_CHECKS_DIR=folder), capture_output=True, check=True)
+        out = json.loads(r.stdout)["hookSpecificOutput"]
+        return out["permissionDecision"], out["permissionDecisionReason"], self.logged()[before:]
+
+    def test_a_crashing_outbound_check_is_named_and_noted_and_the_rest_still_run(self):
+        crashes = "def check(text):\n    raise ValueError(text)"
+        warns = "def warn(text, cwd):\n    raise KeyError(text)"
+        decision, reason, lines = self.post(a_crash=crashes, b_warn=warns, c_warn="def warn(text, cwd):\n    return ['Look.']")
+        self.assertEqual(decision, "ask")
+        self.assertIn("Look.", reason)
+        self.assertIn("didn't run because they failed: a-crash, b-warn", reason)
+        self.assertNotIn(SECRET, reason)
+        self.assertEqual(len(lines), 2)
+        self.assert_one_line(lines[:1], "outbound", "a-crash check: ValueError at outbound-guard.py:")
+        self.assert_one_line(lines[1:], "outbound", "b-warn check: KeyError at outbound-guard.py:")
+        denies = "def check(text):\n    return 'no'"
+        self.assertEqual(self.post(d_deny=denies)[0], "deny")
+
+    def test_an_outbound_check_that_crashes_still_asks_when_the_log_cannot_be_written(self):
+        os.makedirs(self.log)
+        self.assertEqual(self.post(crash="def check(text):\n    raise ValueError(text)")[0], "ask")
 
     def test_a_log_that_cannot_be_written_changes_nothing(self):
         os.makedirs(self.log)

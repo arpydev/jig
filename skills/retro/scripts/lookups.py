@@ -71,15 +71,15 @@ IDLE_SECONDS = 30 * 60
 USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-sys.path.insert(0, HERE)
+sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "..", "hooks")]
+import resolve  # noqa: E402
 import rollout  # noqa: E402
 import trial  # noqa: E402
 
 
 def skill_roots():
-    home = os.environ.get("CLAUDE_HOME") or os.path.expanduser("~/.claude")
-    roots = [os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), os.path.join(home, "skills")]
-    packs = os.path.join(home, "workflow-packs")
+    roots = [os.path.dirname(os.path.dirname(HERE)), os.path.join(resolve.claude_home(), "skills")]
+    packs = os.path.join(resolve.claude_home(), "workflow-packs")
     if os.path.exists(packs):
         with open(packs) as fh:
             roots += [os.path.join(line.strip(), "skills") for line in fh if line.strip()]
@@ -470,7 +470,7 @@ def resolve_transcripts(args):
     """Each argument as a transcript path: an existing file as is, a bare session id as the one
     `<projects>/*/<id>.jsonl` (projects is $CLAUDE_PROJECTS_DIR or <claude home>/projects) or a Codex thread id as the one
     `$CODEX_HOME/sessions/*/*/*/rollout-*-<id>.jsonl` (CODEX_HOME defaults to ~/.codex). Exits on no match or several."""
-    projects = os.environ.get("CLAUDE_PROJECTS_DIR") or os.path.join(os.environ.get("CLAUDE_HOME") or os.path.expanduser("~/.claude"), "projects")
+    projects = os.environ.get("CLAUDE_PROJECTS_DIR") or os.path.join(resolve.claude_home(), "projects")
     codex = os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex")
     resolved, missing = [], []
     for arg in args:
