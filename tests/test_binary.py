@@ -84,6 +84,9 @@ class Released(unittest.TestCase):
     def git(self, *args):
         subprocess.run(["git", *args], cwd=self.core, env=self.env, capture_output=True, text=True, check=True)
 
+    def head(self):
+        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.core, text=True).strip()
+
     def platform(self, system, machine):
         executable(os.path.join(self.path, "uname"),
                    f'#!/bin/sh\n[ "$1" = -s ] && echo {system} || echo {machine}\n')
@@ -155,7 +158,7 @@ class Install(Released):
         self.sh("install.sh")
         call = self.calls("attestation verify")[0]
         for flag in ("--repo arpydev/jig", "--signer-workflow arpydev/jig/.github/workflows/binaries.yml",
-                     "--source-ref refs/tags/v9.1.0", "--deny-self-hosted-runners"):
+                     "--source-ref refs/tags/v9.1.0", f"--source-digest {self.head()} ", "--deny-self-hosted-runners"):
             self.assertIn(flag, call)
         self.assertRegex(self.calls("release download")[0], r"^release download v9\.1\.0 --repo github\.com/arpydev/jig ")
 
@@ -377,6 +380,10 @@ class Workflow(unittest.TestCase):
 
     def test_it_builds_the_four_names_the_installer_asks_for(self):
         self.assertEqual(sorted(re.findall(r"- platform: (\S+)", self.text)), sorted(PLATFORMS.values()))
+
+    def test_every_action_is_pinned_to_a_commit_with_its_version_in_the_step_name(self):
+        pinned = r"- name: .+ \(\S+ (?:v[\d.]+|stable .+)\)\n +uses: [\w/-]+@[0-9a-f]{40}\n"
+        self.assertEqual(len(re.findall(pinned, self.text)), len(re.findall(r"uses:", self.text)))
 
     def test_it_publishes_nothing(self):
         self.assertNotRegex(self.text, r"contents: write|gh release|release:|git push")

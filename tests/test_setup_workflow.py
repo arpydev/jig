@@ -269,7 +269,7 @@ class InstallTest(unittest.TestCase):
         os.makedirs(os.path.join(self.pack, "agents"))
         with open(os.path.join(self.pack, "agents", "pack-worker.md"), "w") as f:
             f.write("x")
-        self.env = dict(os.environ, CLAUDE_HOME=self.home)
+        self.env = dict(os.environ, CLAUDE_HOME=self.home, HOME=self.tmp.name, JIG_BIN_DIR="")
 
     def tearDown(self):
         self.tmp.cleanup()

@@ -22,7 +22,7 @@ class Installed(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = os.path.realpath(tmp.name)
         self.home = os.path.join(self.tmp, "home")
-        self.env = dict(os.environ, **GIT_ENV, CLAUDE_HOME=self.home, HOME=self.tmp)
+        self.env = dict(os.environ, **GIT_ENV, CLAUDE_HOME=self.home, HOME=self.tmp, JIG_BIN_DIR="")
         upstream = os.path.join(self.tmp, "upstream")
         shutil.copytree(CORE, upstream, ignore=SKIP, symlinks=True)
         self.git(upstream, "init", "-q", "-b", "main")
@@ -126,6 +126,16 @@ class Lifecycle(Installed):
         self.assertEqual(self.settings()["permissions"]["additionalDirectories"], ["/mine"])
         commands = [h["command"] for gs in self.settings()["hooks"].values() for g in gs for h in g["hooks"]]
         self.assertEqual(commands, [USER_HOOK["command"]])
+
+    def test_uninstall_removes_the_guards_error_log(self):
+        self.install()
+        log = os.path.join(self.home, "guard-errors.log")
+        with open(log, "w") as f:
+            f.write("a line\n")
+        self.assertIn(f"would remove {log}", self.sh("uninstall.sh", "--dry-run").stdout)
+        self.assertTrue(os.path.exists(log))
+        self.sh("uninstall.sh")
+        self.assertFalse(os.path.exists(log))
 
     def test_install_points_at_the_diagnostic(self):
         self.assertIn("scripts/doctor.py", self.install().stdout)

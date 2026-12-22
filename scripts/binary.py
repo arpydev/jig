@@ -7,12 +7,13 @@ Usage: binary.py install [--dry-run]   (install.sh runs this)
 
 The release is the vX.Y.Z tag the core is checked out at. The binary is switched in only when its checksum is the
 one in the release's SHA256SUMS, `gh attestation verify` says this repository's binaries.yml built it from that
-tag, and it runs and names that version. Anything else is REJECTED (exit 1) and the installed binary stays.
+tag at the commit checked out here, and it runs and names that version. Anything else is REJECTED (exit 1) and
+the installed binary stays.
 Nothing to install (no binary for this platform or release, no gh, not a release checkout, a fork) is said in one
 line and exits 0: the rest of Jig works without the binary.
 
-<folder>/jig.sha256 records what was installed, so a second run downloads nothing, a damaged file is replaced,
-and a `jig` Jig did not put there is never touched.
+<folder>/jig.sha256 records what was installed, so a second run downloads nothing. With no record, a `jig` that
+is already there is left alone. With one, a file that differs from it counts as damaged, and install replaces it.
 JIG_BIN_DIR overrides ~/.jig/bin.
 """
 import hashlib
@@ -140,7 +141,8 @@ def fetch(tag, name, into):
     if digest(path) != sums[name]:
         raise Reject("damaged: its checksum is not the release's")
     code, said = gh("attestation", "verify", path, "--repo", REPO, "--hostname", "github.com", "--signer-workflow",
-                    WORKFLOW, "--source-ref", f"refs/tags/{tag}", "--deny-self-hosted-runners")
+                    WORKFLOW, "--source-ref", f"refs/tags/{tag}", "--source-digest",
+                    output("git", "-C", CORE, "rev-parse", "HEAD"), "--deny-self-hosted-runners")
     if code:
         raise Reject(f"its attestation doesn't prove GitHub built it for {tag}: {said}")
     os.chmod(path, 0o755)
@@ -207,6 +209,9 @@ def remove(folder, dry):
 
 def check(folder):
     tag = release()
+    if folder.foreign():
+        print(f"FAIL      {folder.jig} was not installed by Jig")
+        return 1
     if folder.name is None:
         print(f"note      Jig has installed no binary in {folder.path}")
         return 0
