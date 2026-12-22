@@ -93,13 +93,17 @@ python3 -I "$JIG/scripts/codex_setup.py" doctor
 
 This registers four commands in `$CODEX_HOME/hooks.json` (default `~/.codex/hooks.json`). Each registration covers the chosen repository and its linked worktrees. Repeat for each repository. Keep the checkout available. Claude installation and pack management stay separate.
 
-Open [`/hooks`](https://learn.chatgpt.com/docs/hooks) in a fresh local Codex session and review the commands before trusting them. Doctor checks the registration and replays synthetic inputs without executing requested actions. It exits nonzero while interactive and worker delivery remain unverified. Missing or untrusted hooks may never run. Keep unattended work disabled. Workers are blocked by default. The supervised delivery check below requires a developer at the terminal.
+Open [`/hooks`](https://learn.chatgpt.com/docs/hooks) in a fresh local Codex session and review the commands before trusting them. Doctor checks all four registrations and replays synthetic hook events. It tests a supervised launch, wait, handoff read and write denial in a temporary project. It never launches a real worker or runs the requested tool commands. Missing or untrusted hooks may never run, so an offline pass cannot confirm delivery in your session.
+
+**Unattended automation remains blocked.** Doctor exits with status 1 even after a successful offline replay. Look for both replay results before proceeding with supervised checks. Workers are blocked by default.
 
 For a delivery check, opt in a disposable workflow repository. In a fresh session confirm the Jig startup reminder, then request `pwd` and a direct `touch jig-smoke` call. Check the hook log for an allowed read and a Jig denial and confirm the file is absent. A sandbox denial alone proves nothing about the hook. Repeat after changes. If controls are unavailable, stop and hand the run to Claude through the existing stage and project checkpoints. A denial grants no approval.
 
 This preview accepts a limited set of read commands, in-directory patches, Jira issue reads and Jig stage commands. Use `stage.py start` and `stage.py check` with `--session "$CODEX_THREAD_ID"`. The hook checks session ownership and the project gate on stage advances. Unsupported actions including shell writes stop for Claude.
 
 #### Supervise one read-only Desktop worker
+
+A live test in a disposable Desktop project verified one supervised read-only worker. The worker read its handoff, confirmed its directory and branch, and encountered four hook denials on the first attempt. Jig blocked file creation, a patch, an empty commit and a push to a local bare remote. The test left the files absent and Git refs unchanged.
 
 Use a disposable project with trusted hooks. In a fresh Desktop parent chat created by the app, confirm the project root and branch, then pause before spawning. From a separate terminal at that worktree root, set `PARENT` to the chat’s thread UUID and choose an existing handoff inside the worktree. Run the following command with your own task name and handoff path.
 

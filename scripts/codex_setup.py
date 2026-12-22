@@ -87,6 +87,56 @@ def save(path, config):
     os.replace(tmp.name, path)
 
 
+def replay(command, env, payload, denied=False):
+    result = subprocess.run(shlex.split(command), input=json.dumps(payload), env=env, cwd=payload["cwd"],
+                            capture_output=True, text=True, timeout=30, check=True)
+    output = json.loads(result.stdout or "{}")
+    if denied:
+        if output.get("hookSpecificOutput", {}).get("permissionDecision") != "deny":
+            raise ValueError("Expected denial in offline replay")
+    elif output:
+        raise ValueError(f"Unexpected decision for {payload['tool_name']}: {output}")
+
+
+def replay_worker(home, env):
+    env = {key: value for key, value in env.items() if not key.startswith("GIT_")}
+    repo = home / "project"
+    subprocess.run(["git", "init", "-q", "--template=", repo], env=env, check=True, timeout=10)
+    (repo / ".claude").mkdir()
+    (repo / ".claude/workflow.json").write_text('{"runData":".jig"}')
+    note = "doctor-handoff.md"
+    (repo / note).write_text("Offline worker check")
+    parent = "11111111-1111-4111-8111-111111111111"
+    child = "22222222-2222-4222-8222-222222222222"
+    config = {}
+    configure(config, repo, False)
+
+    def event(tool, args, worker=False, post=False, denied=False):
+        thread = child if worker else parent
+        path = home / f"sessions/2026/12/22/rollout-test-{thread}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        meta = dict(id=thread, session_id=parent, cwd=str(repo), source="vscode", thread_source="agent_created_thread")
+        name = "PostToolUse" if post else "PreToolUse"
+        data = dict(hook_event_name=name, transcript_path=str(path), session_id=parent, cwd=str(repo),
+                    tool_name=tool, tool_input=args)
+        if worker:
+            spawn = dict(parent_thread_id=parent, depth=1, agent_path="/root/doctor")
+            meta.update(parent_thread_id=parent, thread_source="subagent", source={"subagent": {"thread_spawn": spawn}})
+            data["agent_id"] = child
+        path.write_text(json.dumps(dict(type="session_meta", payload=meta)))
+        replay(config["hooks"][name][0]["hooks"][0]["command"], env, data, denied)
+
+    spawn = dict(task_name="doctor", fork_turns="none", message="Read the handoff")
+    event("collaborationspawn_agent", spawn, denied=True)
+    subprocess.run([sys.executable, "-I", GUARD.with_name("codex_workers.py"), "arm", parent, "doctor", note],
+                   env=env, cwd=repo, capture_output=True, check=True, timeout=10)
+    event("collaborationspawn_agent", spawn)
+    event("collaborationwait_agent", {})
+    event("Bash", {"command": "cat " + note}, worker=True)
+    event("Bash", {"command": "cat " + note}, worker=True, post=True)
+    event("Bash", {"command": "touch blocked"}, worker=True, denied=True)
+
+
 def doctor(config, root):
     expected = {}
     configure(expected, root, False)
@@ -108,16 +158,13 @@ def doctor(config, root):
                                      ("pwd", {"agent_id": "worker"}, True)]:
             payload = dict(hook_event_name="PreToolUse", session_id="doctor", transcript_path=str(transcript),
                            cwd=str(Path.cwd()), tool_name="Bash", tool_input={"command": tool})
-            result = subprocess.run(shlex.split(command), input=json.dumps(payload | fields), env=env,
-                                    capture_output=True, text=True, timeout=30, check=True)
-            output = json.loads(result.stdout or "{}")
-            if denied:
-                if output.get("hookSpecificOutput", {}).get("permissionDecision") != "deny":
-                    raise ValueError("Expected denial in offline replay")
-            elif output:
-                raise ValueError(f"Unexpected decision for pwd: {output}")
-    print("Registration and offline replay passed. Review /hooks in a fresh session.")
-    sys.exit("Interactive and worker delivery unverified. Unattended automation blocked.")
+            replay(command, env, payload | fields, denied)
+        replay_worker(Path(tmp), env)
+    print("Registration and offline replay passed.")
+    print("Supervised worker offline replay passed.")
+    print("Supervised read-only worker verified in a disposable Desktop project.")
+    print("Live delivery in this session is unchecked. Review /hooks in a fresh session.")
+    sys.exit("Unattended automation blocked.")
 
 
 def main():

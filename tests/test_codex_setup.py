@@ -159,8 +159,10 @@ class CodexSetup(unittest.TestCase):
         self.setup_cli("install")
         report = self.setup_cli("doctor", status=1)
         self.assertIn("offline replay passed", report)
-        self.assertIn("worker delivery unverified", report)
-        self.assertIn("automation blocked", report)
+        self.assertIn("Supervised read-only worker verified in a disposable Desktop project", report)
+        self.assertIn("Live delivery in this session is unchecked", report)
+        self.assertIn("Unattended automation blocked", report)
+        self.assertNotIn("worker delivery unverified", report)
         self.assertIn("/hooks", report)
         config = json.loads(self.config.read_text())
         config["hooks"]["SessionStart"] *= 2
@@ -171,6 +173,37 @@ class CodexSetup(unittest.TestCase):
         self.config.write_text("{")
         self.setup_cli("install", status=1)
         self.assertEqual(self.config.read_text(), "{")
+
+    def test_doctor_replays_supervision_in_isolation(self):
+        self.setup_cli("install")
+        before = self.config.read_bytes()
+        report = self.setup_cli("doctor", status=1)
+        self.assertIn("Supervised worker offline replay passed", report)
+        self.assertEqual(self.config.read_bytes(), before)
+        self.assertFalse((self.home / "jig-workers").exists())
+        self.assertFalse((self.repo / ".jig").exists())
+        self.assertFalse((self.repo / "blocked").exists())
+        config = json.loads(before)
+        config["hooks"]["PostToolUse"] = []
+        self.config.write_text(json.dumps(config))
+        failure = self.setup_cli("doctor", status=1)
+        self.assertIn("PostToolUse registration", failure)
+        self.assertNotIn("verified", failure)
+        self.assertNotIn("replay passed", failure)
+
+    def test_doctor_detects_broken_worker_delivery(self):
+        copy = self.root / "jig"
+        for folder in ("scripts", "hooks"):
+            shutil.copytree(CORE / folder, copy / folder, ignore=shutil.ignore_patterns("__pycache__"))
+        workers = copy / "scripts/codex_workers.py"
+        with workers.open("a") as stream:
+            stream.write("\ndef supervise(*args):\n    return 'Worker unavailable'\n")
+        cli = copy / "scripts/codex_setup.py"
+        self.setup_cli("install", script=cli)
+        report = self.setup_cli("doctor", script=cli, status=1)
+        self.assertIn("Unexpected decision for collaborationspawn_agent", report)
+        self.assertNotIn("replay passed", report)
+        self.assertNotIn("worker verified", report)
 
     def test_resume_without_approval(self):
         self.setup_cli("install")

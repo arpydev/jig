@@ -9,7 +9,7 @@ Carry one ticket from "here's the ticket" to "ready for a PR", with the develope
 
 Settings come from `python3 ~/.claude/skills/setup-workflow/scripts/settings.py` (called `settings.py` below). Checkpoints come from `python3 ~/.claude/skills/grade-run/scripts/ledger.py gate <checkpoint>` (called `gate` below): `go` carries on and reports, `wait` stops for the developer.
 
-In Codex, run `python3 -I <Jig checkout>/scripts/codex_guard.py gate <checkpoint>` from the project. It consults the same ledger. Only a passing layer may continue on `go`. A `wait` stops for the developer. Hand review, integration merges, PR work and grading to Claude. Check hook delivery in a fresh session before relying on it. Keep unattended work and workers disabled while delivery is unverified.
+In Codex, run `python3 -I <Jig checkout>/scripts/codex_guard.py gate <checkpoint>` from the project. It consults the same ledger. Only a passing layer may continue on `go`. A `wait` stops for the developer. Hand review, integration merges, PR work and grading to Claude. Check hook delivery in a fresh session before relying on it. Keep unattended automation blocked. Only use a read-only Desktop worker under explicit developer supervision with trusted hooks and a one-use grant.
 
 ## Start
 
