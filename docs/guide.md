@@ -171,13 +171,18 @@ A typical pack adds its tracker settings, its own grill, domain and design rules
 
 Add a pack with `./install.sh --pack <pack folder>`; update and uninstall find it again from `~/.claude/workflow-packs`.
 
-To write one, lay the folder out like the core: `skills/<name>/SKILL.md`, `agents/<name>.md` and `hooks/`. Name a skill in `pack.json` to keep it out of `~/.claude` until a repository asks for it:
+To write one, lay the folder out like the core: `skills/<name>/SKILL.md`, `agents/<name>.md` and `hooks/`. Name a skill in `pack.json` to keep it out of `~/.claude`; a repository then asks for it by listing the skill's folder path under `projectSkills` in its `.claude/workflow.json`:
 
 ```json
 { "projectSkills": ["acme-release"] }
 ```
 
-A hook is a script that reads the tool call as JSON on stdin; to deny it, it prints a `hookSpecificOutput` with `"permissionDecision": "deny"` and a reason. `hooks/hooks.json` lists the scripts to link and when Claude Code runs each one:
+A hook is a script that reads the tool call as JSON on stdin; to deny it, it prints this:
+
+```json
+{ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "why" } }
+```
+ `hooks/hooks.json` lists the scripts to link and when Claude Code runs each one:
 
 ```json
 {
@@ -188,7 +193,7 @@ A hook is a script that reads the tool call as JSON on stdin; to deny it, it pri
 }
 ```
 
-A check that belongs to one repository goes in that repository's `checks` command instead. Run `./install.sh --pack <pack folder> --dry-run` to see what a pack would add, and `python3 scripts/doctor.py` after installing it.
+A check that belongs to one repository goes in that repository's `checks` command instead. Run `./install.sh --pack <pack folder> --dry-run` to see what a pack would add, and `python3 scripts/doctor.py` after installing it. `doctor.py` checks that the hook is registered and linked, not that it denies anything, so try the guarded call once in a throwaway repository.
 
 A pack can also add a section to the `track-record` page: list the scripts in `pack.json` under `"trackRecordSections"`. Each defines `section(data)`, which gets the collected PRs and projects and returns a title, HTML and what goes in the snapshot (or `None` to keep it page only).
 
@@ -233,7 +238,7 @@ Everything here is planned and not in a release. Do not rely on it. Each entry's
 
 ## Commands
 
-Each command and where it is explained. An unknown option, a conflict or a failed check prints a pointer back to this guide.
+Each command and where it is explained.
 
 | Command | What it does | Section |
 |---|---|---|
