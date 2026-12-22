@@ -207,6 +207,7 @@ def main(argv):
         home = argv[1]
     elif argv:
         print(__doc__, file=sys.stderr)
+        print("See docs/guide.md#check-the-guards", file=sys.stderr)
         return 2
     path = os.path.join(home, "settings.json")
     try:
@@ -214,7 +215,7 @@ def main(argv):
         if not isinstance(settings, dict):
             raise ValueError("not a JSON object")
     except (OSError, ValueError) as e:
-        print(f"FAIL      {path} can't be read: {e}")
+        print(f"FAIL      {path} can't be read: {e} (see docs/guide.md#check-the-guards)")
         return 1
     files = sources(home)
     problems, lines = [], []
@@ -228,7 +229,7 @@ def main(argv):
     for p in problems:
         print(f"FAIL      {p}")
     if problems:
-        print(f"{len(problems)} problem(s). Rerun install.sh, then this check; see the guide's Check the guards.")
+        print(f"{len(problems)} problem(s). Rerun install.sh, then this check; see docs/guide.md#check-the-guards")
         return 1
     print("Guards registered and replayed. For delivery, run the guide's fresh-session smoke test.")
     return 0

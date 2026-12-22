@@ -44,6 +44,7 @@ ROLES = {
 REQUIRED = ["version", "committed", "tracker", "checks", "docs", "runData", "verifySkill"]
 SETTINGS = os.path.join(".claude", "workflow.json")
 RATCHET = os.path.join(os.path.dirname(os.path.realpath(__file__)), "ratchet.py")
+GUIDE = os.path.normpath(os.path.join(RATCHET, "../../../../docs/guide.md"))
 
 
 def fail(msg, code=1):
@@ -72,12 +73,12 @@ def main_checkout(repo):
 def load(root):
     path = os.path.join(root, SETTINGS)
     if not os.path.exists(path):
-        fail(f"no settings at {path}; run the setup-workflow skill")
+        fail(f"no settings at {path}; run the setup-workflow skill (see {GUIDE}#set-up-a-repository)")
     with open(path) as f:
         try:
             return json.load(f)
         except json.JSONDecodeError as e:
-            fail(f"{path} is not valid JSON: {e}")
+            fail(f"{path} is not valid JSON: {e} (see {GUIDE}#set-up-a-repository)")
 
 
 def expand(root, p):
@@ -286,7 +287,7 @@ def main(argv):
         for p in out:
             print(p)
         if out:
-            sys.exit(1)
+            fail(f"See {GUIDE}#set-up-a-repository")
         print("ok")
     elif cmd == "exclude":
         exclude(root, s)

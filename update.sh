@@ -22,7 +22,7 @@ dry=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry=1; shift ;;
-    *) echo "unknown option: $1" >&2; exit 2 ;;
+    *) echo "unknown option: $1 (see docs/guide.md#update)" >&2; exit 2 ;;
   esac
 done
 
@@ -47,7 +47,7 @@ else
   elif [ "$latest" = "$current" ]; then
     echo "ok        core is on the latest release, $latest"
   elif ! git -C "$core" diff --quiet HEAD; then
-    echo "core has uncommitted changes; commit or discard them, then rerun (latest release: $latest)" >&2
+    echo "core has uncommitted changes; commit or discard them, then rerun (latest release: $latest; see docs/guide.md#update)" >&2
     exit 1
   elif [ "$dry" = 1 ]; then
     echo "would move core from $current to $latest"

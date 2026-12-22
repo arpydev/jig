@@ -34,7 +34,7 @@ while [ $# -gt 0 ]; do
     --dry-run) dry=1; shift ;;
     --backup) backup=1; shift ;;
     --owner) [ $# -ge 2 ] || { echo "--owner takes yes or no" >&2; exit 2; }; owner="$2"; shift 2 ;;
-    *) echo "unknown option: $1" >&2; exit 2 ;;
+    *) echo "unknown option: $1 (see docs/guide.md#install)" >&2; exit 2 ;;
   esac
 done
 
@@ -173,6 +173,6 @@ fi
 [ "$dry" = 1 ] || echo "Check the guards: python3 $core/scripts/doctor.py"
 
 if [ "$conflicts" -gt 0 ]; then
-  echo "$conflicts conflict(s): resolve by hand, then rerun" >&2
+  echo "$conflicts conflict(s): resolve by hand, then rerun (see docs/guide.md#start-here)" >&2
   exit 1
 fi

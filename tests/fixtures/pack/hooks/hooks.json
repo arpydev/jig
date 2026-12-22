@@ -1,0 +1,6 @@
+{
+  "files": ["fixture-guard.py"],
+  "entries": [
+    {"event": "PreToolUse", "matcher": "Bash", "command": "python3 {hooks}/fixture-guard.py", "timeout": 7}
+  ]
+}

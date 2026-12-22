@@ -15,7 +15,7 @@ dry=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry=1; shift ;;
-    *) echo "unknown option: $1" >&2; exit 2 ;;
+    *) echo "unknown option: $1 (see docs/guide.md#remove)" >&2; exit 2 ;;
   esac
 done
 
