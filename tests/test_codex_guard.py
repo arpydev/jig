@@ -257,9 +257,14 @@ class CodexGuard(GuardBase):
         for body in ("*** Add File: .codex/config.toml\n+x",
                      f"*** Add File: {alias}/.codex/config.toml\n+x",
                      "*** Update File: sub/.codex/config.toml\n@@\n+x",
-                     "*** Delete File: .codex"):
+                     "*** Delete File: .codex",
+                     "*** Add File: cfg/config.toml\n+x",
+                     "*** Add File: CFG/config.toml\n+x",
+                     "*** Add File: link/config.toml\n+x",
+                     "*** Delete File: cfg"):
             with self.subTest(body=body):
                 self.assertIn("Codex project config", self.denied(patch(body), "apply_patch"))
+        self.assertEqual(self.call(patch("*** Add File: cfg-notes/a.txt\n+x"), "apply_patch"), {})
         (self.repo / ".codex").unlink()
         (self.repo / ".codex").mkdir()
         (self.repo / "into").symlink_to(".codex")
