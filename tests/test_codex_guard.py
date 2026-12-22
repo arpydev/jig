@@ -222,6 +222,28 @@ class CodexGuard(GuardBase):
         self.assertIn("wait", self.denied(advance.replace("deploy", "build")))
         self.assertIn("Claude", self.denied(f"python3 {stage} stay example {session}"))
 
+    def test_codex_folder(self):
+        def patch(body):
+            return f"*** Begin Patch\n{body}\n*** End Patch"
+
+        self.call(event="UserPromptSubmit", prompt="adhoc")
+        for body in ("*** Add File: .codex/config.toml\n+[features]",
+                     "*** Add File: sub/.codex/rules/x.rules\n+allow",
+                     "*** Update File: a\n*** Move to: .codex/hooks.json\n@@\n+{}"):
+            with self.subTest(body=body):
+                self.assertIn("Codex", self.denied(patch(body), "apply_patch"))
+        inside = self.repo / ".codex"
+        inside.mkdir()
+        self.assertIn("Codex", self.denied(patch("*** Add File: config.toml\n+x"), "apply_patch", cwd=str(inside)))
+
+    def test_checkout_under_codex_home(self):
+        worktrees = self.root / ".codex/worktrees"
+        worktrees.mkdir(parents=True)
+        self.repo = self.repo.rename(worktrees / "project")
+        self.call(event="UserPromptSubmit", prompt="adhoc")
+        patch = "*** Begin Patch\n*** Add File: a.py\n+x = 1\n*** End Patch"
+        self.assertEqual(self.call(patch, "apply_patch"), {})
+
     def test_grading_requires_claude(self):
         self.call(event="UserPromptSubmit", prompt="adhoc")
         for name in ("data/grades.md", "data/runs/example-grade.md", "data/runs/example-implement.json",

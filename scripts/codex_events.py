@@ -88,6 +88,10 @@ def check_project_file(resolved):
 
     if resolved.parent.name == ".claude" and resolved.name in DEVELOPER_SETTINGS:
         raise Refused("Project settings require developer review.")
+    cwd = Path.cwd()
+    checkout = next((folder for folder in (cwd, *cwd.parents) if (folder / ".git").exists()), cwd)
+    if ".codex" in resolved.relative_to(checkout).parts[:-1]:
+        raise Refused("Codex project config requires developer review.")
     if any(resolved.is_relative_to(folder) for folder in guard_folders()):
         raise Refused("This checkout runs the Codex guards. Change them from a linked worktree.")
 
