@@ -83,11 +83,33 @@ def protected(name, runs):
     return name.endswith(("-plan.json", "-proof.json")) and name not in diagrams
 
 
-def check_project_file(resolved):
+def in_codex_folder(path, checkout):
+    return any(part.name.casefold() == ".codex" and part.parent.resolve().is_relative_to(checkout)
+               for part in (path, *path.parents))
+
+
+def names_settings(path):
+    name = path.name.casefold()
+    return name == ".claude" or path.parent.name.casefold() == ".claude" and name in DEVELOPER_SETTINGS
+
+
+def settings_targets(checkout):
+    cwd = Path.cwd()
+    folders = [folder / ".claude" for folder in (cwd, *cwd.parents) if folder.is_relative_to(checkout)]
+    files = [folder / name for folder in folders for name in DEVELOPER_SETTINGS]
+    return {str(path.resolve()).casefold() for path in folders + files}
+
+
+def check_project_file(resolved, written):
     from codex_setup import guard_folders
 
-    if resolved.parent.name == ".claude" and resolved.name in DEVELOPER_SETTINGS:
+    cwd = Path.cwd()
+    checkout = next((folder for folder in (cwd, *cwd.parents) if (folder / ".git").exists()), cwd)
+    paths = (resolved, written, written.parent.resolve() / written.name)
+    if str(resolved).casefold() in settings_targets(checkout) or any(map(names_settings, paths)):
         raise Refused("Project settings require developer review.")
+    if any(in_codex_folder(path, checkout) for path in paths):
+        raise Refused("Codex project config requires developer review.")
     if any(resolved.is_relative_to(folder) for folder in guard_folders()):
         raise Refused("This checkout runs the Codex guards. Change them from a linked worktree.")
 
@@ -101,7 +123,7 @@ def check_target(target, data):
         return
     if not resolved.is_relative_to(Path.cwd()) or ".git" in resolved.parts:
         raise Refused("Outside working directory.")
-    check_project_file(resolved)
+    check_project_file(resolved, Path(target).absolute())
     directory = data["_directory"]
     if directory and resolved.is_relative_to(Path(directory).resolve()) and guarded:
         raise Refused("Protected run state.")

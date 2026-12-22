@@ -222,6 +222,105 @@ class CodexGuard(GuardBase):
         self.assertIn("wait", self.denied(advance.replace("deploy", "build")))
         self.assertIn("Claude", self.denied(f"python3 {stage} stay example {session}"))
 
+    def test_codex_folder(self):
+        def patch(body):
+            return f"*** Begin Patch\n{body}\n*** End Patch"
+
+        self.call(event="UserPromptSubmit", prompt="adhoc")
+        for body in ("*** Add File: .codex/config.toml\n+[features]",
+                     "*** Add File: sub/.codex/rules/x.rules\n+allow",
+                     "*** Update File: a\n*** Move to: .codex/hooks.json\n@@\n+{}",
+                     "*** Update File: .codex/config.toml\n@@\n+x",
+                     "*** Delete File: .codex/config.toml",
+                     "*** Update File: .codex/config.toml\n*** Move to: a\n@@\n+x",
+                     "*** Add File: .codex\n+x",
+                     "*** Add File: .Codex/config.toml\n+x"):
+            with self.subTest(body=body):
+                self.assertIn("Codex project config", self.denied(patch(body), "apply_patch"))
+        inside = self.repo / ".codex"
+        inside.mkdir()
+        self.assertIn("Codex project config",
+                      self.denied(patch("*** Add File: config.toml\n+x"), "apply_patch", cwd=str(inside)))
+
+    def test_codex_symlinks(self):
+        def patch(body):
+            return f"*** Begin Patch\n{body}\n*** End Patch"
+
+        self.call(event="UserPromptSubmit", prompt="adhoc")
+        (self.repo / "cfg").mkdir()
+        (self.repo / ".codex").symlink_to("cfg")
+        (self.repo / "sub/.codex").mkdir(parents=True)
+        (self.repo / "sub/.codex/config.toml").symlink_to("../../real.toml")
+        (self.repo / "link").symlink_to("cfg")
+        alias = self.root / "alias"
+        alias.symlink_to(self.repo)
+        for body in ("*** Add File: .codex/config.toml\n+x",
+                     f"*** Add File: {alias}/.codex/config.toml\n+x",
+                     "*** Update File: sub/.codex/config.toml\n@@\n+x",
+                     "*** Delete File: .codex"):
+            with self.subTest(body=body):
+                self.assertIn("Codex project config", self.denied(patch(body), "apply_patch"))
+        (self.repo / ".codex").unlink()
+        (self.repo / ".codex").mkdir()
+        (self.repo / "into").symlink_to(".codex")
+        self.assertIn("Codex project config",
+                      self.denied(patch("*** Add File: into/config.toml\n+x"), "apply_patch"))
+
+    def test_project_settings(self):
+        def patch(body):
+            return f"*** Begin Patch\n{body}\n*** End Patch"
+
+        self.call(event="UserPromptSubmit", prompt="adhoc")
+        (self.repo / "real.json").write_text("{}")
+        (self.repo / ".claude/settings.json").symlink_to("../real.json")
+        for body in ("*** Delete File: .claude/settings.json",
+                     "*** Update File: .claude/settings.json\n@@\n+x",
+                     "*** Add File: .Claude/settings.local.json\n+{}",
+                     "*** Add File: .claude/Settings.JSON\n+{}",
+                     "*** Update File: a\n*** Move to: .CLAUDE/workflow.json\n@@\n+{}"):
+            with self.subTest(body=body):
+                self.assertIn("Project settings", self.denied(patch(body), "apply_patch"))
+
+    def test_project_settings_links(self):
+        def patch(body):
+            return f"*** Begin Patch\n{body}\n*** End Patch"
+
+        self.call(event="UserPromptSubmit", prompt="adhoc")
+        claude = self.repo / ".claude"
+        (self.repo / "real.json").write_text("{}")
+        (claude / "settings.json").symlink_to("../real.json")
+        (claude / "sub").mkdir()
+        (self.repo / "into").symlink_to(".claude")
+        (self.repo / "pkg/.claude").mkdir(parents=True)
+        (self.repo / "nested.json").symlink_to("pkg/.claude/settings.json")
+        for path in (".claude/sub/../settings.json", "into/settings.json", "real.json", "Real.json",
+                     "nested.json"):
+            with self.subTest(path=path):
+                self.assertIn("Project settings", self.denied(patch(f"*** Delete File: {path}"), "apply_patch"))
+        claude.rename(self.repo / "cfg")
+        claude.symlink_to("cfg")
+        for path in (".claude", ".Claude", "cfg", "cfg/workflow.json"):
+            with self.subTest(path=path):
+                self.assertIn("Project settings", self.denied(patch(f"*** Delete File: {path}"), "apply_patch"))
+        self.assertEqual(self.call(patch("*** Add File: cfg/notes.txt\n+x"), "apply_patch"), {})
+
+    def test_codex_alias(self):
+        self.call(event="UserPromptSubmit", prompt="adhoc")
+        (self.repo / ".codex").mkdir()
+        (self.repo / "real.toml").write_text("")
+        (self.repo / ".codex/config.toml").symlink_to("../real.toml")
+        (self.repo / "cx").symlink_to(".codex")
+        patch = "*** Begin Patch\n*** Delete File: cx/config.toml\n*** End Patch"
+        self.assertIn("Codex project config", self.denied(patch, "apply_patch"))
+
+    def test_checkout_under_codex_home(self):
+        worktrees = self.root / ".codex/worktrees"
+        worktrees.mkdir(parents=True)
+        self.repo = self.repo.rename(worktrees / "project")
+        self.call(event="UserPromptSubmit", prompt="adhoc")
+        patch = "*** Begin Patch\n*** Add File: a.py\n+x = 1\n*** End Patch"
+        self.assertEqual(self.call(patch, "apply_patch"), {})
+
     def test_grading_requires_claude(self):
         self.call(event="UserPromptSubmit", prompt="adhoc")
         for name in ("data/grades.md", "data/runs/example-grade.md", "data/runs/example-implement.json",
