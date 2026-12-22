@@ -96,6 +96,17 @@ Flagged, not preserved: once review is done, `drive.py next` still names review 
 
 **Why:** a read-only command proves the Rust reader against real runs before anything in Rust writes one.
 
+### A pack check reports, and Jig decides (#76)
+
+`jig check <name>` runs one check from an installed pack and exits 0 only when it passes. The contract is in [pack-checks.md](pack-checks.md). Nothing installs the command yet (#79) and no gate calls it.
+
+- A check gets JSON on stdin and answers in JSON on stdout, so it can be written in any language. Rust owns the rules for a valid answer.
+- There are three results: `pass`, `fail` and `needs developer`. A timeout, a crash, a nonzero exit or any answer outside the contract is not a pass, even after a `pass` was printed. An unknown field is refused, so a new field needs a new version.
+- A check runs only if its pack is installed and the project lists it. Neither alone is enough: a repository can't bring its own code, and a pack can't add a check to every project.
+- The command is a list of arguments, never a shell line. Checks run with the developer's own permissions and are not sandboxed.
+
+**Why:** a pack's author knows the project's language, and a broken check that counted as a pass would open a gate.
+
 ### `jig claim` records a claim before it makes the worktree (#74)
 
 `jig claim <run> <ticket>` does what `drive.py worktree` does: it decides, makes the branch and worktree, runs `worktreeSetup` and marks the ticket running. Nothing installs it yet and no skill calls it: until the skills switch, `drive.py worktree` stays in charge.

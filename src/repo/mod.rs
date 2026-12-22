@@ -1,6 +1,6 @@
 mod home;
 
-pub use home::{script, skill_file};
+pub use home::{claude_home, script, skill_file};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

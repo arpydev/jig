@@ -44,6 +44,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `scripts/skill_refs.py` | Does every skill name only scripts, files and skills that exist? |
 | `scripts/code_size.py` | Which lines run past the size limits (400 a file, 50 a Python function)? One `path:line` each, for the ratchet's size rules. |
 | `scripts/no_regression.py` | Did moving skills between the core and a pack lose any line? |
+| `scripts/pack_check.py` | How does a [pack check](docs/pack-checks.md) written in Python read its request and answer? Authors copy it into their pack. |
 | `scripts/bench.py` | How fast are the Rust driver and a streamlined Python path against today's Python, on the same inputs and with the same output? Benchmark only. |
 | `scripts/bench_py.py` | What do `drive.py status`, `drive.py next` and stage-guard print, from one read-only process? Benchmark only; `bench.py` runs it. |
 | `scripts/codex_setup.py` | Install, update, diagnose or remove [Codex guards](docs/guide.md#opt-in-to-codex-guards) for one repository. |

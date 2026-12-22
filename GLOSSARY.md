@@ -10,6 +10,10 @@ _Avoid_: base skills, generic skills
 A skill pack: one person's or one organisation's own skills, step files and hooks, kept in their own folder and added on top of the core. Custom skills always go in a pack. A pack skill can later move into the core.
 _Avoid_: extension, profile, plugin
 
+**Pack check**
+A program in a pack that `jig check` runs on a project. It answers `pass`, `fail` or `needs developer`; Jig decides what that allows.
+_Avoid_: validator, plugin check
+
 **Skill overlap**
 Two skills that would trigger on the same request, or that do the same job. Found so that one can be merged into the other or removed.
 _Avoid_: duplicate (a pack skill that reuses a core skill's name)

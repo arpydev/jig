@@ -322,6 +322,7 @@ To remove Jig, run `./uninstall.sh --dry-run`, then `./uninstall.sh`. It removes
 Everything here is planned and not in a release. Do not rely on it. Each entry's issue will write the real section when it ships, replacing the entry.
 
 - **`jig status`: read a run from any worktree (#73).** A read-only command that shows an existing run from a prebuilt or locally built executable.
+- **`jig check`: run a pack's own check, in any language (#76).** A pack lists its checks and a project picks the ones it uses. The contract and a walkthrough for pack authors are in [pack-checks.md](pack-checks.md).
 - **`jig claim`: start a ticket safely (#74).** Gives a ticket of a spec run its branch and worktree, and finishes the job when an earlier try was interrupted.
 - **`jig brief`: see what a stage's session starts from (#108).** The agreed criteria, the plan, what is done and the open questions, read from the run's saved files, with the size and every source listed first.
 - **`jig grill`: start a grill from the terminal (#77).** The same design interview as the `grill-me` skill, started from a shell or from a running Claude session.

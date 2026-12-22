@@ -30,12 +30,12 @@ fn folder(key: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+pub fn claude_home() -> PathBuf {
+    folder("CLAUDE_HOME").unwrap_or_else(|| folder("HOME").unwrap_or_default().join(".claude"))
+}
+
 pub fn skill_file(skill: &str, name: &str) -> PathBuf {
-    folder("CLAUDE_HOME")
-        .unwrap_or_else(|| folder("HOME").unwrap_or_default().join(".claude"))
-        .join("skills")
-        .join(skill)
-        .join(name)
+    claude_home().join("skills").join(skill).join(name)
 }
 
 pub fn script(skill: &str, name: &str) -> String {
