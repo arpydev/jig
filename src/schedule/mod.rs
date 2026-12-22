@@ -134,7 +134,8 @@ pub fn brief(spec: &str, step: &str) -> String {
         .find(|(k, _)| *k == step)
         .map_or("", |(_, l)| *l);
     format!(
-        "Continue implement-spec for run {spec} at {step} (step {label}). Run `python3 ~/.claude/skills/implement-spec/scripts/drive.py status {spec}` and follow it."
+        "Continue implement-spec for run {spec} at {step} (step {label}). Run `python3 {} status {spec}` and follow it.",
+        crate::repo::script("implement-spec", "drive.py")
     )
 }
 

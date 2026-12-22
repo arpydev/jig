@@ -3,7 +3,7 @@
 
 Usage: checks.py [folder]
 
-Runs the `checks` command from the repository's settings (.claude/workflow.json in its main checkout)
+Runs the `checks` command from the repository's settings (hooks/resolve.py finds them)
 at the top of the worktree holding folder (default: the current folder), streaming its output. It runs
 on the working tree (committed and uncommitted changes, ignored files left out). When untracked files
 make that differ from the tracked tree, and the checks passed, they run again on a disposable checkout
@@ -23,6 +23,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "hooks"))
+import resolve  # noqa: E402
 
 STAMP = "workflow-checks-passed"
 FAILED = "workflow-checks-failed"
@@ -45,17 +48,13 @@ def toplevel(cwd):
     return git(cwd, "rev-parse", "--show-toplevel").stdout.strip()
 
 
-def main_checkout(cwd):
-    common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()
-    return os.path.dirname(os.path.realpath(common)) if common else None
-
-
 def settings(cwd):
-    main = main_checkout(cwd)
-    if not main:
-        return None
-    path = os.path.join(main, ".claude", "workflow.json")
-    if not os.path.isfile(path):
+    main = resolve.main_checkout(cwd)
+    try:
+        path = main and resolve.settings_file(main)
+    except resolve.Conflict as e:
+        sys.exit(f"checks.py: {e}")
+    if not path:
         return None
     with open(path) as f:
         return json.load(f)
@@ -135,7 +134,7 @@ def run_on_tree(cwd, tree, run, setup=True):
         command = (settings(cwd) or {}).get("worktreeSetup") if setup else None
         if command:
             r = subprocess.run(command, shell=True, cwd=checkout, capture_output=True, text=True,
-                               env=ci_env(MAIN=main_checkout(cwd)))
+                               env=ci_env(MAIN=resolve.main_checkout(cwd)))
             if r.returncode:
                 return 1, (f"worktreeSetup failed in the checkout of tree {tree[:7]}:\n"
                            f"{(r.stdout + r.stderr)[-2000:]}")
@@ -173,7 +172,7 @@ def main(argv):
         sys.exit("checks.py: not inside a git repository")
     s = settings(root)
     if not s or not s.get("checks"):
-        sys.exit("checks.py: no `checks` in this repository's .claude/workflow.json")
+        sys.exit("checks.py: no `checks` in this repository's settings")
 
     def again(tracked):
         print(f"checks passed; running them again on the tracked tree {tracked[:7]} without untracked files",

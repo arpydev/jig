@@ -29,17 +29,23 @@ def load_module(name, path):
     return module
 
 
+def settings_path(drive, main):
+    try:
+        path = drive.resolve.settings_file(main)
+    except drive.resolve.Conflict as e:
+        drive.fail(str(e))
+    return path or drive.fail(f"no settings in {main}; run the setup-workflow skill")
+
+
 def read_only_run(drive):
     class ReadOnlyRun(drive.Run):
-        def __init__(self, repo, spec):
+        def __init__(self, repo, spec, session=None):
             if not re.fullmatch(r"[A-Za-z0-9._-]+", spec):
                 drive.fail(f"'{spec}' is not a run name: use letters, digits, dot, dash or underscore")
-            self.spec, self.repo = spec, repo
+            self.spec, self.repo, self.session = spec, repo, session
             common = drive.git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=repo).stdout.strip()
             self.main = os.path.dirname(common)
-            path = os.path.join(self.main, ".claude", "workflow.json")
-            if not os.path.exists(path):
-                drive.fail(f"no settings at {path}; run the setup-workflow skill")
+            path = settings_path(drive, self.main)
             with open(path) as f:
                 self.settings = json.load(f)
             run_data = os.path.expanduser(self.setting("runData"))
@@ -73,7 +79,7 @@ def read_only_run(drive):
                 drive.fail(f"no run {self.spec}: run `drive.py start {self.spec}` first")
             with open(self.state_path) as f:
                 self.state = json.load(f)
-            session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+            session = self.session
             if session and session not in self.state["sessions"]:
                 self.state["sessions"].append(session)
             return self.state
@@ -100,7 +106,7 @@ def main(argv):
         print(__doc__, file=sys.stderr)
         sys.exit(2)
     drive = load_module("drive", DRIVE)
-    run = read_only_run(drive)(".", argv[1])
+    run = read_only_run(drive)(".", argv[1], drive.resolve.session_id())
     (drive.cmd_status if argv[0] == "status" else drive.cmd_next)(run)
 
 

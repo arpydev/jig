@@ -9,7 +9,7 @@ Usage (run from the repository, or pass --repo):
   stage.py stay    <ticket>          only when the developer says to stay in this session
   stage.py reopen  <ticket> <phase>  a scope change after a later stage: back to <phase> in fresh sessions
   stage.py finish  <ticket>          at the end of the retro: close the run
-Options: --session <id> (default CLAUDE_CODE_SESSION_ID), --repo <path> (default the current folder).
+Options: --session <id> (default JIG_SESSION_ID, then CLAUDE_CODE_SESSION_ID), --repo <path> (default the current folder).
 
 Stages: A = grill, plan; B = build; C = deploy, verify; D = review, retro. Moving forward into a
 new stage needs the handoff written first (it must pass `check` for the new phase and be newer than
@@ -68,6 +68,7 @@ SKILL = os.path.dirname(HERE)
 SKILLS = os.path.dirname(SKILL)
 sys.path.insert(0, os.path.join(SKILLS, "retro", "scripts"))
 import log as run_log  # noqa: E402
+import resolve  # noqa: E402
 sys.path.insert(0, HERE)
 from worktree import adopt, check_run_data, current_place, fail, git_out  # noqa: E402
 from log import log_lock  # noqa: E402
@@ -98,7 +99,6 @@ CODEX_LATE = ("Codex doesn't run the review phase or later (#68): a Codex-owned 
 
 def log_override(rule, reason, session, command):
     """Append a reason flag's use to the overrides log; a missing module never blocks the run."""
-    sys.path.insert(0, os.path.join(os.path.dirname(SKILLS), "hooks"))
     try:
         import override
         override.log("stage.py", rule, command, reason, session)
@@ -119,8 +119,7 @@ class Run:
     def __init__(self, repo, ticket):
         self.spec = ticket
         self.main = os.path.dirname(os.path.dirname(setting(repo, "path")))
-        run_data = os.path.expanduser(setting(repo, "get", "runData"))
-        self.runs = os.path.join(run_data if os.path.isabs(run_data) else os.path.join(self.main, run_data), "runs")
+        self.runs = os.path.join(resolve.run_data(self.main, {"runData": setting(repo, "get", "runData")}) or self.main, "runs")
         self.state_path = self.file("implement.json")
         self.log_path = os.path.join(self.runs, f"{ticket}.md")
         self.handoff = self.file("handoff.md")
@@ -154,7 +153,7 @@ def brief(run, phase, state=None):
     host = (state or {}).get("next_host") or owner.get("host") or "claude"
     where = ("a new app worktree (`start` moves the run there)" if host == "claude"
              else owner.get("worktree") or "the repository")
-    return (f"Continue implement for {run.spec} at the {phase} phase. Run `python3 {SCRIPT} start {run.spec}` "
+    return (f"Continue implement for {run.spec} at the {phase} phase. Run `python3 {shlex.quote(SCRIPT)} start {run.spec}` "
             f"in {where}, then read {run.handoff} and {run.log_path}. Next host: {host}; {place_text(state)}.")
 
 
@@ -488,7 +487,7 @@ def cmd_reopen(run, session, phase):
 
 def retro_repos():
     core = os.environ.get("WORKFLOW_CORE") or os.path.dirname(SKILLS)
-    record = os.path.join(os.environ.get("CLAUDE_HOME") or os.path.expanduser("~/.claude"), "workflow-packs")
+    record = os.path.join(resolve.claude_home(), "workflow-packs")
     packs = []
     if os.path.exists(record):
         with open(record) as f:
@@ -630,7 +629,7 @@ def main(argv):
     p.add_argument("command", choices=["start", "knowledge", "advance", "check", "stay", "reopen", "finish"])
     p.add_argument("ticket")
     p.add_argument("rest", nargs="*", metavar="phase|path")
-    p.add_argument("--session", default=os.environ.get("CLAUDE_CODE_SESSION_ID"))
+    p.add_argument("--session")
     p.add_argument("--repo", default=os.getcwd())
     p.add_argument("--no-pr", metavar="REASON", help="advance to retro without a pull request (logged)")
     p.add_argument("--skip-diagram", metavar="REASON", help="advance past a diagram check that can't run (logged)")
@@ -663,8 +662,7 @@ def main(argv):
             fail("knowledge takes the paths the work touches")
     elif a.rest:
         fail("advance and reopen take a phase, knowledge takes paths, and only they do")
-    if a.command != "check" and not a.session:
-        fail("no session id: CLAUDE_CODE_SESSION_ID is unset; pass --session <id>")
+    a.session = resolve.command_session(a.session, required=a.command != "check")
     run = Run(a.repo, a.ticket)
     if a.command == "start":
         cmd_start(run, a.session, a.repo, detect_host(os.environ, a.host), a.take)

@@ -78,7 +78,7 @@ def installed(start, language):
 
 def chosen(root, language):
     """The saved ast.<language>, or None when there are no settings or no such key; a broken file fails."""
-    if not os.path.exists(os.path.join(root, settings.SETTINGS)):
+    if not settings.settings_path(root):
         return None
     saved = settings.load(root).get("ast", {})
     return saved.get(language) if isinstance(saved, dict) else None

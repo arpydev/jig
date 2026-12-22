@@ -1,9 +1,7 @@
 use crate::repo::Settings;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::Path;
-
-const STAGE: &str = "~/.claude/skills/implement/scripts/stage.py";
 
 fn runs_with_state(runs: &Path) -> Vec<(String, Value)> {
     let Ok(entries) = fs::read_dir(runs) else {
@@ -29,16 +27,19 @@ fn lists(state: &Value, key: &str, session: &str) -> bool {
         .is_some_and(|a| a.iter().any(|s| s == session))
 }
 
-fn deny_reason(event: &Value, cwd_fallback: &Path) -> Option<String> {
+fn cwd_of<'a>(event: &'a Value, fallback: &'a Path) -> &'a Path {
+    event
+        .get("cwd")
+        .and_then(Value::as_str)
+        .map_or(fallback, Path::new)
+}
+
+fn deny_reason(event: &Value, settings: &Settings) -> Option<String> {
     let session = event
         .get("session_id")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())?;
-    let cwd = event
-        .get("cwd")
-        .and_then(Value::as_str)
-        .map_or(cwd_fallback, Path::new);
-    let runs = Settings::load(cwd).ok()?.runs().ok()?;
+    let runs = settings.runs().ok()?;
     if !runs.is_dir() {
         return None;
     }
@@ -57,18 +58,30 @@ fn deny_reason(event: &Value, cwd_fallback: &Path) -> Option<String> {
         .map_or_else(|| "None".to_string(), crate::schedule::py);
     let handoff = runs.join(format!("{ticket}-handoff.md"));
     Some(format!(
-        "stage-guard: this session's stage is over ({ticket} moves to the {phase} phase in a fresh session). Only the handoff is left: write {}, run `python3 {STAGE} check {ticket}`, then offer the fresh session with the brief it prints. If the developer says to stay in this session, run `stage.py stay {ticket}`; never run it on your own.",
-        handoff.display()
+        "stage-guard: this session's stage is over ({ticket} moves to the {phase} phase in a fresh session). Only the handoff is left: write {}, run `python3 {} check {ticket}`, then offer the fresh session with the brief it prints. If the developer says to stay in this session, run `stage.py stay {ticket}`; never run it on your own.",
+        handoff.display(),
+        crate::repo::script("implement", "stage.py")
     ))
 }
 
 pub fn decision(event: &Value, cwd_fallback: &Path) -> String {
-    match deny_reason(event, cwd_fallback) {
-        Some(reason) => json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                       "permissionDecisionReason": reason}})
-        .to_string(),
-        None => String::new(),
+    let Some((settings, warning)) = Settings::for_guard(cwd_of(event, cwd_fallback)) else {
+        return String::new();
+    };
+    let mut answer = Map::new();
+    if let Some(warning) = warning {
+        answer.insert("systemMessage".into(), warning.into());
     }
+    if let Some(reason) = deny_reason(event, &settings) {
+        answer.insert(
+            "hookSpecificOutput".into(),
+            json!({"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}),
+        );
+    }
+    if answer.is_empty() {
+        return String::new();
+    }
+    Value::Object(answer).to_string()
 }
 
 #[cfg(test)]
@@ -134,6 +147,23 @@ mod tests {
             r#"{"sessions": ["s1"], "ended_sessions": ["s1"], "stay": ["s1"], "phase": "verify"}"#,
         );
         assert_eq!(decision(&bash(&root, "ls"), &root), "");
+    }
+
+    #[test]
+    fn a_settings_conflict_keeps_the_claude_file_and_warns() {
+        let root = repo(r#"{"sessions": ["s1"], "ended_sessions": ["s1"], "phase": "verify"}"#);
+        fs::create_dir_all(root.join(".jig")).unwrap();
+        fs::write(root.join(".jig/workflow.json"), r#"{"runData": "none"}"#).unwrap();
+        let out: Value = serde_json::from_str(&decision(&bash(&root, "ls"), &root)).unwrap();
+        assert_eq!(out["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert!(out["systemMessage"]
+            .as_str()
+            .unwrap()
+            .contains(r#"- runData: .claude has ".claude/wr", .jig has "none""#));
+        let mut other = bash(&root, "ls");
+        other["session_id"] = "s2".into();
+        let out: Value = serde_json::from_str(&decision(&other, &root)).unwrap();
+        assert!(out["systemMessage"].is_string() && out["hookSpecificOutput"].is_null());
     }
 
     #[test]

@@ -23,7 +23,7 @@ An interview in rounds, run by the `grilling` skill, until nothing about a desig
 _Avoid_: interview, Q&A
 
 **Project settings**
-The files that tell the core how one repository works: its tracker, checks, deploy and dev-test steps, where run data goes, and whether its glossary and ADRs are kept in the repository.
+The files that tell the core how one repository works: its tracker, checks, deploy and dev-test steps, where run data goes, and whether its glossary and ADRs are kept in the repository. In `.claude/workflow.json` or `.jig/workflow.json`.
 _Avoid_: profile, config
 
 **Driver**

@@ -3,6 +3,7 @@
 
 The implement-spec skill starts the agents; this script does everything else and says when an
 agent is needed. Run from anywhere inside the repository (or pass --repo). <spec> names the run.
+--session <id> says which session is running it (default JIG_SESSION_ID, then CLAUDE_CODE_SESSION_ID).
 
   drive.py tickets --check <file>            validate a tickets file (see below)
   drive.py start <spec> --tickets <file> --base <branch> [--branch <name>] [--bootstrap <ticket>]
@@ -90,6 +91,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 SKILLS = os.path.dirname(os.path.dirname(HERE))
 sys.path[:0] = [HERE, os.path.join(SKILLS, "retro", "scripts")]
 import log as run_log  # noqa: E402
+import resolve  # noqa: E402
 import schedule  # noqa: E402
 from log import log_lock  # noqa: E402
 
@@ -118,12 +120,11 @@ SETUP_FILES = re.compile(r"(^|/)(package\.json|pnpm-workspace\.yaml|tsconfig(\.[
 FRICTION_STEPS = ("tickets", "review")
 
 
-def log_override(rule, reason, command):
+def log_override(rule, reason, command, session):
     """Append a reason flag's use to the overrides log; a missing module never blocks the run."""
-    sys.path.insert(0, os.path.join(os.path.dirname(SKILLS), "hooks"))
     try:
         import override
-        override.log("drive.py", rule, command, reason, os.environ.get("CLAUDE_CODE_SESSION_ID"))
+        override.log("drive.py", rule, command, reason, session)
     except Exception as e:
         print(f"drive.py: couldn't log the override ({e}); tell the developer.", file=sys.stderr)
 
@@ -137,7 +138,7 @@ def mark_session(session, state_path):
     """Write the session's run marker, which the run-guard hook reads: this session has joined a run."""
     if not session:
         return
-    folder = os.path.join(os.environ.get("CLAUDE_HOME") or os.path.expanduser("~/.claude"), "run-sessions")
+    folder = os.path.join(resolve.claude_home(), "run-sessions")
     path = os.path.join(folder, f"{session}.json")
     try:
         with open(path) as f:
@@ -159,14 +160,12 @@ def git(*args, cwd, check=True):
 
 
 class Run:
-    def __init__(self, repo, spec):
+    def __init__(self, repo, spec, session=None):
         if not re.fullmatch(r"[A-Za-z0-9._-]+", spec):
             fail(f"'{spec}' is not a run name: use letters, digits, dot, dash or underscore")
-        self.spec = spec
-        self.repo = repo
+        self.spec, self.repo, self.session = spec, repo, session
         self.main = os.path.dirname(os.path.dirname(self.setting_cmd("path")))
-        run_data = os.path.expanduser(self.setting("runData"))
-        self.runs = os.path.join(run_data if os.path.isabs(run_data) else os.path.join(self.main, run_data), "runs")
+        self.runs = os.path.join(resolve.run_data(self.main, {"runData": self.setting("runData")}) or self.main, "runs")
         self.state_path = self.file("state.json")
         self.state = None
 
@@ -193,10 +192,9 @@ class Run:
             fail(f"no run {self.spec}: run `drive.py start {self.spec}` first")
         with open(self.state_path) as f:
             self.state = json.load(f)
-        session = os.environ.get("CLAUDE_CODE_SESSION_ID")
-        if session and session not in self.state["sessions"]:
-            self.state["sessions"].append(session)
-        mark_session(session, self.state_path)
+        if self.session and self.session not in self.state["sessions"]:
+            self.state["sessions"].append(self.session)
+        mark_session(self.session, self.state_path)
         return self.state
 
     def save(self):
@@ -234,7 +232,7 @@ class Run:
                  f"Written by `drive.py` from `{self.spec}-state.json`. Integration branch `{s['branch']}`, "
                  f"cut from `{s['base']}` at {s['baseCommit'][:7]}.", "",
                  f"Orchestrating sessions: {', '.join(s['sessions']) or 'not recorded'}. Transcripts are in "
-                 "`~/.claude/projects/<project>/<session-id>/subagents/agent-<agent-id>.jsonl`.", "",
+                 f"`{resolve.shown_home()}/projects/<project>/<session-id>/subagents/agent-<agent-id>.jsonl`.", "",
                  "| Ticket | Branch | Agent IDs | Base | Status | Merged |", "|---|---|---|---|---|---|"]
         for tid, t in s["tickets"].items():
             lines.append(f"| {tid} {t['title']} | {t.get('branch') or ''} | {', '.join(t['agents'])} | "
@@ -296,7 +294,7 @@ NOTE_KINDS = {"pr": "Draft PR", "agreed": "Agreed with the developer", "open": "
 
 def brief(spec, step="review"):
     return (f"Continue implement-spec for run {spec} at {step} (step {STEPS[step]}). Run "
-            f"`python3 ~/.claude/skills/implement-spec/scripts/drive.py status {spec}` and follow it.")
+            f"`python3 {resolve.script('implement-spec', 'drive.py')} status {spec}` and follow it.")
 
 
 def next_step(state):
@@ -402,7 +400,7 @@ def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
              f"them. Run `start` without --bootstrap.")
     if not ok and accept:
         run.log("started on a base that fails its checks: --accept-base-failure", f"{accept} (base output in {log})")
-        log_override("base-must-pass", accept, f"start {run.spec} --base {base}")
+        log_override("base-must-pass", accept, f"start {run.spec} --base {base}", run.session)
     elif not ok and not boot:
         fail("\n".join(tail) + f"\n\nthe base fails its checks before any ticket starts; full output in {log}.\n"
              f"No ticket could merge on it. With the developer's agreement, fix it as its own commit in {wt} "
@@ -421,10 +419,10 @@ def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
                  report=None)
     run.state = {"spec": run.spec, "base": base, "baseCommit": base_commit, "branch": branch, "worktree": wt,
                  "tickets": tickets, "work": [], "steps": {k: {"state": "pending"} for k in STEPS},
-                 "sessions": [s for s in [os.environ.get("CLAUDE_CODE_SESSION_ID")] if s], "firstMerge": None,
+                 "sessions": [run.session] if run.session else [], "firstMerge": None,
                  "notes": [], "passedTrees": [t for t in [clean_tree(wt)] if t and ok], "bootstrap": boot}
     run.save()
-    mark_session(os.environ.get("CLAUDE_CODE_SESSION_ID"), run.state_path)
+    mark_session(run.session, run.state_path)
     start_friction_log(run, run.state["sessions"])
     print(f"run {run.spec}: integration branch {branch} from {base} at {base_commit[:7]}, worktree {wt}")
     if boot:
@@ -955,6 +953,7 @@ def merged_into(run, branch, base):
 
 
 def main(argv):
+    session, argv = resolve.take_session(argv)
     repo = "."
     if "--repo" in argv:
         i = argv.index("--repo")
@@ -962,8 +961,7 @@ def main(argv):
         argv = argv[:i] + argv[i + 2:]
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
-    c = sub.add_parser("tickets")
-    c.add_argument("--check", required=True)
+    sub.add_parser("tickets").add_argument("--check", required=True)
     c = sub.add_parser("start")
     c.add_argument("spec")
     c.add_argument("--tickets", required=True)
@@ -1037,7 +1035,7 @@ def main(argv):
             print(f"warning: {w}")
         print(f"ok: {len(tickets)} tickets")
         return
-    run = Run(repo, args.spec)
+    run = Run(repo, args.spec, session)
     if args.cmd in ("next", "brief", "keep", "gate", "decide"):
         return dispatch(run, args)
     os.makedirs(run.runs, exist_ok=True)

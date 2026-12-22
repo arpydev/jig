@@ -153,12 +153,12 @@ def blind_grade(args):
 
 def log_no_dev(args, reason):
     """Log the override once the row is written; a missing module never blocks the run."""
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.dirname(os.path.realpath(__file__))))), "hooks"))
+    sys.path.insert(0, os.path.normpath(os.path.join(SETTINGS, "..", "..", "..", "..", "hooks")))
     command = f"ledger.py add --agent {args.agent} --run {args.run} --mode {args.mode} --no-dev"
     try:
         import override
-        override.log("ledger.py", "blind-grade", command, reason, os.environ.get("CLAUDE_CODE_SESSION_ID"))
+        import resolve
+        override.log("ledger.py", "blind-grade", command, reason, resolve.session_id())
     except Exception as error:
         print(f"ledger.py: couldn't log the override ({error}); tell the developer.", file=sys.stderr)
 

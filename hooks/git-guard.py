@@ -3,7 +3,7 @@
 
 Deny:
 - `git push --force` / `-f` / `+refspec` without --force-with-lease (rebase is the default; preferences.md).
-- `git push` in a workflow repository (one with `checks` in .claude/workflow.json) when HEAD's tree
+- `git push` in a workflow repository (one with `checks` in its settings) when HEAD's tree
   isn't the last tree setup-workflow's checks.py (or implement-spec's checks step) recorded as passing,
   or was recorded as failing since.
   The checks take minutes, longer than a hook may run, so this compares the record rather than
@@ -28,7 +28,8 @@ import re
 import subprocess
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.realpath(__file__))]
+import resolve  # noqa: E402
 try:
     import override
 except Exception:
@@ -36,7 +37,7 @@ except Exception:
 
 CHECKS = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))),
                       "skills", "setup-workflow", "scripts", "checks.py")
-RUN_CHECKS = "python3 ~/.claude/skills/setup-workflow/scripts/checks.py"
+RUN_CHECKS = f"python3 {resolve.script('setup-workflow', 'checks.py')}"
 
 GIT = r"^git(?:\s+(?:-C|-c)\s+\S+|\s+--[\w-]+(?:=\S+)?)*\s+"
 PUSH = re.compile(GIT + r"push\b(.*)$")
@@ -90,15 +91,17 @@ def load_checks():
     return module
 
 
-def untested_push(seg, folder):
+def untested_push(seg, folder, warnings):
     for flag in re.finditer(r"-C\s+(\S+)", seg.split(" push", 1)[0]):
         folder = os.path.join(folder, os.path.expanduser(flag.group(1).strip("'\"")))
     if re.search(r"\s(--delete|-d|--dry-run|-n)\b|\s:\S", seg):
         return None
-    checks = load_checks()
-    s = checks.settings(folder)
-    if not s or not s.get("checks"):
+    project = resolve.for_guard(folder)
+    if project.warning:
+        warnings.append(project.warning)
+    if not (project.settings or {}).get("checks"):
         return None
+    checks = load_checks()
     head = checks.head_tree(folder)
     passed = checks.passed_tree(folder)
     if not head or head == passed:
@@ -136,7 +139,8 @@ def branch_paths(folder):
     return []
 
 
-def decide(command, cwd):
+def decide(command, cwd, warnings):
+    """(decision, reason, rule for a deny) or None; adds any settings warning to warnings."""
     folder, committed = cwd, False
     for seg in segments(command):
         cd = re.match(r"^cd\s+(\S+)$", seg)
@@ -148,7 +152,7 @@ def decide(command, cwd):
             forced = re.search(r"(^|\s)(--force(?![-\w])|-f\b|-\w*f\w*\b)", args) or re.search(r"\s\+\S", args)
             if forced and "--force-with-lease" not in args:
                 return "deny", "Use --force-with-lease, never a plain force push.", "force-push"
-            untested = untested_push(seg, folder)
+            untested = untested_push(seg, folder, warnings)
             if untested:
                 if committed:
                     untested = (untested[0], untested[1] + " This check reads HEAD before the command runs: "
@@ -171,19 +175,15 @@ def decide(command, cwd):
 def main():
     data = json.load(sys.stdin)
     command = (data.get("tool_input") or {}).get("command", "")
-    result = decide(command, data.get("cwd") or os.getcwd())
-    if not result:
-        return
-    decision, reason = result[:2]
+    warnings = []
+    result = decide(command, data.get("cwd") or os.getcwd(), warnings)
+    decision, reason = result[:2] if result else (None, None)
     if decision == "deny" and override:
         if override.lifted(data, "git-guard", result[2]):
-            return
-        reason += override.note("git-guard", result[2])
-    print(json.dumps({"hookSpecificOutput": {
-        "hookEventName": "PreToolUse",
-        "permissionDecision": decision,
-        "permissionDecisionReason": f"git-guard: {reason}",
-    }}))
+            decision = None
+        else:
+            reason += override.note("git-guard", result[2])
+    resolve.answer("PreToolUse", decision, f"git-guard: {reason}", "\n".join(dict.fromkeys(warnings)))
 
 
 if __name__ == "__main__":

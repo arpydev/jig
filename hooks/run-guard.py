@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run guard (PreToolUse and UserPromptSubmit): work in a workflow repository happens inside a run.
 
-A repository with settings (.claude/workflow.json in its main checkout) only takes code from a session
+A repository with settings (resolve.py finds them) only takes code from a session
 that has joined a run: `stage.py start <ticket>` (implement, one ticket) or `drive.py` (implement-spec,
 a spec). Both write the session's marker, <claude home>/run-sessions/<session>.json, and the marker,
 not the target repository's run data, is what counts, so a run that crosses repositories is never
@@ -30,14 +30,15 @@ import re
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.realpath(__file__))]
+import resolve  # noqa: E402
 try:
     import override
 except Exception:
     override = None
 
-STAGE = "python3 ~/.claude/skills/implement/scripts/stage.py"
-DRIVE = "python3 ~/.claude/skills/implement-spec/scripts/drive.py"
+STAGE = f"python3 {resolve.script('implement', 'stage.py')}"
+DRIVE = f"python3 {resolve.script('implement-spec', 'drive.py')}"
 WRITE_TOOLS = {"Write", "Edit", "NotebookEdit"}
 GRILLS = {"grilling", "grill-with-docs"}
 START_SESSION = "mcp__ccd_session__start_session"
@@ -46,12 +47,8 @@ ADHOC = re.compile(r"(?<![\w-])adhoc(?![\w-])", re.I)
 COMMIT = re.compile(r"(?:^\s*|[;&|(]\s*|\bcd\s+(?P<cd>\S+)\s*&&\s*)git((?:\s+-[Cc]\s+\S+)*)\s+commit\b")
 
 
-def claude_home():
-    return os.environ.get("CLAUDE_HOME") or os.path.expanduser("~/.claude")
-
-
 def marker_path(session):
-    return os.path.join(claude_home(), "run-sessions", f"{session}.json")
+    return os.path.join(resolve.claude_home(), "run-sessions", f"{session}.json")
 
 
 def read_marker(session):
@@ -107,11 +104,11 @@ def workflow_repos():
     core = os.environ.get("WORKFLOW_CORE") or os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
     repos = [core]
     try:
-        with open(os.path.join(claude_home(), "workflow-packs")) as f:
+        with open(os.path.join(resolve.claude_home(), "workflow-packs")) as f:
             repos += [os.path.expanduser(line.strip()) for line in f if line.strip()]
     except OSError:
         pass
-    return {main_checkout(r) for r in repos} - {None}
+    return {resolve.main_checkout(r) for r in repos} - {None}
 
 
 def in_temp_folder_worktree(path):
@@ -124,24 +121,10 @@ def in_temp_folder_worktree(path):
     return False
 
 
-def settings(path):
-    """(main checkout, settings) of the workflow repository holding path, or (None, None)."""
-    root = main_checkout(path)
-    if not root:
-        return None, None
-    file = os.path.join(root, ".claude", "workflow.json")
-    if not os.path.isfile(file):
-        return None, None
-    with open(file) as f:
-        return root, json.load(f)
-
-
-def run_data(root, s):
-    data = s.get("runData")
-    if not data:
-        return None
-    data = os.path.expanduser(data)
-    return os.path.realpath(data if os.path.isabs(data) else os.path.join(root, data))
+def in_run_data(path, project):
+    folder = resolve.run_data(project.root, project.settings)
+    real = os.path.realpath(path)
+    return bool(folder) and (real + os.sep).startswith(os.path.realpath(folder) + os.sep)
 
 
 def keys_in(text, s):
@@ -185,67 +168,65 @@ def join_reason(what, keys):
             f"marker yourself.")
 
 
-def deny(reason):
-    print(json.dumps({"hookSpecificOutput": {
-        "hookEventName": "PreToolUse",
-        "permissionDecision": "deny",
-        "permissionDecisionReason": reason,
-    }}))
-
-
 def on_prompt(data, session):
     prompt = data.get("prompt") or ""
     if override:
         override.record_prompt(session, prompt)
     if ADHOC.search(prompt):
         write_marker(session, adhoc=True)
-    _, s = settings(data.get("cwd") or os.getcwd())
-    keys = keys_in(prompt, s)
+    project = resolve.for_guard(data.get("cwd") or os.getcwd())
+    keys = keys_in(prompt, project.settings)
     if keys:
         write_marker(session, keys=keys)
+    return project.warning
+
+
+def message_reason(tool_input):
+    """Reason to deny a brief or message that tries to grant the developer's own words, or None."""
+    if any(ADHOC.search(t) for t in texts(tool_input)):
+        return ("run-guard: `adhoc` lifts the run gate only when the developer types it; a session brief or "
+                "message can't grant it. Drop the word, and have the new session join a run with "
+                f"`{STAGE} start <ticket>`, or ask the developer to type `adhoc` there themselves.")
+    if override and any(override.requests(t) for t in texts(tool_input)):
+        return ("run-guard: `override <guard>` lifts a deny only when the developer types it; a session brief or "
+                "message can't grant it. Drop it, and ask the developer to type it in that session themselves.")
+    return None
 
 
 def on_tool(data, session):
+    """(reason to deny the call, settings warning), each None when there is none."""
     tool, tool_input = data.get("tool_name", ""), data.get("tool_input") or {}
     cwd = data.get("cwd") or os.getcwd()
     if tool == START_SESSION or tool in SEND_TOOLS:
-        if any(ADHOC.search(t) for t in texts(tool_input)):
-            deny("run-guard: `adhoc` lifts the run gate only when the developer types it; a session brief or "
-                 "message can't grant it. Drop the word, and have the new session join a run with "
-                 f"`{STAGE} start <ticket>`, or ask the developer to type `adhoc` there themselves.")
-        elif override and any(override.requests(t) for t in texts(tool_input)):
-            deny("run-guard: `override <guard>` lifts a deny only when the developer types it; a session brief or "
-                 "message can't grant it. Drop it, and ask the developer to type it in that session themselves.")
-        return
+        return message_reason(tool_input), None
     marker = read_marker(session)
     if marker.get("run") or marker.get("adhoc"):
-        return
+        return None, None
     keys = marker.get("keys", [])
+    project = resolve.Project()
 
     def gate(what, rule):
         if override and override.lifted(data, "run-guard", rule):
-            return
-        deny(join_reason(what, keys) + (override.note("run-guard", rule) if override else ""))
+            return None, project.warning
+        return join_reason(what, keys) + (override.note("run-guard", rule) if override else ""), project.warning
 
     if tool in WRITE_TOOLS:
         path = os.path.join(cwd, os.path.expanduser(tool_input.get("file_path") or tool_input.get("notebook_path") or ""))
-        root, s = settings(path)
-        if not root or root in workflow_repos():
-            return
-        data_dir = run_data(root, s)
-        real = os.path.realpath(path)
-        if data_dir and (real == data_dir or real.startswith(data_dir + os.sep)) or in_temp_folder_worktree(path):
-            return
-        gate("a code change", "code-change-needs-run")
+        project = resolve.for_guard(path)
+        if project.root and project.root not in workflow_repos() and not (
+                in_run_data(path, project) or in_temp_folder_worktree(path)):
+            return gate("a code change", "code-change-needs-run")
     elif tool == "Bash":
         folder = commit_dir(tool_input.get("command", ""), cwd)
-        root = settings(folder)[0] if folder else None
-        if root and root not in workflow_repos():
-            gate("a commit", "commit-needs-run")
+        project = resolve.for_guard(folder) if folder else project
+        if project.root and project.root not in workflow_repos():
+            return gate("a commit", "commit-needs-run")
     elif tool == "Skill" and tool_input.get("skill", "").split(":")[-1] in GRILLS:
-        keys = sorted(set(keys) | set(keys_in(str(tool_input.get("args") or ""), settings(cwd)[1])))
+        project = resolve.for_guard(cwd)
+        keys = sorted(set(keys) | set(keys_in(str(tool_input.get("args") or ""), project.settings)))
         if keys:
-            gate(f"a grill on {keys[0]}", "grill-needs-run")
+            return gate(f"a grill on {keys[0]}", "grill-needs-run")
+    return None, project.warning
 
 
 def main():
@@ -254,9 +235,10 @@ def main():
     if not session or not re.fullmatch(r"[A-Za-z0-9._-]+", session):
         return
     if data.get("hook_event_name") == "UserPromptSubmit" or "prompt" in data and "tool_name" not in data:
-        on_prompt(data, session)
+        resolve.answer("UserPromptSubmit", None, None, on_prompt(data, session))
     else:
-        on_tool(data, session)
+        reason, warning = on_tool(data, session)
+        resolve.answer("PreToolUse", reason and "deny", reason, warning)
 
 
 if __name__ == "__main__":

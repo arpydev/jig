@@ -1,6 +1,6 @@
 ---
 name: setup-workflow
-description: Set a repository up for the core workflow skills. Writes its project settings (.claude/workflow.json) and the skeleton of its verification skill. Use once per repository before the other core skills, or when the developer asks to change a project's settings.
+description: Set a repository up for the core workflow skills. Writes its project settings (.claude/workflow.json or .jig/workflow.json) and the skeleton of its verification skill. Use once per repository before the other core skills, or when the developer asks to change a project's settings.
 disable-model-invocation: true
 ---
 
@@ -23,7 +23,7 @@ Scripts prove what they can. Ask the developer only what they can't.
    - How many implementer subagents may run at once (`implementers`)? Recommend 1 until a spec has run, then what the machine's test suites allow side by side.
    - Is the drafted `worktreeSetup` right, and does a worktree need any ignored file copied from `$MAIN`?
    - Any step additions from a pack?
-4. Show the JSON, then write it to the path `settings.py path` prints. Run `settings.py check` until it prints `ok`. Run `settings.py link` for the project skills. When `committed` is false, run `settings.py exclude`.
+4. Show the JSON, then write it to the path `settings.py path` prints, or to `.jig/workflow.json` in the main checkout when the developer wants it outside `.claude`. Run `settings.py check` until it prints `ok`. Run `settings.py link` for the project skills. When `committed` is false, run `settings.py exclude`.
 5. If the verify skill doesn't exist, run `scripts/verify_skeleton.py <verifySkill> --repo <repo>`.
 5b. Offer the lint rule ratchet: `scripts/ratchet.py install <repo> [--to scripts/ratchet.py]` copies it in (standard library only). If the developer wants it, set `ratchet` to the copy's path, add `python3 <copy> check` to the project's checks, and rerun `settings.py check`. Then offer the starter rule, which stops new comments: `python3 <copy> add comments --command "python3 <copy> comments" --reason "Let names, types and tests carry the meaning; a decision goes to an ADR"`. Today's comments become the baseline, and the `comment-report` skill finds which to remove. Other rules are added later with `ratchet.py add`, usually from a retro.
 6. If the repository uses Matt Pocock's engineering skills (`to-spec`, `to-tickets`, `triage`) or the core's `implement-spec` and `review-change`, they read `docs/agents/*.md`. Write those with [references/agents-docs.md](references/agents-docs.md), taking the glossary and ADR paths from the settings.

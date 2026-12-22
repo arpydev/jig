@@ -128,7 +128,7 @@ def event_text(name, root):
 
 
 def base_env(home):
-    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+    env = {k: v for k, v in os.environ.items() if k not in ("JIG_SESSION_ID", "CLAUDE_CODE_SESSION_ID")}
     env["CLAUDE_HOME"] = home
     return env
 

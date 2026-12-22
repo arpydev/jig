@@ -1,6 +1,7 @@
 {
   "files": [
     "override.py",
+    "resolve.py",
     "context-guard.py",
     "brevity-guard.py",
     "zsh-guard.py",

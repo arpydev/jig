@@ -6,7 +6,7 @@ Usage: hooks.py [--home <claude home>] [--dry-run] <hooks.json>...
 
 Each hooks.json (the core's, and one per pack) has "files" (the hook scripts install.sh links
 into <home>/hooks/) and "entries": {event, matcher (optional), command, timeout}. "{hooks}" in a
-command becomes the hooks folder: ~/.claude/hooks for the default home, the full path otherwise.
+command becomes the hooks folder: ~/.claude/hooks for the default home, the full path, quoted for the shell, otherwise.
 
 Safe to rerun. An entry already in settings.json with the same event, matcher and command as a listed
 one, whoever wrote it, is kept once, with the listed timeout (copies in any group with that event and
@@ -21,6 +21,7 @@ session in any project writes its run records without a prompt; --remove-all tak
 """
 import json
 import os
+import shlex
 import sys
 
 RECORD = "workflow-hooks.json"
@@ -52,7 +53,7 @@ def merge_run_data_dir(settings, remove):
 
 def hooks_dir(home):
     default = os.path.expanduser("~/.claude")
-    return "~/.claude/hooks" if os.path.realpath(home) == os.path.realpath(default) else os.path.join(home, "hooks")
+    return "~/.claude/hooks" if os.path.realpath(home) == os.path.realpath(default) else shlex.quote(os.path.join(home, "hooks"))
 
 
 def read_json(path, empty):

@@ -1,6 +1,6 @@
 # Project settings
 
-Each repository has one `.claude/workflow.json` in its main checkout. Core skills read it with `scripts/settings.py`, never by reading the file. Run `settings.py check` after any change.
+Each repository has one settings file in its main checkout: `.claude/workflow.json`, or `.jig/workflow.json` to keep it outside `.claude`. When both exist and differ, every command stops and lists the differences, and the guards use the `.claude` file with a warning. Core skills read it with `scripts/settings.py`, never by reading the file. Run `settings.py check` after any change.
 
 ```json
 {

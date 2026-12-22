@@ -1,0 +1,54 @@
+use std::env;
+use std::fs;
+use std::path::{absolute, Path, PathBuf};
+
+fn same_folder(a: &Path, b: &Path) -> bool {
+    a == b || matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+fn quote(path: &str) -> String {
+    let safe = |c: char| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c);
+    if !path.is_empty() && path.chars().all(safe) {
+        return path.to_string();
+    }
+    format!("'{}'", path.replace('\'', r#"'"'"'"#))
+}
+
+fn script_in(claude_home: Option<PathBuf>, user_home: &Path, relative: &str) -> String {
+    match claude_home.filter(|home| !same_folder(home, &user_home.join(".claude"))) {
+        Some(home) => {
+            let home = absolute(&home).unwrap_or(home);
+            quote(&home.join(relative).to_string_lossy())
+        }
+        None => format!("~/.claude/{relative}"),
+    }
+}
+
+pub fn script(skill: &str, name: &str) -> String {
+    let folder = |key| {
+        env::var_os(key)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    script_in(
+        folder("CLAUDE_HOME"),
+        &folder("HOME").unwrap_or_default(),
+        &format!("skills/{skill}/scripts/{name}"),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_script_is_named_under_the_claude_home_and_quoted_for_the_shell() {
+        let named =
+            |home: Option<&str>| script_in(home.map(PathBuf::from), Path::new("/me"), "a.py");
+        assert_eq!(named(None), "~/.claude/a.py");
+        assert_eq!(named(Some("/me/.claude")), "~/.claude/a.py");
+        assert_eq!(named(Some("/opt/claude")), "/opt/claude/a.py");
+        assert_eq!(named(Some("/my home")), "'/my home/a.py'");
+        assert_eq!(named(Some("/it's")), r#"'/it'"'"'s/a.py'"#);
+    }
+}

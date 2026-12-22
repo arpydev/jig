@@ -18,7 +18,7 @@ A project's settings list step additions: files or skills that a core skill load
 
 ### One installed copy, settings per project
 
-The core is installed once into `~/.claude`. Each repository keeps only its settings in `.claude/workflow.json`. In a team repository that hasn't adopted the workflow, the settings are hidden with `.git/info/exclude` and never committed.
+The core is installed once into `~/.claude`. Each repository keeps only its settings, in `.claude/workflow.json` or `.jig/workflow.json`. In a team repository that hasn't adopted the workflow, the settings are hidden with `.git/info/exclude` and never committed.
 
 The Rust driver's binary will also be installed once per user, in `~/.jig/bin` (#79). Until the skills call it, the core works in full without it.
 
@@ -100,6 +100,16 @@ Ask who owns the outcome, not which language is handiest.
 This rule is for Jig's own repository. Jig's retros load it through this project's step additions, so other projects never see it.
 
 **Why:** a lookup and a rule can come out of the same friction, and in the wrong place a report starts opening gates or two languages decide the same thing.
+
+### One rule finds the settings, the session and the Claude home (#66)
+
+`hooks/resolve.py` answers three questions for every guard, driver and script: which settings file, which session, which Claude home. The Rust `repo` module follows the same rule.
+
+- Settings come from the main checkout, in `.jig/workflow.json` or `.claude/workflow.json`. Two files that differ stop a command; a guard uses the `.claude` file and warns.
+- The session is `--session`, then `JIG_SESSION_ID`, then `CLAUDE_CODE_SESSION_ID`.
+- It lives in `hooks/` and starts no subprocess, because the stage guard runs it on every tool call.
+
+**Why:** each hook held its own copy of the lookup, so a new location would have reached some guards and not others. A command can stop and ask, but a guard that stopped would switch protection off.
 
 ### Every lesson becomes something executable
 

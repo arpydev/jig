@@ -84,7 +84,7 @@ If the offline check passes and the smoke test doesn't, the hooks are registered
 
 ### Opt in to Codex guards
 
-From Jig or another repository with `.claude/workflow.json`, set `JIG` to the absolute path of a stable Jig checkout. Run these commands in a terminal.
+From Jig or another repository with [project settings](#set-up-a-repository), set `JIG` to the absolute path of a stable Jig checkout. Run these commands in a terminal.
 
 ```bash
 python3 -I "$JIG/scripts/codex_setup.py" install
@@ -153,6 +153,35 @@ Run `/setup-workflow` in the repository. Its scripts find what they can (the tra
 - Check the file at any time with `python3 ~/.claude/skills/setup-workflow/scripts/settings.py check`. It prints `ok`, or one line per problem and exit code 1.
 
 The full format is in [settings.md](../skills/setup-workflow/references/settings.md).
+
+### Keep the settings outside `.claude`
+
+The settings can live in `.jig/workflow.json` instead, in the same format. To opt in, move the file in the main checkout, then check it:
+
+```bash
+mkdir -p .jig && git mv .claude/workflow.json .jig/workflow.json
+python3 ~/.claude/skills/setup-workflow/scripts/settings.py check
+```
+
+Use plain `mv` when git ignores the file, then run `settings.py exclude` so git ignores the new one. Nothing else moves: run data, branches, packs and project skills stay where they are, and a project that keeps `.claude/workflow.json` needs no change. Linked worktrees always use the main checkout's file, never their own copy.
+
+If both files exist and say the same, Jig carries on. If they differ, every command stops and lists each difference, and the guards stay on: they use the `.claude` file and show a warning until you make the two the same or delete one.
+
+### Run from a terminal
+
+A run belongs to a session. Claude Code gives Jig its session ID; in a plain shell you choose one. After [installing](#install) and [checking the guards](#check-the-guards), run this from a repository with settings, with your own ticket:
+
+```bash
+export JIG_SESSION_ID="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+python3 ~/.claude/skills/setup-workflow/scripts/settings.py check
+python3 ~/.claude/skills/implement/scripts/stage.py start <ticket> --host claude
+```
+
+The setup works when `check` prints `ok` and `start` prints the run's phase. To work on the run in Claude Code under the same ID, so the guards know the session has joined, start it from that shell with `claude --session-id "$JIG_SESSION_ID"`.
+
+- `stage.py` and `drive.py` both take the ID from `--session <id>`, then `JIG_SESSION_ID`, then Claude Code's own `CLAUDE_CODE_SESSION_ID`.
+- Set `JIG_SESSION_ID` per shell, never in your shell profile: every session would then count as the same one.
+- If Claude Code keeps its files somewhere other than `~/.claude`, set `CLAUDE_HOME` to that folder in your shell profile before installing. The handoff commands and transcript paths Jig prints then use it.
 
 ### Step additions
 
@@ -294,7 +323,7 @@ Each command and where it is explained.
 | `./update.sh [--dry-run]` | Moves the core to the latest release and reinstalls with your packs. | [Update](#update) |
 | `./uninstall.sh [--dry-run]` | Removes what `install.sh` added. | [Remove](#remove) |
 | `python3 scripts/doctor.py` | Checks hook registration and replays guarded calls. | [Check the guards](#check-the-guards) |
-| `python3 ~/.claude/skills/setup-workflow/scripts/settings.py check` | Checks a repository's `.claude/workflow.json`. | [Set up a repository](#set-up-a-repository) |
+| `python3 ~/.claude/skills/setup-workflow/scripts/settings.py check` | Checks a repository's settings. | [Set up a repository](#set-up-a-repository) |
 
 ## The core skills today
 

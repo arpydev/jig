@@ -17,6 +17,7 @@ from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "setup-workflow/scripts"))
 import settings  # noqa: E402
+from resolve import session_id  # noqa: E402
 
 
 @contextmanager
@@ -148,13 +149,13 @@ def main():
     root = settings.main_checkout(".")
     run_data = settings.load(root).get("runData")
     if not isinstance(run_data, str) or not run_data.strip():
-        parser.error("set runData in .claude/workflow.json to a non-empty directory path")
+        parser.error("set runData in the project settings to a non-empty directory path")
     data = Path(settings.expand(root, run_data))
     path = data / "runs" / f"{args.run}.md"
     try:
         with log_lock(path):
             if args.command == "start":
-                session = os.environ.get("CLAUDE_CODE_SESSION_ID") or os.environ.get("CODEX_THREAD_ID") or "<session id>"
+                session = session_id() or os.environ.get("CODEX_THREAD_ID") or "<session id>"
                 created = start(path, args.run, Path(root).name, session, args.skill)
                 print(f"{'created' if created else 'exists, unchanged'} {path}")
             elif args.command == "gaps":
