@@ -57,11 +57,32 @@ fn verdict(fields: &Map<String, Value>) -> Result<Verdict, String> {
         })
 }
 
+fn fields_written(json: &[u8]) -> usize {
+    let (mut depth, mut fields) = (0, 0);
+    let (mut quoted, mut escaped) = (false, false);
+    for byte in json {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' => escaped = true,
+            b'"' => quoted = !quoted,
+            _ if quoted => {}
+            b'{' | b'[' => depth += 1,
+            b'}' | b']' => depth -= 1,
+            b':' if depth == 1 => fields += 1,
+            _ => {}
+        }
+    }
+    fields
+}
+
 impl Answer {
     pub fn read(output: &[u8]) -> Result<Answer, String> {
         let value: Value = serde_json::from_slice(output)
             .map_err(|e| format!("its answer is not valid JSON: {e}"))?;
         let fields = value.as_object().ok_or("its answer is not a JSON object")?;
+        if fields_written(output) != fields.len() {
+            return Err("its answer has a field twice".to_string());
+        }
         check_version(fields)?;
         if let Some(name) = fields.keys().find(|k| !FIELDS.contains(&k.as_str())) {
             return Err(format!("its answer has an unknown field, `{name}`"));

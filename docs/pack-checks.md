@@ -89,7 +89,7 @@ Jig doesn't install what a check needs. If `python3` or `node` is missing, the c
 
 ### What it answers
 
-On **stdout**, one JSON object and nothing else, up to 64 KB:
+On **stdout**, one JSON object and nothing else, up to 64 KB. A program your check runs shares its stdout, so send that output to stderr; `pack_check.py` does this for you.
 
 ```json
 { "version": 1, "result": "needs developer", "summary": "the changelog has a breaking change", "details": ["CHANGELOG.md"] }
@@ -102,7 +102,7 @@ On **stdout**, one JSON object and nothing else, up to 64 KB:
 | `summary` | One line of text |
 | `details` | Optional. A list, each item one line of text |
 
-Any other field is refused, so a misspelt one can't go unnoticed.
+Any other field is refused, so a misspelt one can't go unnoticed. So is a field given twice.
 
 Exit 0 whenever you have an answer, `fail` included. A nonzero exit means the check itself broke.
 
@@ -120,7 +120,7 @@ Exit 0 whenever you have an answer, `fail` included. A nonzero exit means the ch
 
 Exit code 4 covers everything else: a check that isn't set up, can't start, times out, exits nonzero or answers outside this contract. None of these is ever a pass, even if the check printed `pass` first.
 
-A check has finished when it has exited and nothing it started still holds its output open. At the timeout, Jig stops the check and the processes it started. A process that moved itself to its own session or process group is beyond its reach; Jig says one may still be running if it holds the output open. Pressing Ctrl-C stops `jig`, not the check.
+A check has finished when it has exited and nothing it started still holds its output open. At the timeout, Jig stops the check and the processes it started. A process that moved itself to its own session or process group is beyond its reach; Jig says one may still be running if it holds the output open. Stopping `jig check` itself, with Ctrl-C or `kill`, leaves the check running with no timeout: stop the check yourself.
 
 ## What a check is allowed to do
 

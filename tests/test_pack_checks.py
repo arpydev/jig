@@ -183,6 +183,20 @@ class Broken(Project):
             with self.subTest(mode=mode):
                 self.assert_no_answer(self.run_mode(mode), f"{mode}: not passed: ", part)
 
+    def say(self, text):
+        self.install(self.make_pack({"says": {"command": ["printf", "%s", text]}}))
+        return self.run_mode("says")
+
+    def test_a_field_given_twice_is_refused_however_it_is_written(self):
+        for again in ('"result": "pass"', '"res\\u0075lt": "pass"'):
+            with self.subTest(again=again):
+                self.assert_no_answer(self.say('{"version": 1, "result": "fail", "summary": "a", %s}' % again), "field twice")
+
+    def test_punctuation_inside_the_text_is_not_a_second_field(self):
+        summary = 'a "b: c" {d: [1]} \\'
+        done = self.say(json.dumps({"version": 1, "result": "pass", "summary": summary, "details": ["d: e", '"f":']}))
+        self.assertEqual((done.returncode, done.stdout), (PASS, f'says: pass: {summary}\n- d: e\n- "f":\n'))
+
     def test_a_pass_from_a_check_that_then_failed_does_not_count(self):
         self.assert_no_answer(self.run_mode("exit-3-after-pass"), "exited with code 3")
         self.assert_no_answer(self.run_mode("killed-after-pass"), "stopped by signal 9")

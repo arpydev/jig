@@ -53,15 +53,37 @@ impl<'a> View<'a> {
             .filter(|c| self.next() == Some("continue") && waits(c, self.status.level))
     }
 
-    fn next(&self) -> Option<&'static str> {
+    fn reopened(&self) -> bool {
+        let current = PHASES.iter().position(|p| *p == self.phase);
+        let later = |ran: &Value| {
+            let names = ran.as_array().into_iter().flatten();
+            names
+                .filter_map(|name| PHASES.iter().position(|p| name == p))
+                .any(|at| Some(at) > current)
+        };
+        self.status.state["phases_of"]
+            .as_object()
+            .is_some_and(|all| all.values().any(later))
+    }
+
+    fn live(&self) -> bool {
         let state = &self.status.state;
-        let open = |s: &Value| !lists(state, "ended_sessions", s) || lists(state, "stay", s);
-        let live = state["sessions"]
-            .as_array()
-            .is_some_and(|a| a.iter().any(open));
+        let sessions = state["sessions"].as_array().map_or(&[][..], Vec::as_slice);
+        let reopened = self.reopened();
+        sessions.iter().enumerate().any(|(at, session)| {
+            let last = at + 1 == sessions.len();
+            let ran = &state["phases_of"][session.as_str().unwrap_or_default()];
+            let joined = ran.as_array().map_or(last, |names| {
+                names.iter().any(|name| name == self.phase) && (last || !reopened)
+            });
+            lists(state, "stay", session) || joined && !lists(state, "ended_sessions", session)
+        })
+    }
+
+    fn next(&self) -> Option<&'static str> {
         match self.finished {
             Some(_) => None,
-            None if live => Some("continue"),
+            None if self.live() => Some("continue"),
             None => Some("start-session"),
         }
     }

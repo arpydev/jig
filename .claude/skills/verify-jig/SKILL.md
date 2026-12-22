@@ -13,7 +13,7 @@ Read the feature's row before exploring. If a run had to explore or found a row 
 |---|---|---|---|
 | implement-spec driver | `skills/implement-spec/scripts/drive.py` | `tests/test_drive.py` | `python3 -m unittest tests.test_drive` |
 | Ticket scheduling | `skills/implement-spec/scripts/schedule.py` (used by `drive.py`), `src/schedule/mod.rs` | `tests/test_schedule.py`, both on `tests/fixtures/schedule/cases.json` | `python3 -m unittest tests.test_schedule`, `cargo test schedule` |
-| `jig` commands and `jig status` | `src/main.rs` (`COMMANDS`), `src/cli/`, `src/runs/`, `src/status/` | `tests/test_status.py` | `(cd tests && python3 -m unittest test_status)`, `cargo test`, `python3 scripts/bench.py --check` |
+| `jig` commands and `jig status` | `src/main.rs` (`COMMANDS`), `src/cli/`, `src/runs/`, `src/status/` | `tests/test_status.py`, `tests/test_status_ticket.py` | `(cd tests && python3 -m unittest test_status test_status_ticket)`, `cargo test`, `python3 scripts/bench.py --check` |
 | `jig grill`, `jig launch` and the host adapters | `src/grill/`, `src/launch/`, `src/hosts/`, `src/repo/steps.rs` | `tests/test_grill.py`, `tests/test_launch.py`, both on `tests/fake_host.py` and the recorded output in `tests/fixtures/hosts/` | `(cd tests && python3 -m unittest test_grill test_launch)` |
 | Pack checks and `jig check` | `src/pack/`, `scripts/pack_check.py`, `docs/pack-checks.md` | `tests/test_pack_checks.py`, `tests/test_pack_check_helper.py`, examples in `tests/fixtures/pack-checks/` | `(cd tests && python3 -m unittest test_pack_checks test_pack_check_helper)`, `cargo test pack` |
 | `jig claim` (ticket claims and crash recovery) | `src/claim/`, `src/schedule/mod.rs` (`refusal`) | `tests/test_claim.py`, `tests/test_claim_recovery.py` | `python3 -m unittest discover -s tests -p "test_claim*.py"` (needs cargo); CI also runs it on macOS |
@@ -35,7 +35,7 @@ Read the feature's row before exploring. If a run had to explore or found a row 
 | Codex guards and setup | `scripts/codex_guard.py`, `scripts/codex_events.py`, `scripts/codex_workers.py`, `scripts/codex_setup.py` | `tests/test_codex_guard.py`, `tests/test_codex_limits.py`, `tests/test_codex_workers.py`, `tests/test_codex_setup.py` | `python3 -m unittest discover -s tests -p 'test_codex_*.py'` (offline), fresh session checks in `docs/guide.md` |
 | Codex capability probes | `scripts/codex_probe.py` | `tests/test_codex_probe.py` | `python3 -m unittest tests.test_codex_probe` (offline); live: `python3 scripts/codex_probe.py --live` (manual, needs a Codex login) |
 | Code standard (size, complexity and host rules, Clippy limits) | `CODING_STANDARDS.md`, `scripts/code_size.py`, `.ratchet/`, `Cargo.toml` `[lints]`, `clippy.toml` | `tests/test_code_standard.py` | `python3 -m unittest tests.test_code_standard` (needs ruff on PATH; the Clippy test needs cargo) |
-| Placement rule (who owns a change) and its pointers | `docs/decisions.md`, `CODING_STANDARDS.md`, `VISION.md`, `.claude/workflow.json` `steps.retro` | `tests/test_placement.py` | `(cd tests && python3 -m unittest test_placement)` |
+| Placement rule (where a change belongs) and its pointers | `docs/decisions.md`, `CODING_STANDARDS.md`, `VISION.md`, `.claude/workflow.json` `steps.retro` | `tests/test_placement.py` | `(cd tests && python3 -m unittest test_placement)` |
 | Website skill groups | `website/src/lib/groups.ts` | `tests/test_website_groups.py` | `python3 -m unittest tests.test_website_groups` (the build's group rule, without Node) |
 | Website | `website/` | the Astro build | see the full suite below |
 

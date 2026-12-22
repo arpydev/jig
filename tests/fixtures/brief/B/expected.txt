@@ -1,4 +1,4 @@
-Brief for 7, stage B (build phase): 658 of 12000 bytes
+Brief for 7, stage B (build phase): 633 of 12000 bytes
 
 Sources:
 - run: {runs}/7-implement.json
@@ -9,7 +9,7 @@ Sources:
 - sections: 22 bytes, "Tests (per AC)" in {runs}/7-plan.md
 - sections: 23 bytes, "Must not change" in {runs}/7-plan.md
 - reference: 45 bytes, {skills}/implement/references/build.md
-- handoff: 110 bytes, the rest of {runs}/7-handoff.md
+- handoff: 85 bytes, the rest of {runs}/7-handoff.md
 
 ---
 
@@ -54,10 +54,6 @@ Build one layer at a time.
 # Decisions and open questions
 
 Branch: claude/7-greeting on main   Deployed: not yet
-
-## Plan
-
-See 7-plan.md.
 
 ## Next
 

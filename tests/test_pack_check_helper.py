@@ -31,6 +31,12 @@ class Helper(Project):
         done = self.answer("print('looking'); return pack_check.passed(request.check)")
         self.assertEqual((done.returncode, done.stdout), (PASS, "migrations: pass: migrations\nDiagnostics:\nlooking\n"))
 
+    def test_what_a_program_it_runs_prints_is_a_diagnostic_and_not_part_of_the_answer(self):
+        done = self.answer("import subprocess; print('before'); subprocess.run(['echo', 'from a program'], check=True); "
+                           "return pack_check.passed('ran it')")
+        self.assertEqual((done.returncode, done.stdout),
+                         (PASS, "migrations: pass: ran it\nDiagnostics:\nbefore\nfrom a program\n"))
+
     def test_text_is_made_one_line(self):
         done = self.answer("return pack_check.failed('a\\n b', 'c\\td\\x1b[0m')")
         self.assertEqual((done.returncode, done.stderr), (FAIL, "migrations: fail: a b\n- c d [0m\n"))

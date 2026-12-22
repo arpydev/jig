@@ -93,6 +93,16 @@ class Stages(Repo):
         self.env["HOME"] = user
         self.assertIn(os.path.join(user, ".claude", "skills", "implement", "references", "build.md"), self.ok("7", "B"))
 
+    def test_the_plan_file_replaces_the_handoffs_plan(self):
+        self.use("B")
+        self.write("7-handoff.md", HANDOFF + "\n## Plan\n- the older plan\n")
+        self.write("7-plan.md", "## Changes\n- the agreed plan\n")
+        shown = self.json("7", "B")
+        self.assertEqual(shown["brief"].count("the agreed plan"), 1)
+        self.assertNotIn("the older plan", shown["brief"])
+        self.assertIn("Trim names.", shown["brief"])
+        self.assertEqual([s["path"] for s in shown["sources"] if s["part"] == "plan"], [os.path.join(self.runs, "7-plan.md")])
+
     def test_an_empty_section_counts_as_not_recorded(self):
         self.use("D")
         self.write("7-handoff.md", "# t\n\n## Plan\n\n## Done so far\r\nbuilt\r\n")
@@ -112,11 +122,11 @@ class Stages(Repo):
 
 class Size(Repo):
     def pad(self, size):
-        """A stage B run whose brief is exactly <size> bytes; the fixture's own is 658."""
+        """A stage B run whose brief is exactly <size> bytes; the fixture's own is 633."""
         self.use("B")
         with open(os.path.join(self.runs, "7-handoff.md")) as f:
             text = f.read()
-        self.write("7-handoff.md", text + "x" * (size - 658 - 1) + "\n")
+        self.write("7-handoff.md", text + "x" * (size - 633 - 1) + "\n")
 
     def test_a_brief_at_the_limit_passes_and_one_byte_more_is_refused_with_its_own_code(self):
         self.pad(LIMIT)

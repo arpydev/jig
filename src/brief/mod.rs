@@ -81,8 +81,8 @@ impl Brief {
 
         let criteria = handoff.body("Agreed understanding");
         brief.part("criteria", "Acceptance criteria as agreed", criteria);
-        let table = plan.body("Changes").or_else(|| handoff.body("Plan"));
-        brief.part("plan", "Plan", table);
+        let handoff_plan = handoff.body("Plan");
+        brief.part("plan", "Plan", plan.body("Changes").or(handoff_plan));
         brief.part("done", "Done so far", handoff.body("Done so far"));
 
         let own = match stage {

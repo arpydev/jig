@@ -11,11 +11,12 @@ Copy this file beside your check, and end the check with:
 
 answer() reads the request on stdin, calls check with it and prints the answer. A request in another
 version, an error in check, or a check that returns anything else exits nonzero with no answer, which
-`jig check` never counts as a pass. What check prints becomes diagnostics. The contract, for a check in
-any language, is in docs/pack-checks.md. Standard library only.
+`jig check` never counts as a pass. What check prints becomes diagnostics, and so does what a program it
+runs prints. The contract, for a check in any language, is in docs/pack-checks.md. Standard library only.
 """
 import contextlib
 import json
+import os
 import sys
 from dataclasses import dataclass
 from typing import Callable, Tuple
@@ -63,9 +64,23 @@ def read_request(text: str) -> Request:
     return Request(check=request["check"])
 
 
+@contextlib.contextmanager
+def output_as_diagnostics():
+    """Send stdout to stderr, for this process and the programs it starts."""
+    stdout, stderr = sys.__stdout__.fileno(), sys.__stderr__.fileno()
+    kept = os.dup(stdout)
+    os.dup2(stderr, stdout)
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            yield
+    finally:
+        os.dup2(kept, stdout)
+        os.close(kept)
+
+
 def answer(check: Callable[[Request], Answer]) -> int:
     request = read_request(sys.stdin.read())
-    with contextlib.redirect_stdout(sys.stderr):
+    with output_as_diagnostics():
         found = check(request)
     if not isinstance(found, Answer):
         raise TypeError(f"check returned {found!r}, not passed(), failed() or needs_developer()")
