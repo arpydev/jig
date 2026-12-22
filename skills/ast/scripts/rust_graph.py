@@ -109,9 +109,17 @@ class Text:
         return rust_source.is_call(self.source, at) and name not in rust_source.KEYWORDS and not name[0].isupper()
 
 
+def either(conditions):
+    """The condition under which any use on one line applies: None as soon as one of them always does."""
+    known = list(dict.fromkeys(conditions))
+    if None in known:
+        return None
+    return f"any({', '.join(known)})" if len(known) > 1 else known[0]
+
+
 class Graph:
     def __init__(self, loaded):
-        self.modules, self.sites, self.unresolved = [], defaultdict(dict), []
+        self.modules, self.unresolved, self.sites = [], [], defaultdict(lambda: defaultdict(list))
         self.by_symbol, self.by_path, self.declared = defaultdict(list), defaultdict(list), defaultdict(set)
         self.texts = {path: Text(file) for files in loaded for path, file in files.items()}
         roots = [(path, file) for files in loaded for path, file in files.items() if file.module == "crate"]
@@ -192,8 +200,7 @@ class Graph:
         for module in self.around(path, at):
             target = self.target(o["symbol"], module, text.is_outside(at))
             if target and target != module:
-                known = self.sites[module.id, target.id]
-                known[line] = cfg if known.get(line, cfg) == cfg else None
+                self.sites[module.id, target.id][line].append(cfg)
             elif not target and parse(o["symbol"]).package in self.packages:
                 self.unresolved.append(self.gap(module, rust_source.written(text.tokens[at]), line, cfg))
 
@@ -207,7 +214,7 @@ def build(files, loaded):
     return {
         "modules": [{"id": m.id, "file": m.path, "line": m.line, "declared": m.declared, "cfg": m.cfg}
                     for m in sorted(graph.modules, key=lambda m: m.id)],
-        "dependencies": [{"from": a, "to": b, "sites": [{"file": paths[a], "line": n, "cfg": cfg} for n, cfg in sorted(found.items())]}
+        "dependencies": [{"from": a, "to": b, "sites": [{"file": paths[a], "line": n, "cfg": either(found[n])} for n in sorted(found)]}
                          for (a, b), found in sorted(graph.sites.items())],
         "unresolved": sorted(graph.unresolved, key=lambda u: (u["file"], u["line"], u["name"], u["module"])),
         "unreached": sorted(set(files) - set(graph.by_path))}

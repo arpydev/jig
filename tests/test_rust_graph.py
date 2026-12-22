@@ -119,7 +119,9 @@ class GraphTest(GraphRepo):
         self.assertRegex(answer["snapshot"], "^[0-9a-f]{64}$")
         analysis = answer["analysis"]
         self.assertEqual((analysis["tool"], analysis["settings"], analysis["error"]),
-                         ("rust-analyzer", {"cargo": {"targetDir": True}}, None))
+                         ("rust-analyzer", {"cargo": {"targetDir": True, "features": [], "noDefaultFeatures": False},
+                                            "cfg": {"setTest": True}}, None))
+        self.assertEqual(analysis["platform"], f"{os.uname().sysname} {os.uname().machine}")
         self.assertRegex(analysis["version"], r"^rust-analyzer \d")
 
     def test_a_missing_tool_is_an_unavailable_answer_not_an_old_one(self):
@@ -139,6 +141,30 @@ class GraphTest(GraphRepo):
 
 class ChangeTest(GraphRepo):
     """The next query follows any change, in the worktree it asks about only."""
+
+    def test_uses_on_one_line_under_different_conditions_keep_each_condition(self):
+        size, item = "crate::pricing::Size", "crate::pricing::Item"
+        self.write("src/switches.rs", f'struct A {{ #[cfg(unix)] a: {size}, #[cfg(not(windows))] b: {item} }}\n'
+                                      f'struct B {{ #[cfg(unix)] a: {size}, #[cfg(unix)] b: {item} }}\n'
+                                      f'struct C {{ #[cfg(unix)] a: {size}, b: {item} }}\n')
+        sites = {(d["from"], d["to"]): {s["line"]: s["cfg"] for s in d["sites"]} for d in self.query("graph")["dependencies"]}
+        self.assertEqual(sites["shop::switches", "shop::pricing"], {1: "any(unix, not(windows))", 2: "unix", 3: None})
+
+    def test_cargo_files_git_ignores_count_as_changes(self):
+        tool = os.path.join(self.home, "analyzer")
+        self.fake(tool, "1")
+        self.save_tool(tool)
+        self.write(".gitignore", "target/\nCargo.lock\n.cargo/\nrust-toolchain.toml\n")
+        os.makedirs(os.path.join(self.root, "vendor", "tag", ".cargo"))
+        os.makedirs(os.path.join(self.root, ".cargo"))
+        self.query("graph")
+        for name in ("Cargo.lock", ".cargo/config", ".cargo/config.toml", "rust-toolchain.toml", "vendor/tag/.cargo/config.toml"):
+            with self.subTest(name=name):
+                self.write(name, "# one\n")
+                self.assertTrue(self.query("graph")["refresh"]["refreshed"])
+                self.write(name, "# two\n")
+                self.assertTrue(self.query("graph")["refresh"]["refreshed"])
+                self.assertEqual(self.query("graph")["refresh"], NOTHING)
 
     def test_an_uncommitted_dependency_shows_in_its_own_worktree_only(self):
         other = self.commit_and_branch()

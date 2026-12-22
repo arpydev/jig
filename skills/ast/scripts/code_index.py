@@ -44,7 +44,8 @@ EXTRACTORS = {
 }
 CONFIGS = ("tsconfig.json",)
 RUST = ".rs"
-RUST_CONFIGS = ("Cargo.toml", "Cargo.lock", ".cargo/config.toml", "rust-toolchain", "rust-toolchain.toml")
+MANIFEST = "Cargo.toml"
+RUST_CONFIGS = (MANIFEST, "Cargo.lock", ".cargo/config.toml", ".cargo/config", "rust-toolchain", "rust-toolchain.toml")
 RUST_STORE = ".rust.json"
 NOT_REFRESHED = {"refreshed": False, "reparsed": [], "removed": []}
 BY_NAME = {"definition": "definition", "callers": "call", "types": "type"}
@@ -175,13 +176,26 @@ def drop_removed_worktrees(folder):
                 os.remove(path)
 
 
+def ignored_configs(root, manifests):
+    """The Cargo files beside each manifest and in the folders above it, where Cargo reads them though Git may not list them."""
+    folders = {""}
+    for folder in map(os.path.dirname, manifests):
+        while folder:
+            folders.add(folder)
+            folder = os.path.dirname(folder)
+    paths = {os.path.join(folder, name) for folder in folders for name in RUST_CONFIGS if name != MANIFEST}
+    return {p for p in paths if os.path.isfile(os.path.join(root, p))}
+
+
 def rust_sources(root):
     """The hash of each Rust file, the Cargo manifests, and one hash of every Rust and Cargo file together."""
     files = source_files(root)
     hashes = {f: digest(root, f) for f in files if f.endswith(RUST)}
-    configs = {f: digest(root, f) for f in files if f"/{f}".endswith(tuple(f"/{c}" for c in RUST_CONFIGS))}
+    listed = {f for f in files if f"/{f}".endswith(tuple(f"/{c}" for c in RUST_CONFIGS))}
+    manifests = sorted(f for f in listed if os.path.basename(f) == MANIFEST)
+    configs = {f: digest(root, f) for f in listed | ignored_configs(root, manifests)}
     snapshot = hashlib.sha256(json.dumps([hashes, configs], sort_keys=True).encode()).hexdigest()
-    return hashes, [f for f in configs if os.path.basename(f) == "Cargo.toml"], snapshot
+    return hashes, manifests, snapshot
 
 
 def refresh_rust(root):
@@ -229,7 +243,7 @@ def refresh_all(root, only):
 def unavailable_graph(root):
     """What can still be said of the checkout's Rust sources when no tool can analyse them."""
     hashes, _, snapshot = rust_sources(root)
-    return {"snapshot": snapshot, "analysis": {"tool": None, "version": None, "settings": extract_rust.SETTINGS},
+    return {"snapshot": snapshot, "analysis": {"tool": None, "version": None, **extract_rust.CONFIGURATION},
             "graph": {**rust_graph.EMPTY, "unreached": sorted(hashes)}}
 
 

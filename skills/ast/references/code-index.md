@@ -60,8 +60,8 @@ The tool is rust-analyzer, saved as `ast.rust`: `rustup component add rust-analy
   "status": "found | not found | unavailable",
   "notFound": "string | null",
   "worktree": "absolute path of the worktree's top",
-  "snapshot": "hash of every Rust and Cargo file's content, committed or not",
-  "analysis": {"tool": "string | null", "version": "string | null", "settings": {}, "complete": "boolean", "error": "string | null"},
+  "snapshot": "hash of every Rust and Cargo file's content, committed or not, and of the Cargo files Git ignores",
+  "analysis": {"tool": "string | null", "version": "string | null", "platform": "Linux x86_64", "settings": {}, "complete": "boolean", "error": "string | null"},
   "modules": [{"id": "shop::orders", "file": "src/orders.rs", "line": 1, "declared": {"file": "src/lib.rs", "line": 1}, "cfg": null}],
   "dependencies": [{"from": "shop::orders", "to": "shop::pricing", "sites": [{"file": "src/orders.rs", "line": 6, "cfg": null}]}],
   "unresolved": [{"module": "shop::orders", "name": "missing::Thing", "file": "src/orders.rs", "line": 9, "cfg": "windows"}],
@@ -73,11 +73,11 @@ The tool is rust-analyzer, saved as `ast.rust`: `rustup component add rust-analy
 - **Identity**: a module's `id` is its crate and path. The crate is its package's name for a library, or for `main.rs` when there is no library; any other crate, and any whose name another crate has too, adds its root file, as in `shop[src/main.rs]`.
 - **Where**: `file` and `line` are where the module's code starts, `declared` its `mod` line (`null` for a crate root).
 - **Dependencies**: an edge goes to the module that declares what is used, so a use through an alias or re-export points past it. The re-exporting module has its own edge. A `mod` line, `pub(in ...)` and the steps of a longer path are not dependencies. The standard library and packages outside the checkout are left out.
-- **`cfg`**: the condition written around the place, in its own file. rust-analyzer reads the code as built for this machine with default features and tests on. It still resolves a switched-off `use`, but nothing inside a switched-off item, which is listed as unresolved.
+- **`cfg`**: the condition written around the place, in its own file; for several uses on one line, `any(...)` of theirs, or `null` when one always applies. rust-analyzer reads the code as built for `analysis.platform`, unless Cargo's config sets another target, with the features and tests `analysis.settings` gives: default features, tests on. It still resolves a switched-off `use`, but nothing inside a switched-off item, which is listed as unresolved.
 - **`unresolved`**: imports, paths, calls and `mod` lines that lead nowhere, including names in a `macro_rules!` body. A lone type name that doesn't resolve is not listed; its import is.
 - **`unreached`**: Rust files that are in no crate's module tree.
 - **`complete`**: false when the whole graph has anything unresolved or unreached, or the tool didn't work. In that last case the query exits 3 with `status` `unavailable`, `error` saying why and every Rust file in `unreached`.
-- **Limits**: SCIP names a library's and a binary's modules alike, so when both declare the same path, a name brought in by `use package::*` is read as the binary's own. A file two crates share is analysed as part of one of them.
+- **Limits**: SCIP names a library's and a binary's modules alike, so when both declare the same path, a name brought in by `use package::*` is read as the binary's own. A file two crates share is analysed as part of one of them. A change to a `.rs` file Git ignores, such as generated code, to a path dependency outside the checkout, or to Cargo's config in the home folder or above the checkout isn't noticed: delete the store to analyse again.
 
 ## The store
 
@@ -85,7 +85,7 @@ A name query refreshes every language in the repository. One whose tool is missi
 
 ### Rust
 
-One file per worktree, `~/.claude/code-index/<worktree path>.rust.json`, so parallel worktrees never overwrite each other. A changed, added or deleted `.rs` or Cargo file, or another tool or tool version, refreshes all of it, module graph included. The file of a worktree that is gone is deleted at the next refresh.
+One file per worktree, `~/.claude/code-index/<worktree path>.rust.json`, so parallel worktrees never overwrite each other. A changed, added or deleted `.rs` or Cargo file (its lock, config and toolchain files even when Git ignores them), or another tool or tool version, refreshes all of it, module graph included. The file of a worktree that is gone is deleted at the next refresh.
 
 ### TypeScript and JavaScript
 

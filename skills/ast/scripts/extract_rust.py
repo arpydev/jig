@@ -21,7 +21,8 @@ FIELD = 15
 SYSROOT = "https://github.com/rust-lang/rust/"
 STANDARD = ("std", "core", "alloc", "proc_macro", "test")
 NO_PLACE = {"from": None, "package": None}
-SETTINGS = {"cargo": {"targetDir": True}}
+SETTINGS = {"cargo": {"targetDir": True, "features": [], "noDefaultFeatures": False}, "cfg": {"setTest": True}}
+CONFIGURATION = {"platform": f"{os.uname().sysname} {os.uname().machine}", "settings": SETTINGS}
 DESCRIPTOR = re.compile(r"\[(`(?:[^`]|``)*`|[^\]]*)\]|\((`(?:[^`]|``)*`|[^)]*)\)|(`(?:[^`]|``)*`|[\w+$-]+)(\(\w*\)\.|[/#.:!])")
 Symbol = namedtuple("Symbol", "package sysroot name suffix")
 
@@ -49,10 +50,10 @@ def tool_command(root):
 
 
 def analysis(root):
-    """What decides an answer besides the sources: the tool, its version (None when it won't say) and its settings."""
+    """What decides an answer besides the sources: the tool, its version (None when it won't say), the machine and settings."""
     command = tool_command(root)
     r = run([*command, "--version"])
-    return {"tool": shlex.join(command), "version": None if r.returncode else r.stdout.strip(), "settings": SETTINGS}
+    return {"tool": shlex.join(command), "version": None if r.returncode else r.stdout.strip(), **CONFIGURATION}
 
 
 def reason(stderr):
