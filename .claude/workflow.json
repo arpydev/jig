@@ -18,5 +18,10 @@
     "adr": "docs/decisions.md"
   },
   "runData": "~/.jig/runs/jig",
-  "verifySkill": "verify-jig"
+  "verifySkill": "verify-jig",
+  "steps": {
+    "retro": [
+      "CODING_STANDARDS.md"
+    ]
+  }
 }

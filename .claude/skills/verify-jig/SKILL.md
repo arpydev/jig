@@ -26,6 +26,7 @@ Read the feature's row before exploring. If a run had to explore or found a row 
 | Codex guards and setup | `scripts/codex_guard.py`, `scripts/codex_events.py`, `scripts/codex_workers.py`, `scripts/codex_setup.py` | `tests/test_codex_guard.py`, `tests/test_codex_limits.py`, `tests/test_codex_workers.py`, `tests/test_codex_setup.py` | `python3 -m unittest discover -s tests -p 'test_codex_*.py'` (offline), fresh session checks in `docs/guide.md` |
 | Codex capability probes | `scripts/codex_probe.py` | `tests/test_codex_probe.py` | `python3 -m unittest tests.test_codex_probe` (offline); live: `python3 scripts/codex_probe.py --live` (manual, needs a Codex login) |
 | Code standard (size, complexity and host rules, Clippy limits) | `CODING_STANDARDS.md`, `scripts/code_size.py`, `.ratchet/`, `Cargo.toml` `[lints]`, `clippy.toml` | `tests/test_code_standard.py` | `python3 -m unittest tests.test_code_standard` (needs ruff on PATH; the Clippy test needs cargo) |
+| Placement rule (who owns a change) and its pointers | `docs/decisions.md`, `CODING_STANDARDS.md`, `VISION.md`, `.claude/workflow.json` `steps.retro` | `tests/test_placement.py` | `(cd tests && python3 -m unittest test_placement)` |
 | Website skill groups | `website/src/lib/groups.ts` | `tests/test_website_groups.py` | `python3 -m unittest tests.test_website_groups` (the build's group rule, without Node) |
 | Website | `website/` | the Astro build | see the full suite below |
 

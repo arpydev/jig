@@ -20,6 +20,8 @@ A project's settings list step additions: files or skills that a core skill load
 
 The core is installed once into `~/.claude`. Each repository keeps only its settings in `.claude/workflow.json`. In a team repository that hasn't adopted the workflow, the settings are hidden with `.git/info/exclude` and never committed.
 
+The Rust driver's binary will also be installed once per user, in `~/.jig/bin` (#79). Until the skills call it, the core works in full without it.
+
 **Why:** one copy to update, and one person can use the workflow in a team repository without changing it for the team.
 
 ### Familiar skill names
@@ -32,7 +34,7 @@ Skills use Matt Pocock's names where he has one for the step (`grill-with-docs`,
 
 ### Scripts drive the mechanical steps
 
-In spec to PR, `drive.py` owns the order of the run: the ticket graph, worktrees, checks, merges, gates and records. The agent starts subagents and makes the judgement calls, and does what the driver prints. The run's state is one file, so any session can pick it up.
+In spec to PR, `drive.py` owns the order of the run: the ticket graph, worktrees, checks, merges, gates and records. The agent starts subagents and makes the judgement calls, and does what the driver prints. The run's state is one file, so any session can pick it up. Rust takes over this ownership [one command at a time](#who-owns-a-change-rust-python-or-a-pack-71); `drive.py` holds it until the skills switch.
 
 **Why:** a script does the same steps the same way every time, costs no tokens, and can't skip a step it was told about.
 
@@ -71,6 +73,27 @@ Flagged, not preserved: once review is done, `drive.py next` still names review 
 **Next extraction:** #73 grows the seed into `jig status`, the first command the workflow calls.
 
 **Why:** the numbers separate launch cost from work, so the engine grows where it pays, and the equivalence check keeps a faster path from being a different one.
+
+### Who owns a change: Rust, Python or a pack (#71)
+
+Ask who owns the outcome, not which language is handiest.
+
+| The change | Owner | Example |
+|---|---|---|
+| Decides what is allowed, what runs next or what survives interruption: transitions, scheduling, policy, locks, saved state, the CLI | The Rust driver | Decide whether a checked tree can merge |
+| Translates a host's events or launches a session | The host adapter, in `src/hosts/` | Turn a Claude edit event into a policy request, and the decision into a reply |
+| Collects evidence, answers a repeated lookup, renders a report or automates an occasional chore | Python, shipped with its skill | Count recurring lookups |
+| Encodes one project's convention | That project's pack, in any language its check can run in | A Node check reports a migration that needs review |
+| Works already, and only its speed is in question | The code there now, until a measurement says otherwise | The Node diagram tools stay |
+
+- **Mixed work splits by authority.** A Python collector or a pack check reports evidence; the driver validates it and decides whether the gate opens.
+- **Until the skills call a Rust command, the Python it replaces stays in charge.** Fix the behaviour there, and keep the Rust port equal to it. A move made for speed first meets the regression budget in [the Rust driver's entry](#a-rust-driver-grown-one-command-at-a-time-72).
+- **A proposal names four things:** the owner; the deep module that hides the work, with its small public interface (the `codebase-design` skill has the vocabulary); the invariant it keeps or the result it returns; and a test through that interface.
+- **A check that can run on every change goes in CI or the ratchet.** The ratchet already stops a core Rust module importing a host adapter. This entry covers only what needs judgement.
+
+This rule is for Jig's own repository. Jig's retros load it through this project's step additions, so other projects never see it.
+
+**Why:** a lookup and a rule can come out of the same friction, and in the wrong place a report starts opening gates or two languages decide the same thing.
 
 ### Every lesson becomes something executable
 

@@ -99,8 +99,6 @@ Read the friction log and the session, then present candidates to the developer,
 
 Before presenting a candidate, ask: did this block or cost the run, or is it only something that might be nice to have? Present the first kind as candidates. Log the second kind in `learnings/` as "nice to have, not yet" so it can come back if it starts costing runs. Say which kind each one is.
 
-Temporary, remove when the Rust rewrite of Jig starts: also hold back anything the rewrite will redo anyway, and log it in `learnings/` as "rewrite" instead of proposing it.
-
 Three good changes beat ten weak ones. Word each change as a general principle with its reason, not a rule tied to one ticket's classes, files or messages.
 
 If the developer has already asked you to fix the friction, that approves fixing this instance, not adding a rule for it; a rule still needs its own approval. Still show what you changed.

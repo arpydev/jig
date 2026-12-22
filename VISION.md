@@ -27,6 +27,7 @@ A team's existing workflow, with its phases, checkpoints, friction log, stage-pe
 ## Where things live
 
 - This core holds generic skills, scripts and hooks, and no project facts.
+- In Jig's own code, [who owns a change](docs/decisions.md#who-owns-a-change-rust-python-or-a-pack-71) decides between the Rust driver, a host adapter, Python and a pack. The [runtime roadmap](https://github.com/arpydev/jig/issues/70) tracks progress.
 - A pack holds one project's or developer's specifics and can stay local.
 - Run data (retros, grades, friction logs) stays with each project, never in the core.
 - Prefer a script, lint rule or hook over prose whenever the environment can prove or enforce a rule.

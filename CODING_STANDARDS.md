@@ -2,6 +2,10 @@
 
 How code in this repository should be written. The review's Standards check reads this file.
 
+## Where a change belongs
+
+Before proposing or writing a script, guard, check or command, in a ticket or a retro, find its owner (the Rust driver, a host adapter, Python or a pack) in [Who owns a change](docs/decisions.md#who-owns-a-change-rust-python-or-a-pack-71), and name the four things it asks of a proposal.
+
 ## Shape
 
 - Build **deep modules**: a small public interface over a lot of behaviour. A module that only passes calls through fails the deletion test; fold it into its caller.
