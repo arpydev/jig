@@ -68,7 +68,7 @@ The baseline also carries three checks for writing only what is useful. Like the
 
 Each sub-agent is a fresh `worker` with a short brief, never a fork: a fork carries the whole conversation into a small task. Issue all three sub-agent calls together, in the foreground, and aggregate the reports they return. Use the agent `settings.py get workerAgent` names, or the core's `worker` when it isn't set. Each sub-agent's model comes from `settings.py model <role>`, with the roles `standardsReviewer`, `specReviewer` and `correctnessReviewer`; when it prints `session`, leave the model unset. The core defaults are Sonnet for Standards and Spec, to keep reviews within the plan's usage limits, and Opus for Correctness, which needs the judgement. If the Spec review starts missing behaviour the developer later catches, raise that before changing its model.
 
-Give no sub-agent the plan, the conversation, your own findings or your view of the risky parts. Any of those anchors it. Every sub-agent is read only: no builds, deploys, pushes or writes of any kind. Tell each one to read whatever code its axis needs, beyond the files named, and to return its whole report in its reply, not as a file path: the worker agent's defaults say otherwise.
+Give no sub-agent the plan, the conversation, your own findings or your view of the risky parts. Any of those anchors it. No sub-agent edits the checkout, deploys, pushes or writes to a tracker. Standards and Spec only read. Correctness also runs the code, in a throwaway copy outside the repository, because reading alone misses defects that one odd input shows. Tell each one to read whatever code its axis needs, beyond the files named, and to return its whole report in its reply, not as a file path: the worker agent's defaults say otherwise.
 
 **Standards sub-agent prompt** should include:
 
@@ -87,7 +87,7 @@ Give no sub-agent the plan, the conversation, your own findings or your view of 
 - Where the change is: the diff command and commit list, or the PR link.
 - Where the spec or ticket is, and its parent, so it reads them itself. Pointers only, not your summary.
 - The checklist in [references/correctness.md](references/correctness.md), pasted in full.
-- The brief: "Review the code for correctness bugs, gaps against the spec or ticket and its parent, weakened safeguards and missing tests. Give file, line and a concrete failure for each finding. Mark each finding **ours** (introduced by this diff) or **existing** (already there), and trace the code before claiming either."
+- The brief: "Review the code for correctness bugs, gaps against the spec or ticket and its parent, weakened safeguards and missing tests. Give file, line and a concrete failure for each finding. Mark each finding **ours** (introduced by this diff) or **existing** (already there), and trace the code before claiming either. Copy the repository to a temporary folder and run the changed code there on inputs its own tests don't use: malformed, duplicated, missing, and real files of the kind it reads. Mark each finding **ran** or **reasoned**."
 
 If the spec is missing, skip the Spec sub-agent and note this in the final report.
 

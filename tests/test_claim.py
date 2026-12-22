@@ -30,8 +30,10 @@ class ClaimRepo(test_drive.RunRepo):
                 "--base", "main")
 
     def popen(self, *args, env=None):
-        return subprocess.Popen(args, cwd=self.root, env=env or test_drive.ENV, stdin=subprocess.DEVNULL,
+        call = subprocess.Popen(args, cwd=self.root, env=env or test_drive.ENV, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(call.kill)
+        return call
 
     def claiming(self, tid, run="s1", env=None):
         return self.popen(BINARY, "claim", run, tid, env=env)
@@ -181,7 +183,8 @@ class Together(ClaimRepo):
 
     def test_a_note_written_during_a_claim_is_kept_with_it(self):
         self.start(worktreeSetup='touch "$MAIN/ready"; [ "${PWD##*-}" = integration ] || '
-                                 'until [ -e "$MAIN/release" ]; do sleep 0.05; done')
+                                 '{ n=0; until [ -e "$MAIN/release" ] || [ $((n += 1)) -gt 600 ]; '
+                                 'do sleep 0.05; done; }')
         os.remove(os.path.join(self.root, "ready"))
         claim = self.claiming("1")
         self.wait_for("ready")
