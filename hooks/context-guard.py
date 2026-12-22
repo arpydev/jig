@@ -7,12 +7,16 @@ THRESHOLD tells Claude to write a handoff and offer a fresh session at the next 
 checkpoint. It nudges once at THRESHOLD, then once every STEP above it, so it doesn't repeat
 on every turn. If the context drops back below THRESHOLD (after a compaction), it resets.
 
-Never blocks anything: any error means it stays silent.
+Never blocks anything: on any error it stays silent and leaves a line in
+<claude home>/guard-errors.log.
 """
 
 import json
 import os
 import sys
+
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.realpath(__file__))]
+import claude_events  # noqa: E402
 
 THRESHOLD = 120_000
 STEP = 50_000
@@ -41,7 +45,7 @@ def context_tokens(transcript_path):
 
 
 def main():
-    payload = json.load(sys.stdin)
+    payload = claude_events.read()
     transcript_path = payload.get("transcript_path")
     session_id = payload.get("session_id") or "unknown"
     event = payload.get("hook_event_name") or "PostToolUse"
@@ -94,7 +98,4 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception:
-        pass
+    claude_events.guarded("context-guard", main)

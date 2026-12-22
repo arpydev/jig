@@ -4,13 +4,17 @@
 Runs on UserPromptSubmit. Reads the session transcript, takes the last finished turn's closing
 message (the text after its last tool call) and counts its words outside fenced code. Over
 MAX_WORDS, it adds context naming the count and the shape to use, so the next report is short.
-It can't shrink a message already shown. Never blocks anything: any error means it stays silent.
+It can't shrink a message already shown. Never blocks anything: on any error it stays silent and leaves a line in
+<claude home>/guard-errors.log.
 """
 
 import json
 import os
 import re
 import sys
+
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.realpath(__file__))]
+import claude_events  # noqa: E402
 
 MAX_WORDS = 150
 TAIL_BYTES = 2_000_000
@@ -61,7 +65,7 @@ def word_count(text):
 
 
 def main():
-    payload = json.load(sys.stdin)
+    payload = claude_events.read()
     transcript_path = payload.get("transcript_path")
     if not transcript_path or not os.path.exists(transcript_path):
         return
@@ -79,7 +83,4 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception:
-        pass
+    claude_events.guarded("brevity-guard", main)

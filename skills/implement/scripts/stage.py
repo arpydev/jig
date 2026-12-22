@@ -68,6 +68,7 @@ SKILL = os.path.dirname(HERE)
 SKILLS = os.path.dirname(SKILL)
 sys.path.insert(0, os.path.join(SKILLS, "retro", "scripts"))
 import log as run_log  # noqa: E402
+import policy  # noqa: E402
 import resolve  # noqa: E402
 sys.path.insert(0, HERE)
 from worktree import adopt, check_run_data, current_place, fail, git_out  # noqa: E402
@@ -197,7 +198,7 @@ def own(state, session, host, take, ticket, repo):
             state["handovers"].append({"from": owner["host"], "to": host, "phase": state["phase"],
                                        "reason": take or "named next host"})
             owner["host"], took = host, True
-    live = [s for s in state["hosts"] if s != session and not ended(state, s)]
+    live = [s for s in state["hosts"] if s != session and not policy.stage_over(state, s)]
     new_session = session not in state["hosts"]
     state["hosts"][session] = host
     note_place(state, repo, took, adopt_ok=new_session, live=live)
@@ -266,10 +267,6 @@ def note_phase(state, session):
         ran.append(state["phase"])
 
 
-def ended(state, session):
-    return session in state["ended_sessions"] and session not in state["stay"]
-
-
 def upstream_drift(repo):
     """One line when the branch differs from its upstream (an unpushed amend, say); None otherwise."""
     def git(*args):
@@ -290,7 +287,7 @@ def cmd_start(run, session, repo, host, take):
     os.makedirs(run.runs, exist_ok=True)
     if os.path.exists(run.state_path):
         state = run.load()
-        if ended(state, session):
+        if policy.stage_over(state, session):
             fail("this session's stage is over; carry on in a fresh session")
     else:
         state = {"run": run.spec, "phase": "grill", "stage": "A", "sessions": [], "ended_sessions": [], "stay": [],
@@ -348,7 +345,7 @@ def diagram_problem(run):
 
 def cmd_knowledge(run, session, repo, paths):
     state = run.load()
-    if ended(state, session):
+    if policy.stage_over(state, session):
         fail("this session's stage is over; carry on in a fresh session")
     r = subprocess.run([sys.executable, KNOWLEDGE, "--repo", repo, "status", *paths], capture_output=True, text=True)
     if r.returncode:
@@ -404,7 +401,7 @@ def not_signed_off(run, repo):
 
 def cmd_advance(run, session, phase, repo, reasons, to=None):
     state = run.load()
-    if ended(state, session):
+    if policy.stage_over(state, session):
         fail("this session's stage is over; write the handoff, run `stage.py check`, and offer a fresh session")
     note_place(state, repo, False, phase)
     if state["phase"] == "grill" and phase != "grill" and "knowledge" not in state:
@@ -469,7 +466,7 @@ def cmd_advance(run, session, phase, repo, reasons, to=None):
 
 def cmd_reopen(run, session, phase):
     state = run.load()
-    if ended(state, session):
+    if policy.stage_over(state, session):
         fail("this session's stage is over; carry on in a fresh session")
     if PHASES.index(phase) >= PHASES.index(state["phase"]):
         fail(f"reopen goes back: {phase} is not before the current {state['phase']} phase; use advance")
@@ -537,7 +534,7 @@ def unmerged_retro_branches(state):
 
 def cmd_finish(run, session, reasons, repo):
     state = run.load()
-    if ended(state, session):
+    if policy.stage_over(state, session):
         fail("this session's stage is over; carry on in a fresh session")
     if state["phase"] != "retro":
         fail(f"finish closes the retro; the run is at {state['phase']}")

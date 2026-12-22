@@ -1,0 +1,121 @@
+"""What a guard does when it can't judge a call: the call goes ahead with no answer, as each guard documents, and
+one line in <claude home>/guard-errors.log says so without quoting the developer."""
+import json
+import os
+import subprocess
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_resolve  # noqa: E402
+
+SECRET = "SECRET-PROMPT"
+GUARDS = ("stage", "run", "docs", "git", "outbound", "comment", "context", "brevity")
+
+
+class Failures(test_resolve.Project):
+    def setUp(self):
+        super().setUp()
+        self.log = os.path.join(self.home, "guard-errors.log")
+
+    def send(self, guard, text):
+        """Feed a guard this input. It must exit 0 and say nothing; returns the lines it logged."""
+        before = self.logged()
+        r = subprocess.run([sys.executable, "-I", os.path.join(test_resolve.HOOKS, f"{guard}-guard.py")], input=text,
+                           cwd=self.root, env=self.env, capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        return self.logged()[len(before):]
+
+    def logged(self):
+        if not os.path.isfile(self.log):
+            return []
+        with open(self.log) as f:
+            return f.read().splitlines()
+
+    def event(self, tool="Bash", tool_input=None, **more):
+        return json.dumps({"session_id": "s1", "cwd": self.root, "hook_event_name": "PreToolUse", "tool_name": tool,
+                           "tool_input": tool_input or {"command": "git commit -m x"}, **more})
+
+    def assert_one_line(self, lines, guard, *parts):
+        self.assertEqual(len(lines), 1, lines)
+        for part in (f" {guard}-guard gave no answer: ", *parts):
+            self.assertIn(part, lines[0])
+        self.assertNotIn(SECRET, lines[0])
+
+    def test_malformed_input_is_named_by_every_guard(self):
+        for guard in GUARDS:
+            for text, why in ((f"{SECRET} {{", "the event isn't JSON"), ("", "the event isn't JSON"),
+                              (json.dumps([SECRET]), "the event isn't a JSON object")):
+                with self.subTest(guard=guard, text=text):
+                    self.assert_one_line(self.send(guard, text), guard, "Malformed at claude_events.py:", why)
+
+    def test_a_guard_linked_before_these_modules_existed_still_runs(self):
+        hooks = os.path.join(self.home, "hooks")
+        os.makedirs(hooks)
+        for guard in GUARDS:
+            os.symlink(os.path.join(test_resolve.HOOKS, f"{guard}-guard.py"), os.path.join(hooks, f"{guard}-guard.py"))
+        with mock.patch("test_resolve.HOOKS", hooks):
+            for guard in GUARDS:
+                with self.subTest(guard=guard):
+                    self.assert_one_line(self.send(guard, SECRET), guard, "Malformed at claude_events.py:")
+
+    def test_a_repository_without_settings_is_no_failure(self):
+        write = self.event("Write", {"file_path": os.path.join(self.root, "GLOSSARY.md"), "content": "x"})
+        for guard in GUARDS:
+            for event in (self.event(), write):
+                with self.subTest(guard=guard, event=event):
+                    self.assertEqual(self.send(guard, event), [])
+
+    def test_unreadable_settings_are_named(self):
+        path = self.put(test_resolve.LEGACY)
+        with open(path, "w") as f:
+            f.write(f"{{ {SECRET}")
+        write = self.event("Write", {"file_path": os.path.join(self.root, "GLOSSARY.md"), "content": "x"})
+        for guard, event in (("stage", self.event()), ("run", self.event()), ("run", write), ("docs", write)):
+            with self.subTest(guard=guard):
+                self.assert_one_line(self.send(guard, event), guard, "Unreadable at resolve.py:",
+                                     f"{path} can't be read as a JSON object")
+
+    def test_an_internal_error_is_placed_but_its_message_is_left_out(self):
+        self.put(test_resolve.LEGACY)
+        named = os.path.join(self.top, SECRET)
+        os.makedirs(named)
+        for guard in ("context", "brevity"):
+            with self.subTest(guard=guard):
+                self.assert_one_line(self.send(guard, self.event(transcript_path=named)), guard,
+                                     f"IsADirectoryError at {guard}-guard.py:")
+
+    def test_a_broken_state_or_marker_file_lets_the_call_through_and_is_noted(self):
+        self.put(test_resolve.LEGACY)
+        for folder, name in ((self.runs, "7-implement.json"), (os.path.join(self.home, "run-sessions"), "s1.json")):
+            os.makedirs(folder)
+            with open(os.path.join(folder, name), "w") as f:
+                json.dump([SECRET], f)
+        self.assert_one_line(self.send("stage", self.event()), "stage", "AttributeError at policy.py:")
+        self.assert_one_line(self.send("run", self.event()), "run", "AttributeError at policy.py:")
+
+    def test_tool_input_of_the_wrong_shape_is_noted_by_the_guards_that_read_it(self):
+        self.put(test_resolve.LEGACY)
+        for guard, tool in (("run", "Bash"), ("docs", "Write"), ("git", "Bash"), ("outbound", "Bash"), ("comment", "Write")):
+            with self.subTest(guard=guard):
+                self.assert_one_line(self.send(guard, self.event(tool, SECRET)), guard, "AttributeError at ")
+
+    def test_a_log_that_cannot_be_written_changes_nothing(self):
+        os.makedirs(self.log)
+        for guard in GUARDS:
+            with self.subTest(guard=guard):
+                self.assertEqual(self.send(guard, SECRET), [])
+
+    def test_the_log_starts_again_once_it_is_large(self):
+        os.makedirs(self.home)
+        with open(self.log, "w") as f:
+            f.write("old line\n" * 8000)
+        self.send("stage", SECRET)
+        self.assertEqual(len(self.logged()), 1)
+        self.send("stage", SECRET)
+        self.assertEqual(len(self.logged()), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

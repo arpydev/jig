@@ -2,6 +2,8 @@
   "files": [
     "override.py",
     "resolve.py",
+    "policy.py",
+    "claude_events.py",
     "context-guard.py",
     "brevity-guard.py",
     "zsh-guard.py",

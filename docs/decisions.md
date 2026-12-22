@@ -120,6 +120,18 @@ This rule is for Jig's own repository. Jig's retros load it through this project
 
 **Why:** each hook held its own copy of the lookup, so a new location would have reached some guards and not others. A command can stop and ask, but a guard that stopped would switch protection off.
 
+### The run and stage rules don't know which host asks (#67)
+
+Three parts, all in `hooks/` until the Rust driver takes the decisions over:
+
+- `claude_events.py` is the only shared code that reads Claude's event, names its tools and writes its reply. It turns a call into facts, such as "commits in this folder".
+- `policy.py` decides from facts and returns a rule and a reason. It reads no file and starts no process. `stage.py` asks it whose stage is over, so the guard and the command can't disagree.
+- Each guard gathers what a rule needs (the marker, the state files, the settings) and spends the developer's override.
+
+A guard that fails still lets the call through, and leaves one line in `<claude home>/guard-errors.log`. The line never holds the error's message, since that can quote a prompt. Which protections need the host's hooks and which the commands keep is in the [guide](guide.md#hosts).
+
+**Why:** the guard and `stage.py` each held the stage rule, and had drifted: one crashed on a state the other accepted, and the guard refused the driver's own brief when Jig's path had a space.
+
 ### Every lesson becomes something executable
 
 When a run shows a mistake, the retro first looks for a script, a test, a lint rule, a hook or a step addition that would have prevented it. A written rule is the last resort.

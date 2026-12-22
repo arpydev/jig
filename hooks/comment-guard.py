@@ -6,7 +6,7 @@ tests carry the meaning; a decision goes to an ADR). Comment lines are found by 
 ratchet.py, the parser the `comments` ratchet rule and check.sh use, so a write this allows never
 fails that check later. Keeping or removing an existing comment is allowed.
 
-Never breaks a session: any error means it allows the call silently.
+Never breaks a session: any error allows the call and leaves a line in <claude home>/guard-errors.log.
 """
 import importlib.util
 import json
@@ -15,7 +15,8 @@ import sys
 import tempfile
 from collections import Counter
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.realpath(__file__))]
+import claude_events  # noqa: E402
 try:
     import override
 except Exception:
@@ -60,7 +61,7 @@ def added_comment(tool, tool_input):
 
 
 def main():
-    data = json.load(sys.stdin)
+    data = claude_events.read()
     tool = data.get("tool_name", "")
     if tool not in ("Write", "Edit"):
         return
@@ -77,7 +78,4 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except BaseException:
-        pass
+    claude_events.guarded("comment-guard", main, BaseException)

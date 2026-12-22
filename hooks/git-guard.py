@@ -19,16 +19,16 @@ Ask:
 - `gh pr update-branch`: it pushes to the author's branch and dismisses approvals, so only when
   the developer asked for it (say, to make a PR's CI test it against the current main).
 
-Never breaks a session: any error means it allows the call silently.
+Never breaks a session: any error allows the call and leaves a line in <claude home>/guard-errors.log.
 """
 import importlib.util
-import json
 import os
 import re
 import subprocess
 import sys
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.realpath(__file__))]
+import claude_events  # noqa: E402
 import resolve  # noqa: E402
 try:
     import override
@@ -173,7 +173,7 @@ def decide(command, cwd, warnings):
 
 
 def main():
-    data = json.load(sys.stdin)
+    data = claude_events.read()
     command = (data.get("tool_input") or {}).get("command", "")
     warnings = []
     result = decide(command, data.get("cwd") or os.getcwd(), warnings)
@@ -183,11 +183,8 @@ def main():
             decision = None
         else:
             reason += override.note("git-guard", result[2])
-    resolve.answer("PreToolUse", decision, f"git-guard: {reason}", "\n".join(dict.fromkeys(warnings)))
+    claude_events.answer("PreToolUse", decision, f"git-guard: {reason}", "\n".join(dict.fromkeys(warnings)))
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception:
-        pass
+    claude_events.guarded("git-guard", main)

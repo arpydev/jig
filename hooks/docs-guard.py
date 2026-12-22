@@ -7,14 +7,14 @@ For those, creating a new GLOSSARY.md or ADR file inside the repository is denie
 place it belongs. Projects that keep them in the repository, and repositories without
 settings, are never touched. The toggle is the paths in the settings.
 
-Never breaks a session: any error means it allows the call silently.
+Never breaks a session: any error allows the call and leaves a line in <claude home>/guard-errors.log.
 """
-import json
 import os
 import re
 import sys
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.realpath(__file__))]
+import claude_events  # noqa: E402
 import resolve  # noqa: E402
 try:
     import override
@@ -48,18 +48,15 @@ def decide(path):
 
 
 def main():
-    data = json.load(sys.stdin)
+    data = claude_events.read()
     if data.get("tool_name") not in ("Write", "Edit"):
         return
     raw = (data.get("tool_input") or {}).get("file_path", "")
     reason, warning = decide(os.path.realpath(os.path.expanduser(raw)))
     deny = reason and not (override and override.lifted(data, "docs-guard", "docs-outside-repo"))
     note = override.note("docs-guard", "docs-outside-repo") if deny and override else ""
-    resolve.answer("PreToolUse", deny and "deny", f"docs-guard: {reason}{note}", warning)
+    claude_events.answer("PreToolUse", deny and "deny", f"docs-guard: {reason}{note}", warning)
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception:
-        pass
+    claude_events.guarded("docs-guard", main)

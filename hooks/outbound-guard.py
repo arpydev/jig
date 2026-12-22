@@ -13,7 +13,8 @@ reason to deny the write or None, such as a pack's check that denies anything th
 customer identifier, or the core's public-push check, and warn(text, cwd), returning lines to add to the prompt without blocking, such as the core's
 knowledge-map check.
 
-Never breaks a session: any error means it stays silent and the normal permission flow applies.
+Never breaks a session: on any error the normal permission flow applies, and a line goes in
+<claude home>/guard-errors.log.
 """
 import glob
 import importlib.util
@@ -23,7 +24,8 @@ import os
 import re
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.realpath(__file__))]
+import claude_events  # noqa: E402
 try:
     import override
 except Exception:
@@ -126,7 +128,7 @@ def outbound_text_check(text: str, cwd: str, ask_reason: str, data=None):
 
 
 def main():
-    data = json.load(sys.stdin)
+    data = claude_events.read()
     result = decide(data.get("tool_name", ""), data.get("tool_input") or {}, data.get("cwd") or os.getcwd(), data)
     if not result:
         return
@@ -139,7 +141,4 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception:
-        pass
+    claude_events.guarded("outbound-guard", main)

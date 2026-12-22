@@ -948,7 +948,7 @@ class StageGuard(unittest.TestCase):
             f.write("not json")
         self.assertIsNone(self.call("Edit", {"file_path": os.path.join(self.repo, "a.py")}))
         out = subprocess.run([sys.executable, "-I", os.path.join(HOOKS, self.H)], input="garbage",
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, env=dict(os.environ, CLAUDE_HOME=self.repo))
         self.assertEqual((out.returncode, out.stdout), (0, ""))
 
     def test_registered_for_every_tool(self):
@@ -1106,7 +1106,7 @@ class RunGuard(unittest.TestCase):
             f.write("not json")
         self.assertIsNone(self.decision("Edit", {"file_path": os.path.join(self.repo, "a.ts")}))
         out = subprocess.run([sys.executable, "-I", os.path.join(HOOKS, self.H)], input="garbage",
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, env=self.env)
         self.assertEqual((out.returncode, out.stdout), (0, ""))
 
     def test_registered(self):

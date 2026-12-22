@@ -23,6 +23,7 @@ Read the feature's row before exploring. If a run had to explore or found a row 
 | Ticket publishing | `skills/to-tickets/scripts/publish.py` | `tests/test_publish_tickets.py` | `python3 -m unittest tests.test_publish_tickets` |
 | Knowledge map | `skills/knowledge-map/scripts/knowledge.py` | `tests/test_knowledge.py` | `python3 -m unittest tests.test_knowledge` |
 | Hooks | `hooks/`, `scripts/hooks.py` | `tests/test_hooks.py` | `python3 -m unittest tests.test_hooks` |
+| Run and stage rules, Claude events, guard failures | `hooks/policy.py`, `hooks/claude_events.py`, `hooks/run-guard.py`, `hooks/stage-guard.py` | `tests/test_policy.py`, `tests/test_guard_failures.py`, `tests/test_hooks.py` | `(cd tests && python3 -m unittest test_policy test_guard_failures test_hooks)` |
 | Repo tidy | `hooks/tidy.py` | `tests/test_tidy.py` | `python3 -m unittest tests.test_tidy` |
 | Install, update, release | `install.sh`, `update.sh`, `uninstall.sh`, `release.sh`, `scripts/doctor.py` (guard check) | `tests/test_update.py`, `tests/test_release.py`, `tests/test_install.py` | `python3 -m unittest tests.test_update tests.test_release tests.test_install` |
 | Skill references and no-regression | `scripts/skill_refs.py`, `scripts/no_regression.py` | `tests/test_no_regression.py` | `python3 -m unittest tests.test_no_regression` |

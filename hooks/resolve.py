@@ -26,6 +26,10 @@ class Conflict(Exception):
     """The project's two settings files differ."""
 
 
+class Unreadable(ValueError):
+    """No settings file can be read. The message names the file and nothing else."""
+
+
 Project = namedtuple("Project", "root settings warning", defaults=(None, None, None))
 
 
@@ -70,7 +74,7 @@ def settings_file(root):
 
 
 def for_guard(path):
-    """The Project a guard judges path by. Empty outside a repository with settings; raises ValueError when no
+    """The Project a guard judges path by. Empty outside a repository with settings; raises Unreadable when no
     settings file can be read."""
     root = main_checkout(path)
     paths = settings_files(root) if root else []
@@ -79,7 +83,7 @@ def for_guard(path):
     different = differences(paths)
     used = next((p for p in paths if read(p) is not None), None)
     if used is None:
-        raise ValueError(f"{paths[0]} can't be read as a JSON object")
+        raise Unreadable(f"{paths[0]} can't be read as a JSON object")
     warning = different and (f"Jig: {root} has two settings files that differ. Using {os.path.relpath(used, root)} "
                              f"until they are the same or one is deleted; Jig's commands stop until then.\n{different}")
     return Project(root, read(used), warning or None)
@@ -179,13 +183,3 @@ def script(skill, name):
     """An installed skill's script as a shell command names it, safe to paste."""
     path = f"{shown_home()}/skills/{skill}/scripts/{name}"
     return path if path.startswith("~/") else shlex.quote(path)
-
-
-def answer(event, decision, reason, warning):
-    """Print a guard's answer: its decision when it has one, and the settings warning beside it."""
-    out = {"systemMessage": warning} if warning else {}
-    if decision:
-        out["hookSpecificOutput"] = {"hookEventName": event, "permissionDecision": decision,
-                                     "permissionDecisionReason": reason}
-    if out:
-        print(json.dumps(out))

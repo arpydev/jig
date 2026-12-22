@@ -20,9 +20,12 @@ work and lifts the gate; `override run-guard <reason>` lifts one deny (override.
 developer types can grant either, so a session brief or a message to another session that contains
 `adhoc` or `override <guard>` is denied.
 
+policy.py holds these rules. claude_events.py reads the call and prints the answer. This file gathers
+what the rules need to know about the session and the place.
+
 On UserPromptSubmit it only records: the `adhoc` word, any `override <guard>` (for every guard), and
 ticket keys for the deny message.
-Never breaks a session: any error means it allows the call silently.
+Never breaks a session: any error allows the call and leaves a line in <claude home>/guard-errors.log.
 """
 import json
 import os
@@ -31,20 +34,13 @@ import sys
 import tempfile
 
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.realpath(__file__))]
+import claude_events  # noqa: E402
+import policy  # noqa: E402
 import resolve  # noqa: E402
 try:
     import override
 except Exception:
     override = None
-
-STAGE = f"python3 {resolve.script('implement', 'stage.py')}"
-DRIVE = f"python3 {resolve.script('implement-spec', 'drive.py')}"
-WRITE_TOOLS = {"Write", "Edit", "NotebookEdit"}
-GRILLS = {"grilling", "grill-with-docs"}
-START_SESSION = "mcp__ccd_session__start_session"
-SEND_TOOLS = {"SendMessage", "mcp__ccd_session_mgmt__send_message"}
-ADHOC = re.compile(r"(?<![\w-])adhoc(?![\w-])", re.I)
-COMMIT = re.compile(r"(?:^\s*|[;&|(]\s*|\bcd\s+(?P<cd>\S+)\s*&&\s*)git((?:\s+-[Cc]\s+\S+)*)\s+commit\b")
 
 
 def marker_path(session):
@@ -70,32 +66,6 @@ def write_marker(session, **fields):
     with open(tmp, "w") as f:
         json.dump(marker, f)
     os.replace(tmp, path)
-
-
-def main_checkout(path):
-    folder = os.path.realpath(path)
-    while not os.path.isdir(folder):
-        parent = os.path.dirname(folder)
-        if parent == folder:
-            return None
-        folder = parent
-    while True:
-        dot_git = os.path.join(folder, ".git")
-        if os.path.isdir(dot_git):
-            return folder
-        if os.path.isfile(dot_git):
-            with open(dot_git) as f:
-                gitdir = f.read().strip().removeprefix("gitdir:").strip()
-            gitdir = os.path.join(folder, gitdir)
-            common = os.path.join(gitdir, "commondir")
-            if os.path.isfile(common):
-                with open(common) as f:
-                    gitdir = os.path.join(gitdir, f.read().strip())
-            return os.path.dirname(os.path.realpath(gitdir))
-        parent = os.path.dirname(folder)
-        if parent == folder:
-            return None
-        folder = parent
 
 
 def workflow_repos():
@@ -132,117 +102,67 @@ def keys_in(text, s):
     return sorted(set(re.findall(rf"\b(?:{pattern})\b", text))) if pattern else []
 
 
-def texts(node):
-    if isinstance(node, str):
-        yield node
-    elif isinstance(node, dict):
-        for value in node.values():
-            yield from texts(value)
-    elif isinstance(node, list):
-        for item in node:
-            yield from texts(item)
-
-
-def commit_dir(command, cwd):
-    """The folder a `git commit` in command runs in, or None when there is none."""
-    m = COMMIT.search(command)
-    if not m:
-        return None
-    folder = cwd
-    if m.group("cd"):
-        folder = os.path.join(folder, os.path.expanduser(m.group("cd").strip("'\"")))
-    for flag in re.finditer(r"-C\s+(\S+)", m.group(2) or ""):
-        folder = os.path.join(folder, os.path.expanduser(flag.group(1).strip("'\"")))
-    return folder
-
-
-def join_reason(what, keys):
-    if keys:
-        how = (f"run `{STAGE} start {keys[0]}` first (one ticket), or `{DRIVE}` for a spec, so its stages, "
-               f"checks and retro apply")
-    else:
-        how = (f"ask the developer which ticket this is and run `{STAGE} start <ticket>` (or `{DRIVE}` for a "
-               f"spec); work without a ticket names the run in a few words")
-    return (f"run-guard: {what} in a workflow repository needs a run, and this session hasn't joined one: "
-            f"{how}. For ad hoc work, ask the developer to type `adhoc` in their next message; never write the "
-            f"marker yourself.")
-
-
-def on_prompt(data, session):
-    prompt = data.get("prompt") or ""
+def on_prompt(event, session):
+    prompt = event.get("prompt") or ""
     if override:
         override.record_prompt(session, prompt)
-    if ADHOC.search(prompt):
+    if policy.ADHOC.search(prompt):
         write_marker(session, adhoc=True)
-    project = resolve.for_guard(data.get("cwd") or os.getcwd())
+    project = resolve.for_guard(event.get("cwd") or os.getcwd())
     keys = keys_in(prompt, project.settings)
     if keys:
         write_marker(session, keys=keys)
     return project.warning
 
 
-def message_reason(tool_input):
-    """Reason to deny a brief or message that tries to grant the developer's own words, or None."""
-    if any(ADHOC.search(t) for t in texts(tool_input)):
-        return ("run-guard: `adhoc` lifts the run gate only when the developer types it; a session brief or "
-                "message can't grant it. Drop the word, and have the new session join a run with "
-                f"`{STAGE} start <ticket>`, or ask the developer to type `adhoc` there themselves.")
-    if override and any(override.requests(t) for t in texts(tool_input)):
-        return ("run-guard: `override <guard>` lifts a deny only when the developer types it; a session brief or "
-                "message can't grant it. Drop it, and ask the developer to type it in that session themselves.")
-    return None
+def place(project, changed=None):
+    """The policy.Place of a commit in the project, or of a change to the file changed."""
+    if not project.root:
+        return policy.Place()
+    where = policy.Place(in_project=True, exempt=project.root in workflow_repos())
+    if changed is None:
+        return where
+    return where._replace(run_data=in_run_data(changed, project), scratch=in_temp_folder_worktree(changed))
 
 
-def on_tool(data, session):
+def judge(call, keys):
+    """(policy.Denial, settings warning) for a session that has joined no run, each None when there is none."""
+    if call.changes:
+        project = resolve.for_guard(call.changes)
+        return policy.change_denial(place(project, call.changes), keys), project.warning
+    if call.commits_in:
+        project = resolve.for_guard(call.commits_in)
+        return policy.commit_denial(place(project), keys), project.warning
+    if call.grill is not None:
+        project = resolve.for_guard(call.folder)
+        return policy.grill_denial(sorted({*keys, *keys_in(call.grill, project.settings)})), project.warning
+    return None, None
+
+
+def on_tool(event, session):
     """(reason to deny the call, settings warning), each None when there is none."""
-    tool, tool_input = data.get("tool_name", ""), data.get("tool_input") or {}
-    cwd = data.get("cwd") or os.getcwd()
-    if tool == START_SESSION or tool in SEND_TOOLS:
-        return message_reason(tool_input), None
+    call = claude_events.Call(event)
+    if call.words is not None:
+        asks_override = bool(override) and any(override.requests(text) for text in call.words)
+        return claude_events.refusal(event, "run-guard", policy.message_denial(call.words, asks_override)), None
     marker = read_marker(session)
-    if marker.get("run") or marker.get("adhoc"):
+    if policy.joined(marker):
         return None, None
-    keys = marker.get("keys", [])
-    project = resolve.Project()
-
-    def gate(what, rule):
-        if override and override.lifted(data, "run-guard", rule):
-            return None, project.warning
-        return join_reason(what, keys) + (override.note("run-guard", rule) if override else ""), project.warning
-
-    if tool in WRITE_TOOLS:
-        path = os.path.join(cwd, os.path.expanduser(tool_input.get("file_path") or tool_input.get("notebook_path") or ""))
-        project = resolve.for_guard(path)
-        if project.root and project.root not in workflow_repos() and not (
-                in_run_data(path, project) or in_temp_folder_worktree(path)):
-            return gate("a code change", "code-change-needs-run")
-    elif tool == "Bash":
-        folder = commit_dir(tool_input.get("command", ""), cwd)
-        project = resolve.for_guard(folder) if folder else project
-        if project.root and project.root not in workflow_repos():
-            return gate("a commit", "commit-needs-run")
-    elif tool == "Skill" and tool_input.get("skill", "").split(":")[-1] in GRILLS:
-        project = resolve.for_guard(cwd)
-        keys = sorted(set(keys) | set(keys_in(str(tool_input.get("args") or ""), project.settings)))
-        if keys:
-            return gate(f"a grill on {keys[0]}", "grill-needs-run")
-    return None, project.warning
+    denial, warning = judge(call, marker.get("keys", []))
+    return claude_events.refusal(event, "run-guard", denial), warning
 
 
 def main():
-    data = json.load(sys.stdin)
-    session = data.get("session_id")
+    event = claude_events.read()
+    session = event.get("session_id")
     if not session or not re.fullmatch(r"[A-Za-z0-9._-]+", session):
         return
-    if data.get("hook_event_name") == "UserPromptSubmit" or "prompt" in data and "tool_name" not in data:
-        resolve.answer("UserPromptSubmit", None, None, on_prompt(data, session))
+    if claude_events.is_prompt(event):
+        claude_events.answer("UserPromptSubmit", None, None, on_prompt(event, session))
     else:
-        reason, warning = on_tool(data, session)
-        resolve.answer("PreToolUse", reason and "deny", reason, warning)
+        reason, warning = on_tool(event, session)
+        claude_events.answer("PreToolUse", reason and "deny", reason, warning)
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except BaseException:
-        pass
+    claude_events.guarded("run-guard", main, BaseException)
