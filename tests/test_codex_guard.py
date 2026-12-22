@@ -281,6 +281,38 @@ class CodexGuard(GuardBase):
             with self.subTest(body=body):
                 self.assertIn("Project settings", self.denied(patch(body), "apply_patch"))
 
+    def test_project_settings_links(self):
+        def patch(body):
+            return f"*** Begin Patch\n{body}\n*** End Patch"
+
+        self.call(event="UserPromptSubmit", prompt="adhoc")
+        claude = self.repo / ".claude"
+        (self.repo / "real.json").write_text("{}")
+        (claude / "settings.json").symlink_to("../real.json")
+        (claude / "sub").mkdir()
+        (self.repo / "into").symlink_to(".claude")
+        (self.repo / "pkg/.claude").mkdir(parents=True)
+        (self.repo / "nested.json").symlink_to("pkg/.claude/settings.json")
+        for path in (".claude/sub/../settings.json", "into/settings.json", "real.json", "Real.json",
+                     "nested.json"):
+            with self.subTest(path=path):
+                self.assertIn("Project settings", self.denied(patch(f"*** Delete File: {path}"), "apply_patch"))
+        claude.rename(self.repo / "cfg")
+        claude.symlink_to("cfg")
+        for path in (".claude", ".Claude", "cfg", "cfg/workflow.json"):
+            with self.subTest(path=path):
+                self.assertIn("Project settings", self.denied(patch(f"*** Delete File: {path}"), "apply_patch"))
+        self.assertEqual(self.call(patch("*** Add File: cfg/notes.txt\n+x"), "apply_patch"), {})
+
+    def test_codex_alias(self):
+        self.call(event="UserPromptSubmit", prompt="adhoc")
+        (self.repo / ".codex").mkdir()
+        (self.repo / "real.toml").write_text("")
+        (self.repo / ".codex/config.toml").symlink_to("../real.toml")
+        (self.repo / "cx").symlink_to(".codex")
+        patch = "*** Begin Patch\n*** Delete File: cx/config.toml\n*** End Patch"
+        self.assertIn("Codex project config", self.denied(patch, "apply_patch"))
+
     def test_checkout_under_codex_home(self):
         worktrees = self.root / ".codex/worktrees"
         worktrees.mkdir(parents=True)
