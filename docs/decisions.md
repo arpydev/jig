@@ -34,15 +34,15 @@ Skills use Matt Pocock's names where he has one for the step (`grill-with-docs`,
 
 ### Scripts drive the mechanical steps
 
-In spec to PR, `drive.py` owns the order of the run: the ticket graph, worktrees, checks, merges, gates and records. The agent starts subagents and makes the judgement calls, and does what the driver prints. The run's state is one file, so any session can pick it up. Rust takes over this ownership [one command at a time](#who-owns-a-change-rust-python-or-a-pack-71); `drive.py` holds it until the skills switch.
+In spec to PR, `drive.py` owns the order of the run: the ticket graph, worktrees, checks, merges, gates and records. The agent starts subagents and makes the judgement calls, and does what the driver prints. The run's state is one file, so any session can pick it up. Rust takes over this ownership [one command at a time](#where-a-change-belongs-rust-python-or-a-pack-71); `drive.py` holds it until the skills switch.
 
 **Why:** a script does the same steps the same way every time, costs no tokens, and can't skip a step it was told about.
 
 ### One module decides which tickets start (#65)
 
-`schedule.py`, beside `drive.py`, owns ticket eligibility, implementer slots and when stage A is over. It decides from the run's tickets and the implementer limit alone. `drive.py` keeps the commands, the settings, the run lock and the order of the Git and file work: it holds the lock from reading the state, through the decision, to saving the result. `next` and `worktree` ask the same module, so what one offers the other accepts. The Rust `schedule` module runs the same cases (`tests/fixtures/schedule/cases.json`); a new rule adds a case there first.
+`schedule.py`, beside `drive.py`, owns ticket eligibility, implementer slots and when stage A is over. It decides from the run's tickets and the implementer limit alone. `drive.py` keeps the commands, the settings, the run lock and the order of the Git and file work: it holds the lock from reading the state, through the decision, to saving the result. `next` and `worktree` ask the same module, so what one offers the other accepts. The Rust `schedule` module runs the same cases (`tests/fixtures/schedule/cases.json`); a new rule about eligibility or slots adds a case there first. The cases don't cover when stage A is over: each language tests that on its own.
 
-**Why:** the rules can be tested without Git, processes or disk, and one set of cases keeps two languages agreeing while both exist.
+**Why:** the rules can be tested without Git, processes or disk, and one set of cases keeps two languages agreeing on which tickets start while both exist.
 
 ### The driver builds each stage's brief (#108)
 
@@ -90,7 +90,7 @@ Flagged, not preserved: once review is done, `drive.py next` still names review 
 `jig status <run>` shows a spec run or a single-ticket run from any worktree. No release carries it yet ([#79](#the-jig-binary-is-proven-before-it-is-switched-in-79)) and no skill calls it: until then, `drive.py status` stays in charge and `bench.py --check` keeps the two texts equal.
 
 - It takes no lock, joins no run and reads no session ID, so looking never competes with work.
-- `--json` carries `schemaVersion`, and adds what the text leaves out for a spec run: next actions and approvals. A single-ticket run shows its phase's approval only while a session is working on that phase. The version goes up when a field is removed or changes meaning, not when one is added.
+- `--json` carries `schemaVersion`, and adds what the text leaves out for a spec run: next actions and approvals. A single-ticket run shows its phase's approval only while a session is working on that phase: one that joined it and hasn't ended its stage. A session left behind at an earlier phase doesn't count. The version goes up when a field is removed or changes meaning, not when one is added.
 - A saved run may carry a `version`; a run without one is format 1. A newer or malformed run is refused, never guessed at. The Rust command that first changes the format writes the number.
 - Each module exports its `Command`, and `src/main.rs` lists it on one line of `COMMANDS`. A command answers with its text or a failure that has an exit code: 1 when it stops, 2 for wrong usage, or its own.
 
@@ -158,21 +158,30 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 **Why:** the state file and Git can't change together, so a crash between them has to leave enough to tell this run's unfinished work from the developer's.
 
-### Who owns a change: Rust, Python or a pack (#71)
+### Where a change belongs: Rust, Python or a pack (#71)
 
-Ask who owns the outcome, not which language is handiest.
+Ask what decides the outcome, not which language is handiest. The table says where a change belongs once the skills and hooks call `jig` ([#128](https://github.com/arpydev/jig/issues/128)); until then, the next list says where a new one goes.
 
-| The change | Owner | Example |
+| The change | Belongs in | Example |
 |---|---|---|
 | Decides what is allowed, what runs next or what survives interruption: transitions, scheduling, policy, locks, saved state, the CLI | The Rust driver | Decide whether a checked tree can merge |
 | Translates a host's events or launches a session | The host adapter, in `src/hosts/` | Turn a Claude edit event into a policy request, and the decision into a reply |
-| Collects evidence, answers a repeated lookup, renders a report or automates an occasional chore | Python, shipped with its skill | Count recurring lookups |
+| Collects evidence, answers a repeated lookup, renders a report or automates an occasional chore | Python by default, shipped with its skill | Count recurring lookups |
 | Encodes one project's convention | That project's pack, in any language its check can run in | A Node check reports a migration that needs review |
 | Works already, and only its speed is in question | The code there now, until a measurement says otherwise | The Node diagram tools stay |
 
+Until #128, nothing installed calls `jig`, so a rule written only in Rust protects nobody:
+
+- **A new guard or policy goes in Python:** a guard in `hooks/`, listed in `hooks/hooks.json`; a rule about runs or stages in `hooks/policy.py`.
+- **A new fact from a host's event goes in Python:** `hooks/claude_events.py` for Claude, `scripts/codex_events.py` for Codex. Launching a session is already in `src/hosts/`.
+- **A new rule about a run's order goes in Python:** `drive.py` with `schedule.py`, or `stage.py`.
+- **Where Rust already has the same rule, change both.** Python stays in charge, and the Rust port stays equal to it.
+
+In both cases:
+
 - **Mixed work splits by authority.** A Python collector or a pack check reports evidence; the driver validates it and decides whether the gate opens.
-- **Until the skills call a Rust command, the Python it replaces stays in charge.** Fix the behaviour there, and keep the Rust port equal to it. A move made for speed first meets the regression budget in [the Rust driver's entry](#a-rust-driver-grown-one-command-at-a-time-72).
-- **A proposal names four things:** the owner; the deep module that hides the work, with its small public interface (the `codebase-design` skill has the vocabulary); the invariant it keeps or the result it returns; and a test through that interface.
+- **Speed alone needs a measurement.** A move made for speed first meets the regression budget in [the Rust driver's entry](#a-rust-driver-grown-one-command-at-a-time-72).
+- **A proposal names four things:** where it belongs; the deep module that hides the work, with its small public interface (the `codebase-design` skill has the vocabulary); the invariant it keeps or the result it returns; and a test through that interface.
 - **A check that can run on every change goes in CI or the ratchet.** The ratchet already stops a core Rust module importing a host adapter. This entry covers only what needs judgement.
 
 This rule is for Jig's own repository. Jig's retros load it through this project's step additions, so other projects never see it.
@@ -181,7 +190,7 @@ This rule is for Jig's own repository. Jig's retros load it through this project
 
 ### One rule finds the settings, the session and the Claude home (#66)
 
-`hooks/resolve.py` answers three questions for every guard, driver and script: which settings file, which session, which Claude home. The Rust `repo` module follows the same rule.
+`hooks/resolve.py` answers three questions: which settings file, which session, which Claude home. The guards that read a project's settings, both drivers, the setup scripts and the Codex guard ask it. Some code still works out the Claude home for itself, such as `override.py`, `hooks.py` and the track record. The Rust `repo` module follows the same rule.
 
 - Settings come from the main checkout, in `.jig/workflow.json` or `.claude/workflow.json`. Two files that differ stop a command; a guard uses the `.claude` file and warns.
 - The session is `--session`, then `JIG_SESSION_ID`, then `CLAUDE_CODE_SESSION_ID`.
@@ -193,7 +202,7 @@ This rule is for Jig's own repository. Jig's retros load it through this project
 
 Three parts, all in `hooks/` until the Rust driver takes the decisions over:
 
-- `claude_events.py` is the only shared code that reads Claude's event, names its tools and writes its reply. It turns a call into facts, such as "commits in this folder".
+- `claude_events.py` parses Claude's event and writes a guard's reply. For the run and stage rules it also names the tools and turns a call into facts, such as "commits in this folder". The other guards, and `override.py`, still read the tool and its input themselves; `inline-guard` and `zsh-guard` don't use it at all.
 - `policy.py` decides from facts and returns a rule and a reason. It reads no file and starts no process. `stage.py` asks it whose stage is over, so the guard and the command can't disagree.
 - Each guard gathers what a rule needs (the marker, the state files, the settings) and spends the developer's override.
 

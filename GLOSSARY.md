@@ -35,7 +35,7 @@ Giving a ticket of a run its branch and worktree, so that no other session start
 _Avoid_: reservation, assignment
 
 **Driver**
-The scripts that own the order of a run's mechanical steps (branches, worktrees, checks, merges) and say when an agent is needed. Agents do only the work that needs judgement.
+The code that decides the order of a run's mechanical steps (branches, worktrees, checks, merges) and says when an agent is needed. Agents do only the work that needs judgement. Today it is Python (`drive.py` and `stage.py`); the Rust driver, the `jig` program, takes it over one command at a time.
 _Avoid_: orchestrator
 
 **Host**

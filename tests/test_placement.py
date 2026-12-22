@@ -13,7 +13,7 @@ from test_guide import CORE, headings, read
 
 SETTINGS = os.path.join(CORE, "skills", "setup-workflow", "scripts", "settings.py")
 DECISIONS = os.path.join("docs", "decisions.md")
-RULE = "Who owns a change: Rust, Python or a pack (#71)"
+RULE = "Where a change belongs: Rust, Python or a pack (#71)"
 LINK = re.compile(r"\]\((?:docs/)?decisions\.md#([\w-]+)\)")
 NAMED_FILE = re.compile(r"`([A-Z_]+\.md)`")
 RETRO_SKILLS = ["retro", "grade-run", "codebase-design"]

@@ -319,6 +319,8 @@ If a guard stops firing, a link breaks or a hook entry goes missing, run `python
 
 To remove Jig, run `./uninstall.sh --dry-run`, then `./uninstall.sh`. It removes the links that point into the core or an installed pack, the hook entries `hooks.py` recorded, the `preferences.md` import, the `workflow-*` record files and `guard-errors.log`. It keeps `skills-backup/` and `agents-backup/`, and never touches a repository's settings, verification skill or run data.
 
+It also removes the `jig` program from `~/.jig/bin` (or `JIG_BIN_DIR`) if `install.sh` put it there and it hasn't changed since. Every Claude home shares that one program, so uninstalling a second Claude home removes it for the first too; run `./install.sh` for the home you keep to get it back.
+
 ## Jig 2.0 (unreleased)
 
 Nothing here is in a release, so do not rely on it. The `jig` commands are built and tested in the repository, but no release carries the program yet, so `install.sh` doesn't install it, and no skill or hook calls it. Each entry's issue will write the real section when it ships, replacing the entry.
