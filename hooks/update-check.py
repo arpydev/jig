@@ -77,7 +77,7 @@ def sync_install(home, core):
             packs = [p for p in f.read().splitlines() if p and os.path.isdir(p)]
     except OSError:
         packs = []
-    args = ["bash", os.path.join(core, "install.sh")] + [a for p in packs for a in ("--pack", p)]
+    args = ["bash", os.path.join(core, "install.sh"), "--no-binary"] + [a for p in packs for a in ("--pack", p)]
     if not any(line.startswith("would ") for line in run(args + ["--dry-run"])):
         return None
     lines = run(args)

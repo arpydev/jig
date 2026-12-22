@@ -4,6 +4,10 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const HIDDEN: &str = "bench-";
+const VERSION: &str = match option_env!("JIG_VERSION") {
+    Some(version) => version,
+    None => "built from source",
+};
 
 pub enum Failure {
     Usage,
@@ -48,6 +52,9 @@ fn asks_for_help(arg: Option<&String>) -> bool {
 fn dispatch(commands: &[Command], cwd: &Path, args: &[String]) -> Result<String, (u8, String)> {
     if asks_for_help(args.first()) {
         return Ok(help(commands));
+    }
+    if args.first().is_some_and(|a| a == "--version") {
+        return Ok(format!("jig {VERSION}\n"));
     }
     let Some(command) = args
         .first()

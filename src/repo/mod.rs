@@ -1,6 +1,6 @@
 mod home;
 
-pub use home::{claude_home, script, skill_file};
+pub use home::{claude_home, quote, script, skill_file};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 const FILES: [&str; 2] = [".claude/workflow.json", ".jig/workflow.json"];
 
-fn main_checkout(cwd: &Path) -> Option<PathBuf> {
+pub fn main_checkout(cwd: &Path) -> Option<PathBuf> {
     let mut folder = fs::canonicalize(cwd).ok()?;
     loop {
         let dot_git = folder.join(".git");
@@ -45,7 +45,7 @@ fn expand_user(path: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
-fn settings_files(main: &Path) -> Vec<PathBuf> {
+pub fn settings_files(main: &Path) -> Vec<PathBuf> {
     FILES
         .iter()
         .map(|name| main.join(name))

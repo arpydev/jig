@@ -74,6 +74,8 @@ for f in workflow-core.json workflow-packs workflow-hooks.json workflow-update-c
   fi
 done
 
+if [ "$dry" = 1 ]; then python3 "$core/scripts/binary.py" remove --dry-run; else python3 "$core/scripts/binary.py" remove; fi
+
 for b in skills-backup agents-backup; do
   [ -d "$home/$b" ] && echo "kept      $home/$b (what install.sh --backup moved aside; move it back by hand if you want it)"
 done

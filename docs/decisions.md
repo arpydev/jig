@@ -65,7 +65,7 @@ New code in the runtime rewrite is held to the ratchet: files up to 400 lines, f
 
 ### A Rust driver, grown one command at a time (#72)
 
-A single Rust package (`jig`, serde_json only, private modules) is the seed of the driver. Its first command is [`jig status`](#jig-status-reads-a-run-and-writes-nothing-73); hidden `bench-*` commands port next and the stage-guard Bash decision so `scripts/bench.py` can compare it with today's Python and with a streamlined one-process Python path (`scripts/bench_py.py`). Nothing installs or calls it. `bench.py` runs each path on fresh inputs and refuses to time a path whose output, deny reason (apart from the override note) or exit code differs from today's, or that writes; a difference that fixes a known defect of today's is flagged and timed, never taken as expected output. It has no timing gate; `bench.py --check` runs in `check.sh` and CI with `cargo fmt`, `clippy -D warnings` and `cargo test`.
+A single Rust package (`jig`, serde_json only, private modules) is the seed of the driver. Its first command is [`jig status`](#jig-status-reads-a-run-and-writes-nothing-73); hidden `bench-*` commands port next and the stage-guard Bash decision so `scripts/bench.py` can compare it with today's Python and with a streamlined one-process Python path (`scripts/bench_py.py`). No skill or hook calls it. `bench.py` runs each path on fresh inputs and refuses to time a path whose output, deny reason (apart from the override note) or exit code differs from today's, or that writes; a difference that fixes a known defect of today's is flagged and timed, never taken as expected output. It has no timing gate; `bench.py --check` runs in `check.sh` and CI with `cargo fmt`, `clippy -D warnings` and `cargo test`.
 
 Reference run (i5-13600K under WSL2, Python 3.14, release build, 30 warm samples, warm medians):
 
@@ -87,7 +87,7 @@ Flagged, not preserved: once review is done, `drive.py next` still names review 
 
 ### `jig status` reads a run and writes nothing (#73)
 
-`jig status <run>` shows a spec run or a single-ticket run from any worktree. Nothing installs it yet (#79) and no skill calls it: until then, `drive.py status` stays in charge and `bench.py --check` keeps the two texts equal.
+`jig status <run>` shows a spec run or a single-ticket run from any worktree. No release carries it yet ([#79](#the-jig-binary-is-proven-before-it-is-switched-in-79)) and no skill calls it: until then, `drive.py status` stays in charge and `bench.py --check` keeps the two texts equal.
 
 - It takes no lock, joins no run and reads no session ID, so looking never competes with work.
 - `--json` carries `schemaVersion`, and adds what the text leaves out for a spec run: next actions and outstanding approvals. It goes up when a field is removed or changes meaning, not when one is added.
@@ -95,6 +95,20 @@ Flagged, not preserved: once review is done, `drive.py next` still names review 
 - Each module exports its `Command`, and `src/main.rs` lists it on one line of `COMMANDS`. A command answers with its text or a failure that has an exit code: 1 when it stops, 2 for wrong usage, or its own.
 
 **Why:** a read-only command proves the Rust reader against real runs before anything in Rust writes one.
+
+### The `jig` binary is proven before it is switched in (#79)
+
+`install.sh` puts the release's `jig` in `~/.jig/bin` through `scripts/binary.py`, with no Rust on the machine. `binaries.yml` builds it for Linux (static) and macOS, on x86_64 and arm64; WSL uses the Linux one.
+
+- **Three proofs, in order, before anything runs or moves:** the checksum in the release's `SHA256SUMS`; a GitHub attestation that this repository's `binaries.yml` built it from that release's tag on GitHub's own runners; and `jig --version` naming that release. A failure exits 1, installs the rest and keeps the working binary.
+- **Nothing to install is not a failure.** An unsupported platform, a release without binaries, no `gh`, a checkout between releases or a fork each get one line, and exit 0. Contributors run `cargo build --release`.
+- **Only a clone of this repository, checked out at a release tag, downloads anything**, and never at session start: the sync hook passes `--no-binary`.
+- `jig.sha256` beside the binary records what was installed, so a repeat install downloads nothing, a damaged file is replaced, and a `jig` Jig did not put there is left alone. `JIG_BIN_DIR` overrides the folder.
+- `binaries.yml` publishes nothing. Attaching its files to a release waits for the migration (#80). A pre-release tag is not a safe way to try it: `update.sh` takes the highest `v*` tag, so it would move everyone.
+- `jig init` writes the project settings it can prove and asks for the rest by flag; the `setup-workflow` skill still covers everything else.
+- `jig doctor` runs the Python checks and adds a fix to each problem. It reports guards as registered, answering a replay, and enforcing in a live session, and always calls the last one not proven.
+
+**Why:** a checksum only proves the download matches the release page, so whoever can change that page can change both. The attestation ties the file to the workflow and the tag. Registration and replay both pass when a session never sends its events, so one word for all three would claim protection nobody checked.
 
 ### A pack check reports, and Jig decides (#76)
 

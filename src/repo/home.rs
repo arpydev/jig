@@ -6,7 +6,7 @@ fn same_folder(a: &Path, b: &Path) -> bool {
     a == b || matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
 
-fn quote(path: &str) -> String {
+pub fn quote(path: &str) -> String {
     let safe = |c: char| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c);
     if !path.is_empty() && path.chars().all(safe) {
         return path.to_string();
