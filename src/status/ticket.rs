@@ -1,17 +1,8 @@
 use super::{autonomy::waits, Status};
-use crate::runs::PHASES;
+use crate::runs::{stage_of, PHASES};
 use serde_json::{json, Value};
 use std::fmt::Write;
 use std::path::PathBuf;
-
-fn stage(phase: &str) -> &'static str {
-    match phase {
-        "grill" | "plan" => "A",
-        "build" => "B",
-        "deploy" | "verify" => "C",
-        _ => "D",
-    }
-}
 
 fn checkpoint_after(phase: &str) -> Option<&'static str> {
     match phase {
@@ -82,7 +73,7 @@ impl<'a> View<'a> {
     fn headline(&self) -> String {
         let owner = &self.status.state["owner"];
         let doing = self.finished.map_or_else(
-            || format!("{} phase (stage {})", self.phase, stage(self.phase)),
+            || format!("{} phase (stage {})", self.phase, stage_of(self.phase)),
             |date| format!("finished on {date}"),
         );
         let place = match (owner["branch"].as_str(), owner["worktree"].as_str()) {
@@ -160,7 +151,7 @@ pub fn json(status: &Status) -> Value {
         "branch": owner["branch"],
         "worktree": owner["worktree"],
         "phase": view.phase,
-        "stage": stage(view.phase),
+        "stage": stage_of(view.phase),
         "host": owner["host"],
         "nextHost": status.state["next_host"],
         "finished": view.finished,

@@ -24,12 +24,21 @@ fn script_in(claude_home: Option<PathBuf>, user_home: &Path, relative: &str) -> 
     }
 }
 
+fn folder(key: &str) -> Option<PathBuf> {
+    env::var_os(key)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+pub fn skill_file(skill: &str, name: &str) -> PathBuf {
+    folder("CLAUDE_HOME")
+        .unwrap_or_else(|| folder("HOME").unwrap_or_default().join(".claude"))
+        .join("skills")
+        .join(skill)
+        .join(name)
+}
+
 pub fn script(skill: &str, name: &str) -> String {
-    let folder = |key| {
-        env::var_os(key)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
     script_in(
         folder("CLAUDE_HOME"),
         &folder("HOME").unwrap_or_default(),

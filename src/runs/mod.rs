@@ -11,6 +11,15 @@ pub const PHASES: [&str; 7] = [
     "grill", "plan", "build", "deploy", "verify", "review", "retro",
 ];
 
+pub fn stage_of(phase: &str) -> &'static str {
+    match phase {
+        "grill" | "plan" => "A",
+        "build" => "B",
+        "deploy" | "verify" => "C",
+        _ => "D",
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
     Spec,
@@ -117,6 +126,12 @@ fn missing(runs: &Path, name: &str) -> String {
 pub fn spec(runs: &Path, name: &str) -> Result<Value, String> {
     check_name(name)?;
     read(runs, name, Kind::Spec)?.ok_or_else(|| missing(runs, name))
+}
+
+pub fn ticket(runs: &Path, name: &str) -> Result<Value, String> {
+    check_name(name)?;
+    read(runs, name, Kind::Ticket)?
+        .ok_or_else(|| format!("no single-ticket run {name} in {}", runs.display()))
 }
 
 pub fn find(runs: &Path, name: &str) -> Result<(Kind, Value), String> {

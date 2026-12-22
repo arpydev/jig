@@ -50,6 +50,13 @@ Each stage's session starts from a brief the driver puts together from the run's
 
 **Why:** a model-written handoff loses some things and pads others, and nobody can see what a session loaded. A brief built from state is small, repeatable and auditable. The cost is that the driver must know where each part lives.
 
+`jig brief <ticket> <stage>` builds it, for stages A to D. Nothing installs or calls it yet, so the live handoff template and `stage.py`'s check keep their old shape until the skills switch.
+
+- The plan comes from `<ticket>-plan.md` ("Changes"), or the handoff's "Plan" when that file has none. The criteria and what is done exist only in today's handoff, so they need a saved home before the handoff shrinks.
+- Every handoff section not used elsewhere stays in the brief under the handoff, so an older handoff loses nothing. A part found nowhere is listed as not recorded.
+- The next phase's reference is included whole; grill, deploy and retro have no reference file, so their row of the `implement` skill's table stands in.
+- Limits count bytes, as `stage.py` does: 12,000 for the brief below its list of sources, which exits 3 when it is over and prints with `--oversized`; 2,000 for the handoff, checked by `--check-handoff`.
+
 ### Rewrite code meets an enforced standard (#107)
 
 New code in the runtime rewrite is held to the ratchet: files up to 400 lines, functions up to 50, complexity up to 10, clippy pedantic, and no core module importing a host adapter. Only the judgement calls are written down.

@@ -1,0 +1,32 @@
+Brief for 7, stage A (grill phase): 329 of 12000 bytes
+
+Sources:
+- run: {runs}/7-implement.json
+- reference: 55 bytes, "grill" row in {skills}/implement/SKILL.md
+Not recorded: criteria, plan, done, handoff
+
+---
+
+# 7: stage A, from the grill phase
+
+No branch recorded yet. The run is at the grill phase.
+
+# Acceptance criteria as agreed
+
+Not recorded.
+
+# Plan
+
+Not recorded.
+
+# Done so far
+
+Not recorded.
+
+# Reference for the grill phase
+
+| grill | Grill the ticket with the grilling skill. | |
+
+# Decisions and open questions
+
+Not recorded.

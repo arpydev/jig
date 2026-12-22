@@ -1,0 +1,55 @@
+Brief for 7, stage C (deploy phase): 594 of 12000 bytes
+
+Sources:
+- run: {runs}/7-implement.json
+- criteria: 29 bytes, "Agreed understanding" in {runs}/7-handoff.md
+- plan: 59 bytes, "Changes" in {runs}/7-plan.md
+- done: 58 bytes, "Done so far" in {runs}/7-handoff.md
+- sections: 22 bytes, "Tests (per AC)" in {runs}/7-plan.md
+- reference: 48 bytes, "deploy" row in {skills}/implement/SKILL.md
+- handoff: 82 bytes, the rest of {runs}/7-handoff.md
+
+---
+
+# 7: stage C, from the deploy phase
+
+Branch claude/7-greeting in worktree /work/7. The run is at the build phase.
+
+# Acceptance criteria as agreed
+
+- AC1: `greet` says the name.
+
+# Plan
+
+| Change | Why |
+|---|---|
+| `greet()` takes a name | AC1 |
+
+# Done so far
+
+- Domain layer, checked with:
+
+```sh
+## Plan
+make test
+```
+
+# Sections this stage needs
+
+## Tests (per AC)
+
+- AC1: greets by name.
+
+# Reference for the deploy phase
+
+| deploy | Deploy as the step additions say. | |
+
+# Decisions and open questions
+
+## Decisions
+
+- Names are trimmed.
+
+## Open questions
+
+- Is an empty name allowed?

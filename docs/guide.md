@@ -322,6 +322,7 @@ To remove Jig, run `./uninstall.sh --dry-run`, then `./uninstall.sh`. It removes
 Everything here is planned and not in a release. Do not rely on it. Each entry's issue will write the real section when it ships, replacing the entry.
 
 - **`jig status`: read a run from any worktree (#73).** A read-only command that shows an existing run from a prebuilt or locally built executable.
+- **`jig brief`: see what a stage's session starts from (#108).** The agreed criteria, the plan, what is done and the open questions, read from the run's saved files, with the size and every source listed first.
 - **`jig grill`: start a grill from the terminal (#77).** The same design interview as the `grill-me` skill, started from a shell or from a running Claude session.
 - **`jig init` and `jig doctor`: install a verified binary (#79).** Setup and diagnosis without a Rust toolchain.
 - **Upgrade a legacy installation (#80).** A versioned migration with a dry run, backup, verification and rollback, keeping packs, safeguards, history and autonomy.
