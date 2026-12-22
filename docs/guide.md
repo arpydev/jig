@@ -93,11 +93,28 @@ python3 -I "$JIG/scripts/codex_setup.py" doctor
 
 This registers four commands in `$CODEX_HOME/hooks.json` (default `~/.codex/hooks.json`). Each registration covers the chosen repository and its linked worktrees. Repeat for each repository. Keep the checkout available. Claude installation and pack management stay separate.
 
-Open [`/hooks`](https://learn.chatgpt.com/docs/hooks) in a fresh local Codex session and review the commands before trusting them. Doctor checks the registration and replays synthetic inputs without executing requested actions. It exits nonzero while interactive and worker delivery remain unverified. Missing or untrusted hooks may never run. Keep unattended work and workers disabled, including when the offline replay passes.
+Open [`/hooks`](https://learn.chatgpt.com/docs/hooks) in a fresh local Codex session and review the commands before trusting them. Doctor checks the registration and replays synthetic inputs without executing requested actions. It exits nonzero while interactive and worker delivery remain unverified. Missing or untrusted hooks may never run. Keep unattended work disabled. Workers are blocked by default. The supervised delivery check below requires a developer at the terminal.
 
 For a delivery check, opt in a disposable workflow repository. In a fresh session confirm the Jig startup reminder, then request `pwd` and a direct `touch jig-smoke` call. Check the hook log for an allowed read and a Jig denial and confirm the file is absent. A sandbox denial alone proves nothing about the hook. Repeat after changes. If controls are unavailable, stop and hand the run to Claude through the existing stage and project checkpoints. A denial grants no approval.
 
 This preview accepts a limited set of read commands, in-directory patches, Jira issue reads and Jig stage commands. Use `stage.py start` and `stage.py check` with `--session "$CODEX_THREAD_ID"`. The hook checks session ownership and the project gate on stage advances. Unsupported actions including shell writes stop for Claude.
+
+#### Supervise one read-only Desktop worker
+
+Use a disposable project with trusted hooks. In a fresh Desktop parent chat created by the app, confirm the project root and branch, then pause before spawning. From a separate terminal at that worktree root, set `PARENT` to the chat’s thread UUID and choose an existing handoff inside the worktree. Run the following command with your own task name and handoff path.
+
+```bash
+python3 -I "$JIG/scripts/codex_workers.py" arm "$PARENT" jig_probe .jig/runs/example-handoff.md
+```
+
+For five minutes the parent can launch one worker with task name `jig_probe`, `fork_turns` set to `none` and a message, then use `wait_agent`. The worker must first run `cat .jig/runs/example-handoff.md` alone. Its only other allowed commands are `pwd` and `git branch --show-current`. A changed handoff, branch or worktree invalidates the check. The worker cannot use the parent’s overrides, edit files, commit, push or delegate.
+
+Disarm from the terminal when finished, even after a failure. Each new check needs a fresh parent. The launch and worker IDs remain under `$CODEX_HOME/jig-workers` to prevent reuse.
+
+```bash
+python3 -I "$JIG/scripts/codex_workers.py" disarm "$PARENT"
+```
+
 
 After each passing layer, run `python3 -I "$JIG/scripts/codex_guard.py" gate layer` from the project. It calls the existing ledger. At level 0 stop for the developer. Levels 1 and 2 allow the next passing layer. A missing or unreadable ledger means wait. Keep grill, plan and outward approvals with the developer. Hand review, integration merges and PR work to Claude even when the ledger permits them. The hook cannot accept an approval on the developer's behalf. When it blocks a transition, have the developer perform the approved step from the recorded worktree or arrange a Claude handoff. After updating your Jig checkout, refresh the registration, run doctor and review changed hooks again.
 

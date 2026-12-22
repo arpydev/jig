@@ -42,7 +42,7 @@ def check_packs():
 
 def revision():
     hooks = GUARD.parents[1] / "hooks"
-    sources = [GUARD, Path(__file__), GUARD.with_name("codex_events.py"), hooks / "hooks.json"]
+    sources = [GUARD, Path(__file__), GUARD.with_name("codex_events.py"), GUARD.with_name("codex_workers.py"), hooks / "hooks.json"]
     sources.extend(hooks / name for name in json.loads(sources[-1].read_text())["files"])
     digest = hashlib.sha256()
     for source in sources:

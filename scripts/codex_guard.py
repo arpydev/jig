@@ -72,8 +72,11 @@ def normalize(data):
         for name in ("public-push", "knowledge", "brevity"):
             if not (checks / f"{name}.py").is_file():
                 raise ValueError("Missing outbound check")
-    if data.get("agent_id") or data.get("agent_type"):
-        raise IdentityError("Worker identity unavailable")
+    from codex_workers import SPAWN, WAIT
+    data["_supervised"] = bool(data.get("agent_id") or data.get("agent_type") or data.get("tool_name") in (SPAWN, WAIT))
+    if data["_supervised"]:
+        data["_directory"] = str(directory) if directory else None
+        return [data]
     if "CODEX_THREAD_ID" in os.environ and data["session_id"] != os.environ["CODEX_THREAD_ID"]:
         raise IdentityError("Thread identity mismatch")
     if not session_matches(data):
@@ -170,6 +173,14 @@ def checkpoint(action):
 
 def evaluate(actions):
     for action in actions:
+        if action["_supervised"]:
+            from codex_workers import supervise
+            try:
+                reason = supervise(action, run_guard, check_tool)
+            except (KeyError, OSError, TypeError, ValueError) as error:
+                raise IdentityError("Worker authorization or identity unavailable") from error
+            if reason or action["hook_event_name"] != "PostToolUse":
+                return reason
         if action["hook_event_name"] == "UserPromptSubmit":
             prompt = action.get("prompt", "")
             if not prompt.lstrip().startswith("<codex_delegation>"):
@@ -177,21 +188,27 @@ def evaluate(actions):
         if action["hook_event_name"] != "PreToolUse":
             from codex_events import reminders
             return reminders(HOOKS, action)
-        shell = action["tool_name"] == "Bash"
-        connector = action["tool_name"].startswith("mcp__")
-        guards = ("docs", "comment")
-        if shell:
-            guards = ("zsh", "inline", "git", "outbound")
-        elif connector:
-            guards = ("outbound",)
-        for name in ("stage", "run", *guards):
-            reason = run_guard(name, action)
-            if reason:
-                return reason
-        if connector and action["tool_name"] != "mcp__plugin_atlassian_atlassian__getJiraIssue":
-            return "Unsupported connector"
-        if shell:
+        reason = check_tool(action)
+        if reason:
+            return reason
+        if action["tool_name"] == "Bash":
             return checkpoint(action)
+
+
+def check_tool(action):
+    shell = action["tool_name"] == "Bash"
+    connector = action["tool_name"].startswith("mcp__")
+    guards = ("docs", "comment")
+    if shell:
+        guards = ("zsh", "inline", "git", "outbound")
+    elif connector:
+        guards = ("outbound",)
+    for name in ("stage", "run", *guards):
+        reason = run_guard(name, action)
+        if reason:
+            return reason
+    if connector and action["tool_name"] != "mcp__plugin_atlassian_atlassian__getJiraIssue":
+        return "Unsupported connector"
 
 
 def respond(reason, event, resume):

@@ -48,6 +48,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `scripts/bench_py.py` | What do `drive.py status`, `drive.py next` and stage-guard print, from one read-only process? Benchmark only; `bench.py` runs it. |
 | `scripts/codex_setup.py` | Install, update, diagnose or remove [Codex guards](docs/guide.md#opt-in-to-codex-guards) for one repository. |
 | `scripts/codex_guard.py` | Apply Jig guards to Codex events and consult the project's autonomy ledger at checkpoints. |
+| `scripts/codex_workers.py` | Authorize one supervised Codex worker and validate its rollout and reads. |
 | `scripts/codex_events.py` | Read Codex patch paths and session evidence for the guards and reminders. |
 | `scripts/codex_probe.py` | Which Jig guarantees can Codex enforce in unattended `codex exec`? One probe per guarantee with stand-in hooks; `--live` runs them. |
 | `skills/setup-workflow/scripts/detect.py` | What can be proven about this repository (remote, scripts, glossary, routes)? |
