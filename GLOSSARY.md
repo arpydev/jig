@@ -91,7 +91,7 @@ The parser a project uses to read one language's code as a syntax tree. Chosen b
 _Avoid_: parser plugin
 
 **Code index**
-A repository's stored definitions, callers, imports, exports and type uses, read from the syntax tree by its AST tool and refreshed from file hashes before every query. Answers where code is, not what a feature means.
+A repository's stored definitions, callers, imports, exports and type uses, read from the syntax tree by its AST tool and refreshed from file hashes before every query. For Rust it also holds the module graph. Answers where code is, not what a feature means.
 _Avoid_: semantic index, embeddings, vector search, feature map (the feature map maps features to code by hand)
 
 **Plan diagram**

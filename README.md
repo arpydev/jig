@@ -79,8 +79,9 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/retro/scripts/overrides.py` | Which guard rules has the developer overridden, and which are overridden often enough to change or cut? |
 | `skills/retro/scripts/trial.py` | Is a code index check due, or has the code index trial ended? |
 | `skills/ast/scripts/ast_tool.py` | Which AST tool does this repository use for a language? |
-| `skills/ast/scripts/code_index.py` | Where is this code defined, called, imported, exported or used as a type? |
+| `skills/ast/scripts/code_index.py` | Where is this code defined, called, imported, exported or used as a type, and which Rust modules depend on which? |
 | `skills/ast/scripts/extract_rust.py` | What does each Rust file define, call, import, export and use, from rust-analyzer? Imported by `code_index.py`. |
+| `skills/ast/scripts/rust_graph.py` | Which Rust modules are there and what does each depend on? Imported by `code_index.py`. |
 | `skills/ast/scripts/rust_source.py` | What does a Rust file write: its tokens, `use` trees and items? Imported by `extract_rust.py`. |
 | `skills/ast/scripts/scip.py` | What does a SCIP index file say? Imported by `extract_rust.py`. |
 | `skills/diagram/scripts/compare.mjs` | Does the proof diagram match the plan diagram? |

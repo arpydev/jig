@@ -65,6 +65,13 @@ class RustRepo(unittest.TestCase):
         self.assertIn(old, text)
         self.write(name, text.replace(old, new))
 
+    def commit_and_branch(self):
+        run("git", "-C", self.root, "add", "-A")
+        run("git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "fixture")
+        other = os.path.join(os.path.dirname(self.root), "other")
+        self.assertEqual(run("git", "-C", self.root, "worktree", "add", "-q", other).returncode, 0)
+        return other
+
     def index(self, *args, cwd=None, **env):
         real = os.path.expanduser("~")
         kept = {"CARGO_HOME": os.environ.get("CARGO_HOME", os.path.join(real, ".cargo")),
@@ -242,16 +249,28 @@ class LayoutTest(RustRepo):
         shutil.rmtree(os.path.join(self.root, "src"))
         for name in ("Cargo.toml", "Cargo.lock"):
             os.remove(os.path.join(self.root, name))
+        self.edit("one/vendor/tag/Cargo.toml", '"tag"', '"gift-tag"')
+        for folder, path in (("one", "vendor/tag"), ("two", "../one/vendor/tag")):
+            self.edit(f"{folder}/Cargo.toml", '"vendor/tag"', f'"{path}", package = "gift-tag"')
         answer = self.query("callers", "large")
         self.assertEqual(self.rows(answer, "file", "from"), [
             ("one/src/orders.rs", "one/src/pricing.rs"), ("two/src/orders.rs", "two/src/pricing.rs")])
         inside = self.query("exports", "lib.rs", cwd=os.path.join(self.root, "two", "src"))
         self.assertEqual(inside["subject"], "two/src/lib.rs")
         self.assertEqual(self.places(inside)[0], ("two/src/lib.rs", 1))
+        graph = self.query("graph", "shop[two/src/lib.rs]::orders")
+        self.assertEqual([(d["from"], d["to"]) for d in graph["dependencies"]], [
+            ("shop[two/src/lib.rs]::orders", "gift_tag"),
+            ("shop[two/src/lib.rs]::orders", "shop[two/src/lib.rs]::pricing"),
+            ("shop[two/src/lib.rs]::orders::tests", "shop[two/src/lib.rs]::orders"),
+            ("shop[two/src/main.rs]", "shop[two/src/lib.rs]::orders")])
 
     def test_a_rust_file_lookup_needs_no_typescript_tool_beside_typescript_code(self):
         self.write("page.ts", "export const page = 1;\n")
         self.assertEqual(self.query("exports", "src/lib.rs")["status"], "found")
+        r = self.index("definition", "VAT")
+        self.assertEqual((r.returncode, self.places(json.loads(r.stdout))), (0, [("src/pricing.rs", 3)]), r.stderr)
+        self.assertRegex(r.stderr, "code index: typescript left out: .*no typescript AST tool found")
 
 
 class ToolTest(RustRepo):
@@ -292,7 +311,9 @@ class ToolTest(RustRepo):
 
     def test_a_manifest_cargo_cannot_read_names_cargos_error(self):
         self.edit("Cargo.toml", "[package]", "[package")
-        self.assert_no_tool(self.index("definition", "main"), "unclosed table")
+        for colour in ("never", "always"):
+            with self.subTest(colour):
+                self.assert_no_tool(self.index("definition", "main", CARGO_TERM_COLOR=colour), "unclosed table")
 
     def test_a_typescript_file_lookup_does_not_need_rust_analyzer(self):
         self.save_tool("no-such-analyzer")
@@ -301,18 +322,20 @@ class ToolTest(RustRepo):
         os.makedirs(os.path.join(self.root, "node_modules"))
         os.symlink(typescript5(), os.path.join(self.root, "node_modules", "typescript"))
         self.assertEqual(self.places(self.query("exports", "page.ts")), [("page.ts", 1)])
-        self.assert_no_tool(self.index("definition", "page"), "no-such-analyzer is not installed")
+        r = self.index("definition", "page")
+        self.assertEqual((r.returncode, self.places(json.loads(r.stdout))), (0, [("page.ts", 1)]), r.stderr)
+        self.assertRegex(r.stderr, "code index: rust left out: .*no-such-analyzer is not installed")
+
+    def test_a_name_lookup_with_no_working_tool_for_any_language_names_both(self):
+        self.save_tool("no-such-analyzer")
+        self.write("page.ts", "export const page = 1;\n")
+        r = self.index("definition", "page")
+        self.assert_no_tool(r, "no-such-analyzer is not installed")
+        self.assertIn("no typescript AST tool found", r.stderr)
 
 
 class WorktreeTest(RustRepo):
     """Each worktree keeps its own Rust results."""
-
-    def commit_and_branch(self):
-        run("git", "-C", self.root, "add", "-A")
-        run("git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "fixture")
-        other = os.path.join(os.path.dirname(self.root), "other")
-        self.assertEqual(run("git", "-C", self.root, "worktree", "add", "-q", other).returncode, 0)
-        return other
 
     def test_two_worktrees_with_different_code_answer_for_themselves_without_refreshing_each_other(self):
         other = self.commit_and_branch()

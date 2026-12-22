@@ -42,6 +42,11 @@ LOCAL = {
 
 
 PACKAGE_DEPTH = 3
+NO_TOOL = 3
+
+
+class NoTool(Exception):
+    """No tool for a language, or one that doesn't work; the message says why. Commands exit with NO_TOOL."""
 
 
 def local(folder, language):
@@ -96,7 +101,7 @@ def pick(root, start, language):
     if found:
         print("\n".join(found))
         fail(f"several {language} AST tools are installed; ask the developer which to use, then save it", 2)
-    fail(f"no {language} AST tool found; suggest candidates, ask the developer to pick one, then save it", 3)
+    raise NoTool(f"no {language} AST tool found; suggest candidates, ask the developer to pick one, then save it")
 
 
 def main(argv):
@@ -107,7 +112,10 @@ def main(argv):
         del argv[i:i + 2]
     root = settings.main_checkout(repo)
     if len(argv) == 2 and argv[0] == "find":
-        print(pick(root, repo, argv[1].lower()))
+        try:
+            print(pick(root, repo, argv[1].lower()))
+        except NoTool as missing:
+            fail(missing, NO_TOOL)
     elif len(argv) == 2 and argv[0] == "installed":
         for tool in installed(repo, argv[1].lower()):
             print(tool)

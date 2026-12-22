@@ -3,6 +3,7 @@
 SCIP says which declaration each name resolves to; rust_source.py says how the name is used there (called,
 imported, exported). A name rust-analyzer leaves unresolved is kept as written, with `symbol` null.
 """
+import json
 import os
 import re
 import shlex
@@ -16,18 +17,26 @@ import ast_tool
 import rust_source
 import scip
 
-NO_TOOL = 3
 FIELD = 15
 SYSROOT = "https://github.com/rust-lang/rust/"
 STANDARD = ("std", "core", "alloc", "proc_macro", "test")
 NO_PLACE = {"from": None, "package": None}
-ANALYSIS = '{"cargo": {"targetDir": true}}'
+SETTINGS = {"cargo": {"targetDir": True}}
 DESCRIPTOR = re.compile(r"\[(`(?:[^`]|``)*`|[^\]]*)\]|\((`(?:[^`]|``)*`|[^)]*)\)|(`(?:[^`]|``)*`|[\w+$-]+)(\(\w*\)\.|[/#.:!])")
 Symbol = namedtuple("Symbol", "package sysroot name suffix")
 
 
 def fail(message):
-    ast_tool.fail(f"code_index.py: {message}", NO_TOOL)
+    raise ast_tool.NoTool(f"code_index.py: {message}")
+
+
+def run(command):
+    """The tool's result, with Cargo's colours off so `reason` can read its errors."""
+    try:
+        return subprocess.run(command, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL,
+                              env={**os.environ, "CARGO_TERM_COLOR": "never"})
+    except OSError as error:
+        fail(f"{command[0]} could not run: {error.strerror}")
 
 
 def tool_command(root):
@@ -37,6 +46,13 @@ def tool_command(root):
         fail(f"{tool} is not installed or not on PATH; install it (rustup component add rust-analyzer rust-src), "
              "or ask the developer to pick another tool, then save it")
     return command
+
+
+def analysis(root):
+    """What decides an answer besides the sources: the tool, its version (None when it won't say) and its settings."""
+    command = tool_command(root)
+    r = run([*command, "--version"])
+    return {"tool": shlex.join(command), "version": None if r.returncode else r.stdout.strip(), "settings": SETTINGS}
 
 
 def reason(stderr):
@@ -49,12 +65,8 @@ def analyze(command, folder):
     with tempfile.TemporaryDirectory() as tmp:
         out, config = os.path.join(tmp, "index.scip"), os.path.join(tmp, "config.json")
         with open(config, "w", encoding="utf-8") as f:
-            f.write(ANALYSIS)
-        try:
-            r = subprocess.run([*command, "scip", folder, "--output", out, "--config-path", config],
-                               capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL)
-        except OSError as error:
-            fail(f"{command[0]} could not run: {error.strerror}")
+            json.dump(SETTINGS, f)
+        r = run([*command, "scip", folder, "--output", out, "--config-path", config])
         if r.returncode:
             fail(f"{command[0]} failed on {folder}: {reason(r.stderr)}")
         try:
@@ -135,7 +147,8 @@ class File:
         self.path, self.names = path, names
         self.source = rust_source.read(data)
         self.kinds = document["symbols"]
-        self.module = None
+        self.occurrences = document["occurrences"]
+        self.module = self.body = None
         self.at = {}
         for o in document["occurrences"]:
             self.note(o)
@@ -144,7 +157,7 @@ class File:
     def note(self, o):
         symbol = parse(o["symbol"])
         if o["definition"] and symbol and symbol.suffix == "/" and (o["line"], o["start"]) == (0, 0):
-            self.module = symbol.name
+            self.module, self.body = symbol.name, o["symbol"]
         else:
             key = (o["line"], o["start"], o["end"])
             if key not in self.at or o["definition"]:
@@ -225,14 +238,18 @@ class File:
 
 def read_file(root, path, document, names):
     with open(os.path.join(root, path), "rb") as f:
-        return File(path, f.read(), document, names).read()
+        return File(path, f.read(), document, names)
 
 
 def extract(root, files, manifests):
-    """Every Rust file's entries. rust-analyzer reads whole crates, so a refresh always covers them all."""
-    entries = {}
+    """Every Rust file's entries, and per crate or workspace the Files behind them by path. rust-analyzer reads whole
+    crates, so a refresh always covers them all."""
+    entries, loaded = {}, []
     for found in workspaces(root, set(files), manifests):
         names = Names(found)
-        entries.update({path: read_file(root, path, document, names) for path, document in found.items()})
+        read = {path: read_file(root, path, document, names) for path, document in found.items()}
+        entries.update({path: file.read() for path, file in read.items()})
+        loaded.append(read)
     unloaded = {"occurrences": [], "symbols": {}}
-    return {path: entries[path] if path in entries else read_file(root, path, unloaded, Names({})) for path in files}
+    return {path: entries[path] if path in entries else read_file(root, path, unloaded, Names({})).read()
+            for path in files}, loaded

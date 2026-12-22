@@ -190,7 +190,7 @@ class StoreTest(IndexedRepo):
         os.symlink(shutil.which("git"), os.path.join(bin_dir, "git"))
         r = subprocess.run([sys.executable, CODE_INDEX, "definition", "main"], capture_output=True, text=True,
                            stdin=subprocess.DEVNULL, cwd=self.root, env=dict(os.environ, HOME=self.home, PATH=bin_dir))
-        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(r.returncode, 3)
         self.assertEqual(r.stderr.strip().splitlines()[-1:], ["code_index.py: node is not installed or not on PATH"])
         self.assertNotIn("Traceback", r.stderr)
 

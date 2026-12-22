@@ -7,8 +7,9 @@ from collections import namedtuple
 
 Token = namedtuple("Token", "text line start word")
 Leaf = namedtuple("Leaf", "path alias glob public")
-Item = namedtuple("Item", "keyword name public")
-Source = namedtuple("Source", "tokens leaves items used")
+Item = namedtuple("Item", "keyword name public at")
+Condition = namedtuple("Condition", "text start end")
+Source = namedtuple("Source", "tokens leaves items used scopes conditions")
 
 LEXER = re.compile(r"""
     (?P<skip>\s+|//[^\n]*)
@@ -28,6 +29,8 @@ KEYWORDS = {"as", "async", "await", "break", "const", "continue", "dyn", "else",
             "trait", "type", "unsafe", "use", "where", "while", "yield"}
 MODIFIERS = {"unsafe", "async", "extern", "default", "const"}
 CLOSER = {"(": ")", "[": "]", "{": "}", "<": ">"}
+TO_SEMICOLON = {"let", "const", "static", "type", "use"}
+SPACED = {",": ", ", "=": " = "}
 
 
 def block_end(text, at):
@@ -68,20 +71,59 @@ def text_at(tokens, at):
     return tokens[at].text if 0 <= at < len(tokens) else ""
 
 
+def covered_kind(tokens, at):
+    """The keyword of the item or statement at `at`, "" for anything else, and the brackets to skip over in it."""
+    head = visibility(tokens, at)[1] if text_at(tokens, at) == "pub" else at
+    keyword, after = text_at(tokens, head), text_at(tokens, head + 1)
+    if after == ":":
+        return "", "([{<"
+    if keyword == "const" and after in ITEMS | MODIFIERS:
+        keyword = "fn"
+    return (keyword if keyword in KEYWORDS else ""), "([{"
+
+
+def covered_end(tokens, at):
+    """The index after what an attribute before `at` covers: an item, statement, field, variant, arm or argument."""
+    keyword, openers = covered_kind(tokens, at)
+    while at < len(tokens):
+        text = tokens[at].text
+        if text in openers:
+            at = closing(tokens, at)
+            if text == "{" and keyword not in TO_SEMICOLON:
+                return at
+        elif text in (")", "]", "}"):
+            return at
+        elif text == ";" or (text == "," and not keyword):
+            return at + 1
+        else:
+            at += 1
+    return at
+
+
+def block_end_after(tokens, at):
+    """The index of the brace that ends the block `at` is in."""
+    while at < len(tokens) and tokens[at].text != "}":
+        at = closing(tokens, at) if tokens[at].text == "{" else at + 1
+    return at
+
+
 def without_attributes(tokens):
-    """The tokens outside attributes, and the index of each item a `#[macro_export]` stands before."""
-    kept, exported, at = [], set(), 0
+    """The tokens outside attributes, the index of each item a `#[macro_export]` stands before, and what each `cfg` covers."""
+    kept, exported, cfgs, at = [], set(), [], 0
     while at < len(tokens):
         opener = at + (2 if text_at(tokens, at + 1) == "!" else 1)
         if tokens[at].text == "#" and text_at(tokens, opener) == "[":
             end = closing(tokens, opener)
             if any(t.text == "macro_export" for t in tokens[opener:end]):
                 exported.add(len(kept))
+            if text_at(tokens, opener + 1) == "cfg":
+                text = "".join(SPACED.get(t.text, written(t)) for t in tokens[opener + 3:end - 2])
+                cfgs.append((text, len(kept), block_end_after if opener == at + 2 else covered_end))
             at = end
         else:
             kept.append(tokens[at])
             at += 1
-    return kept, exported
+    return kept, exported, [Condition(text, start, end(kept, start)) for text, start, end in cfgs]
 
 
 def use_tree(tokens, at, prefix, public):
@@ -134,19 +176,21 @@ def item_at(tokens, at, public):
         return None
     if tokens[name].text in KEYWORDS or tokens[name].text == "_":
         return None
-    return Item(keyword, tokens[name], public)
+    return Item(keyword, tokens[name], public, name)
 
 
 def read(data):
-    tokens, exported = without_attributes(tokenize(data.decode("latin-1")))
-    leaves, items, used = [], [], set()
+    tokens, exported, cfgs = without_attributes(tokenize(data.decode("latin-1")))
+    leaves, items, used, scopes = [], [], set(), set()
     at = depth = 0
     public = False
     while at < len(tokens):
         text = tokens[at].text
         public = public or at in exported
         if text == "pub":
-            public, at = visibility(tokens, at)
+            public, end = visibility(tokens, at)
+            scopes.update(range(at, end))
+            at = end
             continue
         if text == "use" and text_at(tokens, at + 1) != "<":
             found, end = use_tree(tokens, at + 1, [], public and not depth)
@@ -160,7 +204,13 @@ def read(data):
             depth += (text == "{") - (text == "}")
             at += 1
         public = public and (text in MODIFIERS or text.startswith('"'))
-    return Source(tokens, leaves, items, used)
+    return Source(tokens, leaves, items, used, scopes, cfgs)
+
+
+def condition(source, at):
+    """The `cfg` written around the token at `at`, or None."""
+    found = [c.text for c in source.conditions if c.start <= at < c.end]
+    return f"all({', '.join(found)})" if len(found) > 1 else next(iter(found), None)
 
 
 def is_call(source, at):

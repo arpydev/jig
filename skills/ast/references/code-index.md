@@ -1,6 +1,6 @@
 # Code index
 
-`scripts/code_index.py` answers five code lookups from a stored index of the repository's syntax trees:
+`scripts/code_index.py` answers five code lookups, and the Rust module graph (below), from a stored index of the repository's syntax trees:
 
 | Query | Argument | Answers |
 |---|---|---|
@@ -47,15 +47,45 @@ Every entry takes this shape, whatever the language. A new language adds only an
 - **`exports`**: the file's top-level `pub` (also `pub(crate)`, `pub(super)`) items and `pub use` names, and `#[macro_export]` macros. Items inside an inline module are left out.
 - **Not resolved**: a file or item rust-analyzer doesn't load (no `mod` for it, or switched off by `cfg`) still gives its definitions, imports and calls by name, with `symbol: null`, but no type uses.
 
-The tool is rust-analyzer, saved as `ast.rust`: `rustup component add rust-analyzer rust-src` (without `rust-src`, standard library names and calls inside its macros don't resolve). It analyses each crate or workspace whole, running build scripts and proc macros as a build does and writing under `target/rust-analyzer`. If it is missing, fails or can't read a manifest, the query exits 3 with the reason.
+The tool is rust-analyzer, saved as `ast.rust`: `rustup component add rust-analyzer rust-src` (without `rust-src`, standard library names and calls inside its macros don't resolve). It analyses each crate or workspace whole, running build scripts and proc macros as a build does and writing under `target/rust-analyzer`. Each query checks that it is there, even when nothing changed. If it is missing, fails or can't read a manifest, Rust is left out of a name query, and a file or `graph` query exits 3 with the reason.
+
+## The Rust module graph
+
+`graph` answers with every Rust module and what each depends on; `graph <module>` with that module, its neighbours and the dependencies in and out of it. `--repo <worktree>` picks the worktree.
+
+```jsonc
+{
+  "query": "graph",
+  "subject": "string | null",
+  "status": "found | not found | unavailable",
+  "notFound": "string | null",
+  "worktree": "absolute path of the worktree's top",
+  "snapshot": "hash of every Rust and Cargo file's content, committed or not",
+  "analysis": {"tool": "string | null", "version": "string | null", "settings": {}, "complete": "boolean", "error": "string | null"},
+  "modules": [{"id": "shop::orders", "file": "src/orders.rs", "line": 1, "declared": {"file": "src/lib.rs", "line": 1}, "cfg": null}],
+  "dependencies": [{"from": "shop::orders", "to": "shop::pricing", "sites": [{"file": "src/orders.rs", "line": 6, "cfg": null}]}],
+  "unresolved": [{"module": "shop::orders", "name": "missing::Thing", "file": "src/orders.rs", "line": 9, "cfg": "windows"}],
+  "unreached": ["src/unused.rs"],
+  "refresh": {"refreshed": false, "reparsed": [], "removed": []}
+}
+```
+
+- **Identity**: a module's `id` is its crate and path. The crate is its package's name for a library, or for `main.rs` when there is no library; any other crate, and any whose name another crate has too, adds its root file, as in `shop[src/main.rs]`.
+- **Where**: `file` and `line` are where the module's code starts, `declared` its `mod` line (`null` for a crate root).
+- **Dependencies**: an edge goes to the module that declares what is used, so a use through an alias or re-export points past it. The re-exporting module has its own edge. A `mod` line, `pub(in ...)` and the steps of a longer path are not dependencies. The standard library and packages outside the checkout are left out.
+- **`cfg`**: the condition written around the place, in its own file. rust-analyzer reads the code as built for this machine with default features and tests on. It still resolves a switched-off `use`, but nothing inside a switched-off item, which is listed as unresolved.
+- **`unresolved`**: imports, paths, calls and `mod` lines that lead nowhere, including names in a `macro_rules!` body. A lone type name that doesn't resolve is not listed; its import is.
+- **`unreached`**: Rust files that are in no crate's module tree.
+- **`complete`**: false when the whole graph has anything unresolved or unreached, or the tool didn't work. In that last case the query exits 3 with `status` `unavailable`, `error` saying why and every Rust file in `unreached`.
+- **Limits**: SCIP names a library's and a binary's modules alike, so when both declare the same path, a name brought in by `use package::*` is read as the binary's own. A file two crates share is analysed as part of one of them.
 
 ## The store
 
-A name query refreshes every language in the repository, so it needs each one's tool. A file query refreshes only that file's language.
+A name query refreshes every language in the repository. One whose tool is missing or not working is left out, with a line on stderr saying which and why; when none is left, it exits 3. A file query refreshes only that file's language, and exits 3 without its tool.
 
 ### Rust
 
-One file per worktree, `~/.claude/code-index/<worktree path>.rust.json`, so parallel worktrees never overwrite each other. A changed, added or deleted `.rs` or Cargo file refreshes all of it. The file of a worktree that is gone is deleted at the next refresh.
+One file per worktree, `~/.claude/code-index/<worktree path>.rust.json`, so parallel worktrees never overwrite each other. A changed, added or deleted `.rs` or Cargo file, or another tool or tool version, refreshes all of it, module graph included. The file of a worktree that is gone is deleted at the next refresh.
 
 ### TypeScript and JavaScript
 

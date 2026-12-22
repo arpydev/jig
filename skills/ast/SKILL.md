@@ -9,7 +9,11 @@ A structural question answered from a syntax tree is exact; grep only guesses. T
 
 ## Query the code index first
 
-For any code lookup (where a name is defined, who calls it, what a file imports or exports, where a type is used), run `python3 ~/.claude/skills/ast/scripts/code_index.py <definition|callers|imports|exports|types> <name or file>` from inside the repository before reaching for grep or the Explore agent. It answers with file and line as JSON, refreshing the stored index first, so the answer follows every edited file; the first query in a repository builds it. It covers TypeScript, JavaScript and Rust. In TypeScript, a change that only alters types does not reach other files (see the reference). Reach for grep or the Explore agent only when it answers `not found` or the language has no extractor. It exits with the `find` codes below when the repository has no single parser, and with 3 when a saved Rust tool is missing or fails. The answer and entry shapes are in [references/code-index.md](references/code-index.md).
+For any code lookup (where a name is defined, who calls it, what a file imports or exports, where a type is used), run `python3 ~/.claude/skills/ast/scripts/code_index.py <definition|callers|imports|exports|types> <name or file>` from inside the repository before reaching for grep or the Explore agent. It answers with file and line as JSON, refreshing the stored index first, so the answer follows every edited file; the first query in a repository builds it. It covers TypeScript, JavaScript and Rust. In TypeScript, a change that only alters types does not reach other files (see the reference). Reach for grep or the Explore agent only when it answers `not found` or the language has no extractor. A name lookup answers from the languages whose tool works and names on stderr any it left out: tell the developer, as a `not found` may only mean that language wasn't searched. When no language's tool works, or the file's own doesn't, it exits 3 with the reason.
+
+For which Rust modules depend on which, run `code_index.py graph`, or `graph <module>` (such as `jig::repo`) for one module's incoming and outgoing dependencies. `--repo <worktree>` asks about another worktree. Read `unresolved` and `unreached` before concluding that a dependency isn't there.
+
+The answer and entry shapes are in [references/code-index.md](references/code-index.md).
 
 ## Find the tool
 
