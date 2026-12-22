@@ -11,7 +11,7 @@
     "tickets": "gh issue view <n> --repo arpydev/jig --json number,title,body,labels; blockers from gh api repos/arpydev/jig/issues/<n>/dependencies/blocked_by --jq '.[] | {number, state}'"
   },
   "checks": "scripts/check.sh",
-  "implementers": 3,
+  "implementers": 5,
   "ratchet": "skills/setup-workflow/scripts/ratchet.py",
   "docs": {
     "glossary": "GLOSSARY.md",
