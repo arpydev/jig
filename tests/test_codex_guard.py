@@ -229,12 +229,42 @@ class CodexGuard(GuardBase):
         self.call(event="UserPromptSubmit", prompt="adhoc")
         for body in ("*** Add File: .codex/config.toml\n+[features]",
                      "*** Add File: sub/.codex/rules/x.rules\n+allow",
-                     "*** Update File: a\n*** Move to: .codex/hooks.json\n@@\n+{}"):
+                     "*** Update File: a\n*** Move to: .codex/hooks.json\n@@\n+{}",
+                     "*** Update File: .codex/config.toml\n@@\n+x",
+                     "*** Delete File: .codex/config.toml",
+                     "*** Update File: .codex/config.toml\n*** Move to: a\n@@\n+x",
+                     "*** Add File: .codex\n+x",
+                     "*** Add File: .Codex/config.toml\n+x"):
             with self.subTest(body=body):
-                self.assertIn("Codex", self.denied(patch(body), "apply_patch"))
+                self.assertIn("Codex project config", self.denied(patch(body), "apply_patch"))
         inside = self.repo / ".codex"
         inside.mkdir()
-        self.assertIn("Codex", self.denied(patch("*** Add File: config.toml\n+x"), "apply_patch", cwd=str(inside)))
+        self.assertIn("Codex project config",
+                      self.denied(patch("*** Add File: config.toml\n+x"), "apply_patch", cwd=str(inside)))
+
+    def test_codex_symlinks(self):
+        def patch(body):
+            return f"*** Begin Patch\n{body}\n*** End Patch"
+
+        self.call(event="UserPromptSubmit", prompt="adhoc")
+        (self.repo / "cfg").mkdir()
+        (self.repo / ".codex").symlink_to("cfg")
+        (self.repo / "sub/.codex").mkdir(parents=True)
+        (self.repo / "sub/.codex/config.toml").symlink_to("../../real.toml")
+        (self.repo / "link").symlink_to("cfg")
+        alias = self.root / "alias"
+        alias.symlink_to(self.repo)
+        for body in ("*** Add File: .codex/config.toml\n+x",
+                     f"*** Add File: {alias}/.codex/config.toml\n+x",
+                     "*** Update File: sub/.codex/config.toml\n@@\n+x",
+                     "*** Delete File: .codex"):
+            with self.subTest(body=body):
+                self.assertIn("Codex project config", self.denied(patch(body), "apply_patch"))
+        (self.repo / ".codex").unlink()
+        (self.repo / ".codex").mkdir()
+        (self.repo / "into").symlink_to(".codex")
+        self.assertIn("Codex project config",
+                      self.denied(patch("*** Add File: into/config.toml\n+x"), "apply_patch"))
 
     def test_checkout_under_codex_home(self):
         worktrees = self.root / ".codex/worktrees"

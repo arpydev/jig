@@ -83,14 +83,19 @@ def protected(name, runs):
     return name.endswith(("-plan.json", "-proof.json")) and name not in diagrams
 
 
-def check_project_file(resolved):
+def in_codex_folder(path, checkout):
+    return any(part.name.casefold() == ".codex" and part.parent.resolve().is_relative_to(checkout)
+               for part in (path, *path.parents))
+
+
+def check_project_file(resolved, written):
     from codex_setup import guard_folders
 
     if resolved.parent.name == ".claude" and resolved.name in DEVELOPER_SETTINGS:
         raise Refused("Project settings require developer review.")
     cwd = Path.cwd()
     checkout = next((folder for folder in (cwd, *cwd.parents) if (folder / ".git").exists()), cwd)
-    if ".codex" in resolved.relative_to(checkout).parts[:-1]:
+    if in_codex_folder(resolved, checkout) or in_codex_folder(written, checkout):
         raise Refused("Codex project config requires developer review.")
     if any(resolved.is_relative_to(folder) for folder in guard_folders()):
         raise Refused("This checkout runs the Codex guards. Change them from a linked worktree.")
@@ -105,7 +110,7 @@ def check_target(target, data):
         return
     if not resolved.is_relative_to(Path.cwd()) or ".git" in resolved.parts:
         raise Refused("Outside working directory.")
-    check_project_file(resolved)
+    check_project_file(resolved, Path(target).absolute())
     directory = data["_directory"]
     if directory and resolved.is_relative_to(Path(directory).resolve()) and guarded:
         raise Refused("Protected run state.")
