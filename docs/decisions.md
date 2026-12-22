@@ -38,6 +38,12 @@ In spec to PR, `drive.py` owns the order of the run: the ticket graph, worktrees
 
 **Why:** a script does the same steps the same way every time, costs no tokens, and can't skip a step it was told about.
 
+### One module decides which tickets start (#65)
+
+`schedule.py`, beside `drive.py`, owns ticket eligibility, implementer slots and when stage A is over. It decides from the run's tickets and the implementer limit alone. `drive.py` keeps the commands, the settings, the run lock and the order of the Git and file work: it holds the lock from reading the state, through the decision, to saving the result. `next` and `worktree` ask the same module, so what one offers the other accepts. The Rust `schedule` module runs the same cases (`tests/fixtures/schedule/cases.json`); a new rule adds a case there first.
+
+**Why:** the rules can be tested without Git, processes or disk, and one set of cases keeps two languages agreeing while both exist.
+
 ### The driver builds each stage's brief (#108)
 
 Each stage's session starts from a brief the driver puts together from the run's saved state, not from a handoff written by the model. The model's handoff carries only decisions and open questions, up to 2 KB. A brief prints its size and sources and is refused over 12 KB without an override.

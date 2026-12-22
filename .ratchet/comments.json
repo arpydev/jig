@@ -13,7 +13,7 @@
     "skills/diagnosing-bugs/upstream/scripts/hitl-loop.template.sh": 13,
     "skills/grade-run/scripts/ledger.py": 1,
     "skills/grade-run/scripts/transcript.py": 4,
-    "skills/implement-spec/scripts/drive.py": 3,
+    "skills/implement-spec/scripts/drive.py": 2,
     "skills/knowledge-map/scripts/knowledge.py": 1,
     "skills/retro/scripts/lookups.py": 4,
     "tests/test_drive.py": 2,

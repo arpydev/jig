@@ -1,0 +1,113 @@
+[
+  {
+    "name": "any eligible ticket can be picked by hand, not only the first",
+    "implementers": 1,
+    "tickets": {
+      "1": {"status": "pending", "blockedBy": [], "touches": ["a"]},
+      "2": {"status": "pending", "blockedBy": [], "touches": ["b"]}
+    },
+    "start": ["1"], "stuck": [], "refused": {}
+  },
+  {
+    "name": "of two overlapping tickets the first listed goes first, in file order",
+    "implementers": 4,
+    "tickets": {
+      "10": {"status": "pending", "blockedBy": [], "touches": ["src/form"]},
+      "2": {"status": "pending", "blockedBy": [], "touches": ["src/form/field.py"]},
+      "3": {"status": "pending", "blockedBy": [], "touches": ["src/formal"]}
+    },
+    "start": ["10", "3"], "stuck": [], "refused": {"2": "held"}
+  },
+  {
+    "name": "a running ticket holds its folder and everything around it",
+    "implementers": 4,
+    "tickets": {
+      "1": {"status": "running", "blockedBy": [], "touches": ["src/form/field.py"]},
+      "2": {"status": "pending", "blockedBy": [], "touches": ["src/form"]},
+      "3": {"status": "pending", "blockedBy": [], "touches": ["src/page"]}
+    },
+    "start": ["3"], "stuck": [], "refused": {"1": "running", "2": "held"}
+  },
+  {
+    "name": "sharing only an index file is no overlap",
+    "implementers": 4,
+    "tickets": {
+      "1": {"status": "pending", "blockedBy": [], "touches": ["a", "README.md", "GLOSSARY.md"]},
+      "2": {"status": "pending", "blockedBy": [], "touches": ["b", "README.md"]},
+      "3": {"status": "pending", "blockedBy": [], "touches": ["GLOSSARY.md"]}
+    },
+    "start": ["1", "2", "3"], "stuck": [], "refused": {}
+  },
+  {
+    "name": "a ticket with no paths waits for running work",
+    "implementers": 4,
+    "tickets": {
+      "1": {"status": "running", "blockedBy": [], "touches": ["a"]},
+      "2": {"status": "pending", "blockedBy": [], "touches": []}
+    },
+    "start": [], "stuck": [], "refused": {"1": "running", "2": "held"}
+  },
+  {
+    "name": "nothing starts beside a ticket with no paths",
+    "implementers": 4,
+    "tickets": {
+      "1": {"status": "pending", "blockedBy": [], "touches": []},
+      "2": {"status": "pending", "blockedBy": [], "touches": ["b"]}
+    },
+    "start": ["1"], "stuck": [], "refused": {"2": "held"}
+  },
+  {
+    "name": "a dependent waits until every blocker is merged, not just passed",
+    "implementers": 4,
+    "tickets": {
+      "1": {"status": "merged", "blockedBy": [], "touches": ["a"]},
+      "2": {"status": "pass", "blockedBy": [], "touches": ["b"]},
+      "3": {"status": "pending", "blockedBy": ["1"], "touches": ["a"]},
+      "4": {"status": "pending", "blockedBy": ["1", "2"], "touches": ["d"]}
+    },
+    "start": ["3"], "stuck": [], "refused": {"1": "merged", "2": "pass", "4": "held"}
+  },
+  {
+    "name": "everything behind a blocked ticket is stuck, whatever the order, and holds no paths",
+    "implementers": 4,
+    "tickets": {
+      "3": {"status": "pending", "blockedBy": ["2"], "touches": ["c"]},
+      "2": {"status": "pending", "blockedBy": ["1"], "touches": ["b"]},
+      "1": {"status": "blocked", "blockedBy": [], "touches": ["a"]},
+      "4": {"status": "pending", "blockedBy": [], "touches": ["a", "b", "c"]}
+    },
+    "start": ["4"], "stuck": ["2", "3"], "refused": {"3": "held", "2": "held", "1": "blocked"}
+  },
+  {
+    "name": "running, issues and conflict each hold a slot",
+    "implementers": 3,
+    "tickets": {
+      "1": {"status": "running", "blockedBy": [], "touches": ["a"]},
+      "2": {"status": "issues", "blockedBy": [], "touches": ["b"]},
+      "3": {"status": "conflict", "blockedBy": [], "touches": ["c"]},
+      "4": {"status": "pending", "blockedBy": [], "touches": ["d"]}
+    },
+    "start": [], "stuck": [], "refused": {"1": "running", "2": "issues", "3": "conflict", "4": "limit"}
+  },
+  {
+    "name": "more work running than a lowered limit allows starts nothing",
+    "implementers": 1,
+    "tickets": {
+      "1": {"status": "running", "blockedBy": [], "touches": ["a"]},
+      "2": {"status": "running", "blockedBy": [], "touches": ["b"]},
+      "3": {"status": "pending", "blockedBy": [], "touches": ["c"]},
+      "4": {"status": "pending", "blockedBy": [], "touches": ["d"]}
+    },
+    "start": [], "stuck": [], "refused": {"1": "running", "2": "running", "3": "limit", "4": "limit"}
+  },
+  {
+    "name": "a pass awaiting merge frees its slot but keeps its paths",
+    "implementers": 1,
+    "tickets": {
+      "1": {"status": "pass", "blockedBy": [], "touches": ["a"]},
+      "2": {"status": "pending", "blockedBy": [], "touches": ["a/x.py"]},
+      "3": {"status": "pending", "blockedBy": [], "touches": ["c"]}
+    },
+    "start": ["3"], "stuck": [], "refused": {"1": "pass", "2": "held"}
+  }
+]

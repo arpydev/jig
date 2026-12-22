@@ -5,7 +5,7 @@
   bench_py.py next SPEC       what `drive.py next SPEC` prints
   bench_py.py pre-tool        what hooks/stage-guard.py prints for the event on stdin
 
-It reuses drive.py's cmd_status, cmd_next and frontier and stage-guard's main unchanged. The run it
+It reuses drive.py's cmd_status and cmd_next and stage-guard's main unchanged. The run it
 hands them makes one git call, loads the settings once, reads the autonomy level from the ledger in
 process, never marks the session and never saves. Nothing installs or calls it: scripts/bench.py
 times it next to the current paths and the Rust driver. Run it from the repository.

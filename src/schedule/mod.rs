@@ -277,6 +277,29 @@ mod tests {
     }
 
     #[test]
+    fn every_case_the_python_scheduler_is_tested_on_gives_the_same_tickets() {
+        let cases: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/schedule/cases.json")).unwrap();
+        for case in cases.as_array().unwrap() {
+            let (name, tickets) = (&case["name"], tickets(case));
+            let implementers = case["implementers"].as_u64().unwrap().try_into().unwrap();
+            let slots = free_slots(&tickets, implementers);
+            let (start, stuck) = frontier(&tickets, Some(slots));
+            assert_eq!(json!(start), case["start"], "{name}");
+            assert_eq!(json!(stuck), case["stuck"], "{name}");
+            let eligible = frontier(&tickets, None).0;
+            let refused = |id: &String| slots == 0 || !eligible.contains(id);
+            for id in tickets.keys() {
+                assert_eq!(
+                    refused(id),
+                    case["refused"].get(id).is_some(),
+                    "{name}: {id}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn running_work_holds_its_paths_and_its_slot() {
         let tickets = all(vec![
             ("1", t("running", &[], &["a"])),

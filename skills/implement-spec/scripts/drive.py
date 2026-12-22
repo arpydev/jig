@@ -88,8 +88,9 @@ import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 SKILLS = os.path.dirname(os.path.dirname(HERE))
-sys.path.insert(0, os.path.join(SKILLS, "retro", "scripts"))
+sys.path[:0] = [HERE, os.path.join(SKILLS, "retro", "scripts")]
 import log as run_log  # noqa: E402
+import schedule  # noqa: E402
 from log import log_lock  # noqa: E402
 
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
@@ -180,6 +181,9 @@ class Run:
     def setting(self, key, default=None):
         v = self.setting_cmd("get", key, required=default is None)
         return default if v is None else v
+
+    def implementers(self):
+        return int(self.setting("implementers", "1"))
 
     def file(self, name):
         return os.path.join(self.runs, f"{self.spec}-{name}")
@@ -286,61 +290,8 @@ def read_tickets(path):
 
 
 SHARED_FOLDERS = ("tests", "docs")
-INDEX_FILES = ("README.md", "GLOSSARY.md")
-
-
-def overlaps(a, b):
-    if not a["touches"] or not b["touches"]:
-        return True
-    return any(p == q or p.startswith(q + os.sep) or q.startswith(p + os.sep)
-               for p in a["touches"] if p not in INDEX_FILES for q in b["touches"] if q not in INDEX_FILES)
-
-
-ACTIVE = ("running", "issues", "pass", "conflict")
-WORKING = ("running", "issues", "conflict")  # a PASS waiting for approval holds no implementer
 NOTE_KINDS = {"pr": "Draft PR", "agreed": "Agreed with the developer", "open": "Open items",
               "ships": "Ships with"}
-
-
-def blocked_by_dependency(tickets):
-    out, changed = set(), True
-    while changed:
-        changed = False
-        for tid, t in tickets.items():
-            if tid not in out and t["status"] == "pending" and any(
-                    tickets[b]["status"] == "blocked" or b in out for b in t["blockedBy"]):
-                out.add(tid)
-                changed = True
-    return out
-
-
-def free_slots(run):
-    working = sum(t["status"] in WORKING for t in run.state["tickets"].values())
-    return max(0, int(run.setting("implementers", "1")) - working)
-
-
-def frontier(state, limit=None):
-    tickets = state["tickets"]
-    stuck = blocked_by_dependency(tickets)
-    active = [t for t in tickets.values() if t["status"] in ACTIVE]
-    chosen = []
-    for tid, t in tickets.items():
-        if limit is not None and len(chosen) >= limit:
-            break
-        if t["status"] != "pending" or tid in stuck:
-            continue
-        if any(tickets[b]["status"] != "merged" for b in t["blockedBy"]):
-            continue
-        if any(overlaps(t, o) for o in active + [tickets[c] for c in chosen]):
-            continue
-        chosen.append(tid)
-    return chosen, stuck
-
-
-def stage_a_over(state):
-    """Every ticket is merged, blocked, or waiting behind a blocked ticket."""
-    stuck = blocked_by_dependency(state["tickets"])
-    return all(t["status"] in ("merged", "blocked") or tid in stuck for tid, t in state["tickets"].items())
 
 
 def brief(spec, step="review"):
@@ -418,7 +369,7 @@ def ticket_warnings(tickets, root):
         out += [f"ticket {tid} touches the whole {p} folder, so it runs after every other ticket that does: "
                 f"list the specific files instead" for p in t["touches"] if p in SHARED_FOLDERS]
         out += [f"ticket {tid} touches {p}, a shared index file: it doesn't hold tickets apart, and a conflict "
-                f"there goes to a merger" for p in t["touches"] if p in INDEX_FILES]
+                f"there goes to a merger" for p in t["touches"] if p in schedule.INDEX_FILES]
     return out
 
 
@@ -484,7 +435,7 @@ def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
 
 def cmd_next(run):
     s = run.load()
-    chosen, stuck = frontier(s, free_slots(run))
+    chosen, stuck = schedule.to_start(s["tickets"], run.implementers()), schedule.stuck(s["tickets"])
     for tid in chosen:
         print(f"start {tid}: {s['tickets'][tid]['title']}  (`drive.py worktree {run.spec} {tid}`)")
     for tid in sorted(stuck):
@@ -499,7 +450,7 @@ def cmd_next(run):
                   f"by merging {s['branch']} into {t['branch']}, then merge again")
         elif t["status"] == "running":
             print(f"running: {tid}")
-    if not chosen and stage_a_over(s):
+    if not chosen and schedule.stage_a_over(s["tickets"]):
         blocked = [tid for tid, t in s["tickets"].items() if t["status"] == "blocked"] + sorted(stuck)
         print(f"stage A over: every ticket is merged{' or blocked (' + ', '.join(blocked) + ')' if blocked else ''}.")
         print(f"Start a fresh session for stage B with this brief:\n  {brief(run.spec)}")
@@ -508,13 +459,9 @@ def cmd_next(run):
 def cmd_worktree(run, tid):
     s = run.load()
     t = run.ticket(tid)
-    if t["status"] != "pending":
-        fail(f"ticket {tid} is {t['status']}, not pending")
-    if not free_slots(run):
-        fail(f"ticket {tid} can't start yet: implementer limit reached")
-    chosen, _ = frontier(s)
-    if tid not in chosen:
-        fail(f"ticket {tid} can't start yet: a blocker isn't merged or its areas overlap a running ticket")
+    why = schedule.refusal(s["tickets"], tid, run.implementers())
+    if why:
+        fail(why)
     tip = git("rev-parse", s["branch"], cwd=run.main).stdout.strip()
     branch = f"{s['branch']}-{re.sub(r'[^A-Za-z0-9._-]', '-', tid)}"
     wt = os.path.join(run.main, ".claude", "worktrees", f"{run.spec}-{tid}")
@@ -607,7 +554,7 @@ def cmd_report(run, tid, path):
                "BLOCKED": "the implementer reported BLOCKED"}[result]
         t["status"] = "blocked"
         t["blockedWhy"] = why
-        stuck = blocked_by_dependency(s["tickets"])
+        stuck = schedule.stuck(s["tickets"])
         print(f"{tid}: BLOCKED ({why}). Tell the developer; carry on with the other tickets."
               + (f" Also stuck behind it: {', '.join(sorted(stuck))}" if stuck else ""))
     run.save()
@@ -925,7 +872,7 @@ def cmd_status(run):
     level = run.level()
     print(f"Run {run.spec}: integration branch {s['branch']} (worktree {s['worktree']}), autonomy level {level}")
     print("\nTickets:")
-    stuck = blocked_by_dependency(s["tickets"])
+    stuck = schedule.stuck(s["tickets"])
     for tid, t in s["tickets"].items():
         extra = t.get("blockedWhy") or ("behind a blocked ticket" if tid in stuck else "")
         print(f"  {tid} {t['status']}{': ' + extra if extra else ''} - {t['title']}")
@@ -940,7 +887,7 @@ def cmd_status(run):
             print(f"\n{label}:")
             print("\n".join(f"  - {x}" for x in texts))
     print(f"\nRecords: {run.file('agents.md')}, {run.file('decisions.md')}, friction log {run.spec}.md")
-    if stage_a_over(s) and s["steps"]["review"]["state"] == "pending":
+    if schedule.stage_a_over(s["tickets"]) and s["steps"]["review"]["state"] == "pending":
         print(f"\nStage A is over. If this session built the tickets, start a fresh one:\n  {brief(run.spec)}")
 
 
