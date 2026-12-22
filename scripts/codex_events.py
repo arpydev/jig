@@ -93,9 +93,19 @@ def names_settings(path):
     return name == ".claude" or path.parent.name.casefold() == ".claude" and name in DEVELOPER_SETTINGS
 
 
-def settings_targets(checkout):
+def project_folders(name, checkout):
     cwd = Path.cwd()
-    folders = [folder / ".claude" for folder in (cwd, *cwd.parents) if folder.is_relative_to(checkout)]
+    return [folder / name for folder in (cwd, *cwd.parents) if folder.is_relative_to(checkout)]
+
+
+def under_codex_target(resolved, checkout):
+    target = Path(str(resolved).casefold())
+    return any(target.is_relative_to(str(folder.resolve()).casefold())
+               for folder in project_folders(".codex", checkout))
+
+
+def settings_targets(checkout):
+    folders = project_folders(".claude", checkout)
     files = [folder / name for folder in folders for name in DEVELOPER_SETTINGS]
     return {str(path.resolve()).casefold() for path in folders + files}
 
@@ -108,7 +118,7 @@ def check_project_file(resolved, written):
     paths = (resolved, written, written.parent.resolve() / written.name)
     if str(resolved).casefold() in settings_targets(checkout) or any(map(names_settings, paths)):
         raise Refused("Project settings require developer review.")
-    if any(in_codex_folder(path, checkout) for path in paths):
+    if under_codex_target(resolved, checkout) or any(in_codex_folder(path, checkout) for path in paths):
         raise Refused("Codex project config requires developer review.")
     if any(resolved.is_relative_to(folder) for folder in guard_folders()):
         raise Refused("This checkout runs the Codex guards. Change them from a linked worktree.")
