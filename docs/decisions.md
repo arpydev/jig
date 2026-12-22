@@ -58,7 +58,7 @@ New code in the runtime rewrite is held to the ratchet: files up to 400 lines, f
 
 ### A Rust driver, grown one command at a time (#72)
 
-A single Rust package (`jig`, serde_json only, private modules) is the seed of the driver. It ships no command yet: hidden `bench-*` subcommands port status, next and the stage-guard Bash decision so `scripts/bench.py` can compare it with today's Python and with a streamlined one-process Python path (`scripts/bench_py.py`). Nothing installs or calls it. `bench.py` runs each path on fresh inputs and refuses to time a path whose output, deny reason (apart from the override note) or exit code differs from today's, or that writes; a difference that fixes a known defect of today's is flagged and timed, never taken as expected output. It has no timing gate; `bench.py --check` runs in `check.sh` and CI with `cargo fmt`, `clippy -D warnings` and `cargo test`.
+A single Rust package (`jig`, serde_json only, private modules) is the seed of the driver. Its first command is [`jig status`](#jig-status-reads-a-run-and-writes-nothing-73); hidden `bench-*` commands port next and the stage-guard Bash decision so `scripts/bench.py` can compare it with today's Python and with a streamlined one-process Python path (`scripts/bench_py.py`). Nothing installs or calls it. `bench.py` runs each path on fresh inputs and refuses to time a path whose output, deny reason (apart from the override note) or exit code differs from today's, or that writes; a difference that fixes a known defect of today's is flagged and timed, never taken as expected output. It has no timing gate; `bench.py --check` runs in `check.sh` and CI with `cargo fmt`, `clippy -D warnings` and `cargo test`.
 
 Reference run (i5-13600K under WSL2, Python 3.14, release build, 30 warm samples, warm medians):
 
@@ -76,9 +76,18 @@ Flagged, not preserved: once review is done, `drive.py next` still names review 
 
 **Regression budget:** a replacement path is accepted only if its warm median is no slower than today's Python median for the same case on the reference machine, for each hook and for the whole PreToolUse chain. No machine-specific gate enforces it: run `bench.py` before switching a path over.
 
-**Next extraction:** #73 grows the seed into `jig status`, the first command the workflow calls.
-
 **Why:** the numbers separate launch cost from work, so the engine grows where it pays, and the equivalence check keeps a faster path from being a different one.
+
+### `jig status` reads a run and writes nothing (#73)
+
+`jig status <run>` shows a spec run or a single-ticket run from any worktree. Nothing installs it yet (#79) and no skill calls it: until then, `drive.py status` stays in charge and `bench.py --check` keeps the two texts equal.
+
+- It takes no lock, joins no run and reads no session ID, so looking never competes with work.
+- `--json` carries `schemaVersion`, and adds what the text leaves out for a spec run: next actions and outstanding approvals. It goes up when a field is removed or changes meaning, not when one is added.
+- A saved run may carry a `version`; a run without one is format 1. A newer or malformed run is refused, never guessed at. The Rust command that first changes the format writes the number.
+- Each module exports its `Command`, and `src/main.rs` lists it on one line of `COMMANDS`. A command answers with its text or a failure that has an exit code: 1 when it stops, 2 for wrong usage, or its own.
+
+**Why:** a read-only command proves the Rust reader against real runs before anything in Rust writes one.
 
 ### Who owns a change: Rust, Python or a pack (#71)
 

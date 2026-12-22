@@ -1,5 +1,6 @@
 """The user guide's claims, checked against the repository: its anchors, every link into it, its Commands and
 skills tables, the settings example, and the install and uninstall dry runs it tells a reader to start with."""
+import glob
 import os
 import re
 import subprocess
@@ -109,11 +110,13 @@ class Tables(unittest.TestCase):
             link = re.search(r"\]\(#([\w-]+)\)", row)
             self.assertTrue(link and link.group(1) in have, f"the {entry} row must link a section of the guide")
 
-    def test_commands_table_covers_every_non_bench_jig_subcommand(self):
-        arms = re.findall(r'Some\("([a-z-]+)"\)', read(os.path.join(CORE, "src", "main.rs")))
-        body = section(guide_text(), "Commands")
-        missing = [a for a in arms if not a.startswith("bench-") and f"jig {a}" not in body]
-        self.assertEqual(missing, [], "jig subcommands with no Commands row")
+    def test_every_non_bench_jig_command_is_in_the_commands_table_or_the_unreleased_section(self):
+        source = "".join(read(p) for p in glob.glob(os.path.join(CORE, "src", "**", "*.rs"), recursive=True))
+        names = re.findall(r'pub const \w+: Command = Command \{\s*name: "([a-z-]+)"', source)
+        self.assertIn("status", names)
+        body = section(guide_text(), "Commands") + section(guide_text(), "Jig 2.0 (unreleased)")
+        missing = [n for n in names if not n.startswith("bench-") and f"jig {n}" not in body]
+        self.assertEqual(missing, [], "jig commands the guide doesn't mention")
 
     def test_skills_table_has_a_row_per_skill(self):
         body = section(guide_text(), "The core skills today")

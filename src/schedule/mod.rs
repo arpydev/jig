@@ -114,7 +114,7 @@ pub fn stage_a_over(tickets: &Map<String, Value>) -> bool {
         .all(|(id, t)| ["merged", "blocked"].contains(&status(t)) || stuck.contains(id))
 }
 
-fn next_step(state: &Value) -> &'static str {
+fn next_step(state: &Value) -> Option<&'static str> {
     STEPS
         .iter()
         .filter(|(k, _)| *k != "explore")
@@ -125,7 +125,34 @@ fn next_step(state: &Value) -> &'static str {
                 .unwrap_or("pending")
                 == "pending"
         })
-        .map_or("retro", |(k, _)| *k)
+        .map(|(k, _)| *k)
+}
+
+pub enum Next {
+    Start(String),
+    Fix(String),
+    Merge(String),
+    ResolveConflict(String),
+    Wait(String),
+    Step(&'static str),
+}
+
+pub fn next_actions(state: &Value, implementers: usize) -> Vec<Next> {
+    let all = tickets(state);
+    let (chosen, _) = frontier(&all, Some(free_slots(&all, implementers)));
+    let step = next_step(state).filter(|_| chosen.is_empty() && stage_a_over(&all));
+    let active = all.iter().filter_map(|(id, t)| {
+        let action = match status(t) {
+            "issues" => Next::Fix,
+            "pass" => Next::Merge,
+            "conflict" => Next::ResolveConflict,
+            "running" => Next::Wait,
+            _ => return None,
+        };
+        Some(action(id.clone()))
+    });
+    let starts = chosen.into_iter().map(Next::Start);
+    starts.chain(active).chain(step.map(Next::Step)).collect()
 }
 
 pub fn brief(spec: &str, step: &str) -> String {
@@ -148,26 +175,27 @@ fn free_slots(tickets: &Map<String, Value>, implementers: usize) -> usize {
     )
 }
 
-fn ticket_line(spec: &str, state: &Value, id: &str, t: &Value) -> Option<String> {
-    match status(t) {
-        "issues" => {
-            let fixes = t.get("fixes").and_then(Value::as_u64).unwrap_or(0);
+fn active_line(spec: &str, state: &Value, next: &Next) -> Option<String> {
+    let ticket = |id: &String| &state["tickets"][id];
+    match next {
+        Next::Fix(id) => {
+            let fixes = ticket(id)["fixes"].as_u64().unwrap_or(0);
             Some(format!(
                 "fix agent needed: {id} ({fixes} of {MAX_FIXES} fixes used), worktree {}\n",
-                py(&t["worktree"])
+                py(&ticket(id)["worktree"])
             ))
         }
-        "pass" => Some(format!(
+        Next::Merge(id) => Some(format!(
             "ready to merge: {id}  (`drive.py merge {spec} {id}`)\n"
         )),
-        "conflict" => Some(format!(
+        Next::ResolveConflict(id) => Some(format!(
             "merger needed: {id} conflicts with the integration branch; resolve it in {} by merging {} into {}, then merge again\n",
-            py(&t["worktree"]),
+            py(&ticket(id)["worktree"]),
             py(&state["branch"]),
-            py(&t["branch"])
+            py(&ticket(id)["branch"])
         )),
-        "running" => Some(format!("running: {id}\n")),
-        _ => None,
+        Next::Wait(id) => Some(format!("running: {id}\n")),
+        Next::Start(_) | Next::Step(_) => None,
     }
 }
 
@@ -190,28 +218,29 @@ fn stage_a_over_lines(
     };
     format!(
         "stage A over: every ticket is merged{tail}.\nStart a fresh session for stage B with this brief:\n  {}\n",
-        brief(spec, next_step(state))
+        brief(spec, next_step(state).unwrap_or("retro"))
     )
 }
 
 pub fn next_output(spec: &str, state: &Value, implementers: usize) -> String {
     let all = tickets(state);
-    let (chosen, stuck) = frontier(&all, Some(free_slots(&all, implementers)));
+    let stuck = blocked_by_dependency(&all);
+    let actions = next_actions(state, implementers);
     let mut out = String::new();
-    for id in &chosen {
-        let _ = writeln!(
-            out,
-            "start {id}: {}  (`drive.py worktree {spec} {id}`)",
-            py(&all[id]["title"])
-        );
+    for next in &actions {
+        if let Next::Start(id) = next {
+            let _ = writeln!(
+                out,
+                "start {id}: {}  (`drive.py worktree {spec} {id}`)",
+                py(&all[id]["title"])
+            );
+        }
     }
     for id in &stuck {
         let _ = writeln!(out, "blocked by a blocked ticket: {id}");
     }
-    for (id, t) in &all {
-        out.extend(ticket_line(spec, state, id, t));
-    }
-    if chosen.is_empty() && stage_a_over(&all) {
+    out.extend(actions.iter().filter_map(|n| active_line(spec, state, n)));
+    if stage_a_over(&all) {
         out += &stage_a_over_lines(spec, state, &all, &stuck);
     }
     out
