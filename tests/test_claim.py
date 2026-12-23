@@ -57,7 +57,7 @@ class ClaimRepo(test_drive.RunRepo):
         return self.state()["tickets"][tid]
 
     def path(self, tid="1"):
-        return os.path.join(self.root, ".claude", "worktrees", f"s1-{tid}")
+        return os.path.join(self.worktrees, f"s1-{tid}")
 
     def tip(self, ref="claude/s1", cwd=None):
         return git("rev-parse", ref, cwd=cwd or self.root)

@@ -386,7 +386,7 @@ def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
     base_commit = git("rev-parse", base, cwd=run.main).stdout.strip()
     if git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", cwd=run.main, check=False).returncode:
         git("branch", branch, base_commit, cwd=run.main)
-    wt = os.path.join(run.main, ".claude", "worktrees", f"{run.spec}-integration")
+    wt = resolve.run_worktree(run.main, run.setting("worktreeFolder", ""), run.spec, "integration")
     created = not os.path.isdir(wt)
     if created:
         git("worktree", "add", wt, branch, cwd=run.main)
@@ -461,7 +461,7 @@ def cmd_worktree(run, tid):
         fail(why)
     tip = git("rev-parse", s["branch"], cwd=run.main).stdout.strip()
     branch = f"{s['branch']}-{re.sub(r'[^A-Za-z0-9._-]', '-', tid)}"
-    wt = os.path.join(run.main, ".claude", "worktrees", f"{run.spec}-{tid}")
+    wt = resolve.run_worktree(run.main, run.setting("worktreeFolder", ""), run.spec, tid)
     git("worktree", "add", "-b", branch, wt, tip, cwd=run.main)
     if not awaiting_bootstrap(s, tid):
         setup_worktree(run, wt)

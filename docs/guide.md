@@ -150,6 +150,7 @@ Run `/setup-workflow` in the repository. Its scripts find what they can (the tra
 
 - In a team repository that hasn't adopted the workflow, set `committed` to `false`. The settings and the verification skill are then hidden with `.git/info/exclude`, and the core never stages them.
 - `runData` holds the friction logs, handoffs, grades and ledger, one folder per project and never in the core. It defaults to `~/.jig/runs/<repository name>`, outside any checkout, so stage sessions started by another session can write their handoffs.
+- Worktrees of a spec run go beside the repository, in `<repository>-worktrees`. Set `worktreeFolder` to put them elsewhere.
 - With untracked files present, `checks` also runs on a fresh checkout of the committed files, prepared by the optional `worktreeSetup` command; set it to install ignored dependencies such as `node_modules`, or that run fails and the push is denied.
 - `verifySkill` is the project's verification skill: how to check that each feature works, with a feature map. Setup writes a skeleton; each run that touches a feature fills in its entry.
 - Check the file at any time with `python3 ~/.claude/skills/setup-workflow/scripts/settings.py check`. It prints `ok`, or one line per problem and exit code 1.

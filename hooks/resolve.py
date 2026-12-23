@@ -136,6 +136,13 @@ def run_data(root, settings):
     return os.path.join(root, os.path.expanduser(folder)) if folder else None
 
 
+def run_worktree(root, folder, run, name):
+    """Where a run's worktree for name goes: in folder (the worktreeFolder setting), else in <root>-worktrees.
+    `jig claim` follows the same rule (Settings::worktrees in src/repo)."""
+    folder = os.path.join(root, os.path.expanduser(folder)) if folder else f"{root}-worktrees"
+    return os.path.join(folder, f"{run}-{re.sub(r'[^A-Za-z0-9._-]', '-', name)}")
+
+
 def session_id(explicit=None):
     """This session's id: explicit (a --session flag) when given, else the first variable set, else None.
     Raises ValueError on an id the guards could never match, since it also names the session's marker file."""

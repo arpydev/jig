@@ -66,7 +66,7 @@ fn integration(state: &Value) -> Result<&str, String> {
 fn fresh_target(settings: &Settings, held: &Locked, run: &str, id: &str) -> Result<Target, String> {
     let branch = integration(&held.state)?;
     let name = id.replace(|c| !in_run_name(c), "-");
-    let worktrees = settings.main.join(".claude").join("worktrees");
+    let worktrees = settings.worktrees();
     Ok(Target {
         branch: format!("{branch}-{name}"),
         path: worktrees.join(format!("{run}-{name}")),

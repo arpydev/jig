@@ -36,10 +36,11 @@ class RunRepo(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.root = os.path.realpath(self.tmp.name)
-        git("init", "-q", "-b", "main", self.root, cwd=self.root)
+        self.root = os.path.join(os.path.realpath(self.tmp.name), "repo")
+        self.worktrees = self.root + "-worktrees"
+        git("init", "-q", "-b", "main", self.root, cwd=self.tmp.name)
         self.write(".claude/workflow.json", json.dumps(SETTINGS))
-        self.write(".gitignore", ".claude/worktrees/\n.claude/workflow-runs/\nsetup-ran\n")
+        self.write(".gitignore", ".claude/workflow-runs/\nsetup-ran\n")
         git("add", ".", cwd=self.root)
         git("commit", "-q", "-m", "init", cwd=self.root)
         self.tickets = self.write("tickets.json", json.dumps(TICKETS), commit=False)
@@ -137,7 +138,7 @@ class DriveTest(RunRepo):
         self.assertNotIn("start 2:", self.ok("next", "s1"))
         self.assertNotEqual(self.drive("worktree", "s1", "2").returncode, 0)
         self.assertEqual(self.state()["tickets"]["2"]["status"], "pending")
-        self.assertFalse(os.path.exists(os.path.join(self.root, ".claude", "worktrees", "s1-2")))
+        self.assertFalse(os.path.exists(os.path.join(self.worktrees, "s1-2")))
 
     def test_next_respects_blockers_overlap_and_the_cap(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
@@ -269,7 +270,6 @@ class DriveTest(RunRepo):
         self.assertTrue(git("branch", "--list", "claude/s1-1", cwd=self.root))
 
 
-
     # Fixes from the step 7 comparison.
 
     def test_start_sets_up_the_integration_worktree(self):
@@ -361,7 +361,7 @@ class RetroLeversTest(RunRepo):
         self.assertIn("the base fails its checks", r.stderr)
         self.assertNotIn("--bootstrap", r.stderr)
         self.assertFalse(os.path.exists(os.path.join(self.runs, "s1-state.json")))
-        integ = os.path.join(self.root, ".claude", "worktrees", "s1-integration")
+        integ = os.path.join(self.worktrees, "s1-integration")
         git("rm", "-q", "broken", cwd=integ)
         git("commit", "-q", "-m", "fix the base", cwd=integ)
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
@@ -727,7 +727,7 @@ class CertifyTest(RunRepo):
     def use_checks(self, checks, ignore=""):
         self.write(".claude/workflow.json", json.dumps(dict(SETTINGS, checks=checks)))
         if ignore:
-            self.write(".gitignore", f".claude/worktrees/\n.claude/workflow-runs/\nsetup-ran\n{ignore}\n")
+            self.write(".gitignore", f".claude/workflow-runs/\nsetup-ran\n{ignore}\n")
         git("add", "-A", cwd=self.root)
         git("commit", "-q", "-m", "checks", cwd=self.root)
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
@@ -816,7 +816,7 @@ class BootstrapTest(RunRepo):
         git("add", ".", cwd=self.root)
         git("commit", "-q", "--amend", "-m", "init", cwd=self.root)
         self.scaffold = self.write("scaffold.json", json.dumps(self.SCAFFOLD))
-        self.integ = os.path.join(self.root, ".claude", "worktrees", "s1-integration")
+        self.integ = os.path.join(self.worktrees, "s1-integration")
 
     def decisions(self):
         with open(os.path.join(self.runs, "s1-decisions.md")) as f:

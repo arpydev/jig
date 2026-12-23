@@ -158,6 +158,12 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 **Why:** the state file and Git can't change together, so a crash between them has to leave enough to tell this run's unfinished work from the developer's.
 
+### A run's worktrees go beside the repository (#129)
+
+`drive.py` and `jig claim` put worktrees in `<main checkout>-worktrees`, or in the `worktreeFolder` setting. The path is worked out once, when the worktree is made, and saved in the run's state; every later step reads the saved path, so a change of folder never moves a run under way.
+
+**Why:** the desktop app refuses edits in `.claude/worktrees` from any session that doesn't own the worktree, which stopped every implementer subagent.
+
 ### Where a change belongs: Rust, Python or a pack (#71)
 
 Ask what decides the outcome, not which language is handiest. The table says where a change belongs once the skills and hooks call `jig` ([#128](https://github.com/arpydev/jig/issues/128)); until then, the next list says where a new one goes.

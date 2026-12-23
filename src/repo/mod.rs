@@ -154,12 +154,14 @@ impl Settings {
             .get("runData")
             .and_then(Value::as_str)
             .ok_or("no runData in the project settings")?;
-        let path = expand_user(raw);
-        Ok(if path.is_absolute() {
-            path
-        } else {
-            self.main.join(path)
-        })
+        Ok(self.main.join(expand_user(raw)))
+    }
+
+    pub fn worktrees(&self) -> PathBuf {
+        match self.values.get("worktreeFolder").and_then(Value::as_str) {
+            Some(folder) if !folder.is_empty() => self.main.join(expand_user(folder)),
+            _ => PathBuf::from(format!("{}-worktrees", self.main.display())),
+        }
     }
 
     pub fn runs(&self) -> Result<PathBuf, String> {

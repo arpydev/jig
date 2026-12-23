@@ -122,6 +122,13 @@ def pack_checks_problems(s):
     return ['packChecks must be a list of check names, such as ["changelog"]']
 
 
+def worktree_problems(s):
+    meaning = {"worktreeSetup": "the command run in each new worktree",
+               "worktreeFolder": "the folder that holds the worktrees of runs"}
+    return [f"{key} must be {what}" for key, what in meaning.items()
+            if key in s and not (isinstance(s[key], str) and s[key].strip())]
+
+
 def problems(root, s):
     out = [f"missing key: {k}" for k in REQUIRED if k not in s]
     if out:
@@ -142,8 +149,6 @@ def problems(root, s):
     n = s.get("implementers", 1)
     if isinstance(n, bool) or not isinstance(n, int) or n < 1:
         out.append("implementers must be a whole number of 1 or more")
-    if "worktreeSetup" in s and not (isinstance(s["worktreeSetup"], str) and s["worktreeSetup"].strip()):
-        out.append("worktreeSetup must be the command run in each new worktree")
     if "signedOff" in s and not (isinstance(s["signedOff"], str) and s["signedOff"].strip()):
         out.append("signedOff must be the command that exits 0 once a run's ticket is signed off; it gets the run key")
     if "workerAgent" in s:
@@ -162,7 +167,7 @@ def problems(root, s):
                     out.append(f"ratchet: {s['ratchet']} differs from the core's copy; "
                                f"run `ratchet.py install {root} --to {s['ratchet']}`")
     out += [f"docs.{k} is required" for k in ("glossary", "adr") if not s["docs"].get(k)]
-    out += pack_checks_problems(s)
+    out += pack_checks_problems(s) + worktree_problems(s)
     for step, adds in s.get("steps", {}).items():
         if step not in STEPS:
             out.append(f"steps.{step}: unknown step (use one of {', '.join(STEPS)})")
