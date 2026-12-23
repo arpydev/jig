@@ -237,7 +237,7 @@ class Refusals(Repo):
                 self.assertIn("is not a run name", self.refused(name))
 
     def test_wrong_arguments_are_a_usage_error(self):
-        for args in ([], ["a", "b"], ["a", "--jsn"]):
+        for args in ([], ["a", "b"], ["a", "--jsn"], ["--spec"]):
             with self.subTest(args=args):
                 self.assertIn("usage: jig status <run> [--json]", self.refused(*args, code=2))
 
@@ -284,6 +284,11 @@ class Refusals(Repo):
         message = self.refused("bench10")
         self.assertIn("bench10-state.json", message)
         self.assertIn("bench10-implement.json", message)
+        self.assertEqual(json.loads(self.ok([BINARY, "status", "bench10", "--spec", "--json"]))["kind"], "spec")
+
+    def test_asking_for_the_spec_run_never_shows_a_ticket_run(self):
+        self.save("7-implement.json", {"phase": "build", "sessions": []})
+        self.assertIn(f"no run 7 in {self.runs}", self.refused("7", "--spec"))
 
 
 if __name__ == "__main__":

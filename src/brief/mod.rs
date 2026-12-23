@@ -260,7 +260,7 @@ fn check_handoff(cwd: &Path, run: &str) -> Outcome {
 }
 
 fn spec_brief(cwd: &Path, run: &str) -> Outcome {
-    match runs::find(&Settings::load(cwd)?.runs()?, run)? {
+    match runs::spec_first(&Settings::load(cwd)?.runs()?, run)? {
         (Kind::Spec, state) => Ok(format!("{}\n", schedule::brief_next(run, &state))),
         (Kind::Ticket, _) => Err(Failure::Usage),
     }
