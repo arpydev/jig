@@ -9,7 +9,8 @@ A `<session>=<phase>` argument labels that session itself, for a run with no sta
 A session the state doesn't list is "other" (a side or follow-up session); a run with no state, or a session it
 lists without phases, is "unlabelled". Each subagent (<session-id>/subagents/*.jsonl) has its own row under its
 session and counts towards that session's phase. Tokens are read the way timing.py reads them: once per message
-id across every file, with uncached input counted as fresh input alongside cache writes.
+id across every file, with uncached input counted as fresh input alongside cache writes. A session whose stats a
+stage end saved is read from those (stage_stats.py), and a line after the flags says when they stop before its end.
 
 A Codex session (its thread id or rollout path) is read through rollout.py: a model call is a response with a
 token_usage_record, and its subagents' rollouts get ↳ rows. Codex names show a thread id's last 8 characters.
@@ -31,7 +32,7 @@ import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
-import rollout  # noqa: E402
+import stage_stats  # noqa: E402
 import timing  # noqa: E402
 from log import log_lock  # noqa: E402
 
@@ -63,26 +64,16 @@ def phases_of(run_data, run):
     return {s: ", ".join(ran.get(s, [])) or "unlabelled" for s in state.get("sessions", [])}
 
 
-def session_id(path):
-    return rollout.session_of(path)
-
-
-def rows(run_data, run, paths, given=None):
+def rows(run_data, run, sessions, given=None):
     """[row] in the order given, each session followed by its subagents."""
     labels = phases_of(run_data, run)
-    transcripts = []
-    paths = list(dict.fromkeys(paths))
-    for path in paths:
-        sid = session_id(path)
-        label = "unlabelled" if labels is None else labels.get(sid, "other")
-        label = (given or {}).get(sid, label)
-        transcripts.append((path, rollout.label_of(path, True), label, True))
-        for sub in rollout.subagents_not_given(path, paths):
-            transcripts.append((sub, rollout.label_of(sub, False), label, False))
     out = []
-    for (path, name, label, main), tokens in zip(transcripts, timing.tokens_of([t[0] for t in transcripts])):
+    for agent in stage_stats.agents_of(run_data, run, sessions, timing.read_agents):
+        sid, tokens = agent["session"], agent["tokens"]
+        label = "unlabelled" if labels is None else labels.get(sid, "other")
         calls = tokens["calls"]
-        out.append(dict(tokens, name=name, phase=label, main=main, total=timing.total_of(tokens),
+        out.append(dict(tokens, name=agent["name"], phase=(given or {}).get(sid, label), main=agent["main"],
+                        total=timing.total_of(tokens), note=agent.get("note"),
                         average=(tokens["cache_read"] + tokens["cache_write"]) // calls if calls else 0))
     return out
 
@@ -121,6 +112,7 @@ def table(found, threshold):
     out += ["", "| Phase | Tokens | Share |", "|---|---|---|"]
     out += [f"| {phase} | {tokens:,} | {tokens / (total or 1):.0%} |" for phase, tokens in by_phase(found)]
     out += ["", "Flags:"] + ([f"- {f}" for f in flags(found, threshold)] or ["- none"])
+    out += stage_stats.notes(found)
     return "\n".join(out) + "\n"
 
 
@@ -148,9 +140,8 @@ def main(argv):
         a.rsplit("=", 1) if "=" in a and not os.path.isfile(a) else [a, None]
         for a in args
     ]
-    paths = timing.lookups.resolve_transcripts([n[0] for n in named])
-    given = {session_id(p): n[1] for p, n in zip(paths, named) if n[1]}
-    section = table(rows(run_data, run, paths, given), guard_threshold())
+    given = {stage_stats.session_of(session): phase for session, phase in named if phase}
+    section = table(rows(run_data, run, [session for session, _ in named], given), guard_threshold())
     print(section + f"\nWritten to {write(run_data, run, section)}")
 
 

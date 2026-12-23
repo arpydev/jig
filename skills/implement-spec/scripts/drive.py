@@ -48,8 +48,8 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
                                              go or wait, from the ledger's level; a go at level 1
                                              or above is written to the decision log
   drive.py decide <spec> <what> --why <why>  add a line to the decision log
-  drive.py done <spec> <step>                mark a step done; `tickets` and `review` warn while
-                                             the friction log has no rows
+  drive.py done <spec> <step>                mark a step done and save this session's stats;
+                                             `tickets` and `review` warn on an empty friction log
   drive.py skip <spec> <step> --reason <why> mark a step skipped; the reason is required
   drive.py note <spec> <kind> <text>         keep what the next session needs (kind: pr, agreed,
                                              open or ships); `status` prints it
@@ -68,22 +68,19 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
                                              Both draw an HTML page beside the graph; "Show the
                                              developer: <page>" means it is due to them
 
-The `jig` program decides which tickets start, what a report, a checks run and a merge change, and what status and
-briefs say; those seven commands join the session to the run and hand over to it. Without it, they and `start` stop and say
-how to install it.
+The `jig` program decides which tickets start, what a report, a checks run and a merge change, and what status and briefs
+say; those seven commands join the session to the run and hand over to it. Without it, they and `start` stop and say how.
 
 A tickets file is a JSON list of {"id", "title", "blockedBy": [ids], "touches": [paths], "criteria": count}.
-"touches" is the ticket's "Likely to touch" list; tickets whose paths overlap run one after the
-other, and a ticket with no paths runs alone. README.md and GLOSSARY.md don't count as an overlap:
-a conflict there goes to a merger. `tickets --check` warns about empty touches, a bare `tests` or
-`docs` folder, the index files, and more than six acceptance criteria ("criteria" is optional: how many the
-ticket lists).
+"touches" is the ticket's "Likely to touch" list; tickets whose paths overlap run one after the other, and a ticket with
+no paths runs alone. README.md and GLOSSARY.md don't count as an overlap: a conflict there goes to a merger.
+`tickets --check` warns about empty touches, a bare `tests` or `docs` folder, the index files, and more than six
+acceptance criteria ("criteria" is optional: how many the ticket lists).
 
-Files, all in <runData>/runs/: <spec>-state.json (the state), <spec>-agents.md (written from the
-state), <spec>-decisions.md (the decision log), <spec>-checks-<where>.log (full check output),
-<spec>.md (the friction log the retro reads, started by `start`), and <spec>[-<ticket>]-plan.json,
--proof.json, their -plan.html and -proof.html pages, and -pr.md (the diagrams). While a ticket has a plan diagram, `checks` and `merge` fail until
-its proof diagram matches, at every autonomy level.
+Files, all in <runData>/runs/: <spec>-state.json (the state), <spec>-agents.md (written from the state),
+<spec>-decisions.md (the decision log), <spec>-checks-<where>.log (full check output), <spec>.md (the friction log the
+retro reads, started by `start`), and <spec>[-<ticket>]-plan.json, -proof.json, their -plan.html and -proof.html pages,
+and -pr.md (the diagrams). While a ticket has a plan diagram, `checks` and `merge` fail until its proof diagram matches.
 """
 import argparse
 import contextlib
@@ -103,6 +100,7 @@ sys.path[:0] = [HERE, os.path.join(SKILLS, "retro", "scripts")]
 import jig  # noqa: E402
 import log as run_log  # noqa: E402
 import resolve  # noqa: E402
+import stage_stats  # noqa: E402
 import ticket_file  # noqa: E402
 from log import log_lock  # noqa: E402
 
@@ -750,9 +748,6 @@ def main(argv):
     c.add_argument("spec")
     c.add_argument("what")
     c.add_argument("--why", required=True)
-    c = sub.add_parser("done")
-    c.add_argument("spec")
-    c.add_argument("step")
     c = sub.add_parser("note")
     c.add_argument("spec")
     c.add_argument("kind")
@@ -764,9 +759,10 @@ def main(argv):
     c.add_argument("second")
     c.add_argument("--ticket")
     c.add_argument("--kind")
-    c = sub.add_parser("skip")
-    c.add_argument("spec")
-    c.add_argument("step")
+    for name in ("done", "skip"):
+        c = sub.add_parser(name)
+        c.add_argument("spec")
+        c.add_argument("step")
     c.add_argument("--reason", required=True)
     args = p.parse_args(argv, argparse.Namespace(after_dashes=argv[4:] if argv[3:4] == ["--"] else []))
     if args.cmd == "tickets":
@@ -781,6 +777,8 @@ def main(argv):
         return dispatch(run, args)
     with holding(run, lock_files(run, args.cmd)):
         dispatch(run, args)
+    if args.cmd == "done":
+        stage_stats.save(run.state_path, run.session)
 
 
 def lock_files(run, cmd):

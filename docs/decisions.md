@@ -215,9 +215,24 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 - `drive.py started`, `red`, `note`, `done`, `skip`, `diagram` and `cleanup` change the state under the run's lock, from the read to the save, and keep fields they don't know. `cleanup` takes each worktree's lock first.
 - `drive.py gate` and `decide` ask the ledger and write the decision log, and change no state. `jig merge` calls them, so the gate and the log each have one owner.
 - `checks.py` and `compare.mjs` report; `jig` decides.
-- `stage.py` owns single-ticket stages, which have a state file of their own.
+- `stage.py` owns single-ticket stages, which have a state file of their own. It takes the run's lock only for a save, to keep the [stats](#a-stage-end-saves-its-sessions-stats-93) saved since it read the state.
 
 **Why:** Git and the state file can't change together. The old merge committed, checked and then saved, so a kill in between stranded the ticket, and its undo was a hard reset of whatever was there.
+
+### A stage end saves its session's stats (#93)
+
+`stage.py advance`, `reopen` and `finish`, and `drive.py done`, end by saving the calling session's tokens and timing in the run's state. `timing.py` and `cost.py` read those first, and the transcript of any session with none, so one run can mix both. Python does this, in the retro's `stage_stats.py`: it collects evidence and decides nothing.
+
+- **An entry covers one session from its start,** with its subagents, on either host. A later stage end replaces it, so a session that spans several stages has one entry and is never counted twice. A run's other sessions each save their own. One that never ended a stage is read from its transcript.
+- **The readers are the retro's own.** `timing.py` reads the transcripts as before, and what it found is saved before it is added up, so the reports come out the same. The run's other transcripts are read too, because a message a forked session repeats counts once.
+- **It holds times, token counts, call IDs, and tool, script and step names.** No prompt, command or result. An agent's calls are packed into one string: the stage guard parses every run's state on each tool call.
+- **The run's lock is not held while transcripts are read.** The state is read again before the save.
+- **Nothing here stops a stage.** The stage has already ended. The transcripts are read in a separate process with a 30-second limit, and any failure is one warning.
+- **Stats can stop short.** A session goes on after its last stage end. The timing and cost reports say by how much, or that there is no transcript to tell.
+- Lookups list commands and paths, and grading needs evidence, so both still need the transcripts.
+- `stats` is optional and `jig` keeps it, so the run format stays 1.
+
+**Why:** a transcript belongs to the host, which can move, change or delete it. The run's record is ours.
 
 ### A run's worktrees go beside the repository (#129)
 

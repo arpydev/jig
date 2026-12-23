@@ -1,29 +1,23 @@
 #!/usr/bin/env python3
 """Show where a run's time went: each tool call timed from its transcripts, by agent, script, phase and lane.
 
-Usage:
-  python3 -I timing.py <runData> <run> <session id or .jsonl> [...]   # one run, oldest first
+Usage: python3 -I timing.py <runData> <run> <session id or .jsonl> [...]   # one run, oldest first
 
-Each call is timed from its tool_use to its tool_result. A background Bash or Agent call runs to its last
-task notification in any of the run's sessions, is marked background and isn't added to the time of the agent
-that waited on it. Every interval falls in one lane: model (from a result or message to the next call or
-reply), script (a Bash call that runs a workflow script, labelled by its first), tool (any other call) or
-developer (from Claude's last message to the developer's reply, main sessions only). Intervals over 30
-minutes are idle gaps, left out. Subagents are the transcripts in <session-id>/subagents/, linked to the
-Agent call that started them by the toolUseId in their .meta.json; that Agent call is left out of the lane
-totals and the slowest labels, since its time is the subagent's own calls.
-A Codex rollout reads the same through rollout.py (an `exec` is a Bash call); its subagents are the rollouts naming
-its thread as parent, with no swimlane parent.
+A session whose stats a stage end saved is read from those (stage_stats.py), any other from its transcript. Each
+call is timed from its tool_use to its tool_result. A background Bash or Agent call runs to its last task
+notification in any of the run's sessions, is marked background and isn't added to the time of the agent that waited
+on it. Every interval falls in one lane: model (from a result or message to the next call or reply), script (a Bash
+call that runs a workflow script, labelled by its first), tool (any other call) or developer (from Claude's last
+message to the developer's reply, main sessions only). Intervals over 30 minutes are idle gaps, left out. Subagents
+are the transcripts in <session-id>/subagents/, linked to the Agent call that started them by the toolUseId in their
+.meta.json; that Agent call is left out of the lane totals and the slowest labels, since its time is the subagent's
+own calls. A Codex rollout reads the same through rollout.py (an `exec` is a Bash call); its subagents are the
+rollouts naming its thread as parent, with no swimlane parent.
 
-It writes <runData>/runs/<run>-timing.html (one self-contained page: a swimlane per agent, bars by phase
-and by script and subcommand, and the trend across runs), puts the run's line in <runData>/timing.jsonl
-(a rerun replaces it), and prints the five slowest script and tool labels and any script and subcommand
-flagged by flags(). Phases end at each `drive.py done <step>` call; a run without them is split at each
-developer message.
-
-It also reads each agent's token usage (the usage on assistant entries, once per message id across every file,
-so a forked session's repeated history counts once) and adds the totals to the line, the page, the summary and
-the median flag.
+It writes <runData>/runs/<run>-timing.html (one page: a swimlane per agent, bars by phase and by script, and the trend
+across runs), puts the run's line in <runData>/timing.jsonl (a rerun replaces it), and prints the five slowest labels
+and any script flagged by flags(). Phases end at each `drive.py done <step>` call; a run without them is split at each
+developer message. Tokens count once per message id across every file, so a fork's repeated history counts once.
 
 Labels are only a tool name or a script and subcommand: never command text, paths or results.
 """
@@ -38,6 +32,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 import lookups  # noqa: E402
 import rollout  # noqa: E402
+import stage_stats  # noqa: E402
 
 LANES = ("model", "script", "tool", "developer")
 KINDS = ("cache_read", "cache_write", "output")
@@ -96,9 +91,9 @@ def whole_messages(events, tool_messages):
     return out
 
 
-def agent_calls(scanned, scripts, main, notified):
-    """One scanned transcript's timed intervals in order, the step each `drive.py done` call marks, and the
-    times of its developer messages. notified holds the last task notification of the whole run by id."""
+def agent_calls(scanned, scripts, main, notified, now=None):
+    """One scanned transcript's timed intervals in order, the step each `drive.py done` call marks, and the times of its
+    developer messages. notified: the run's last task notification by id. A `done` call with no result yet ends now."""
     events, calls, _, spend = scanned
     out, prev, last_assistant, steps, messages = [], None, None, {}, []
     for kind, value, at in whole_messages(events, spend["tool messages"]):
@@ -114,13 +109,13 @@ def agent_calls(scanned, scripts, main, notified):
         if kind == "call":
             name, tool_input = calls[value]
             lane, label = label_of(name, tool_input, scripts)
-            end = spend["ends"].get(value)
+            step = step_of((tool_input or {}).get("command", "")) if name == "Bash" else None
+            end = spend["ends"].get(value) or (now if step else None)
             background = bool((tool_input or {}).get("run_in_background"))
             if background:
                 ends = [notified.get(key) for key in (value, spend["task ids"].get(value))]
                 end = max((at for at in ends if at), default=end)
             out.append(interval(lane, label, at, end, background, value))
-            step = step_of((tool_input or {}).get("command", "")) if name == "Bash" else None
             if step:
                 steps[value] = step
         if kind in ("call", "reply"):
@@ -235,9 +230,7 @@ def tokens_of(transcripts):
     seen, rows = set(), {}
     for transcript in sorted(set(transcripts), key=lambda path: (started(path), path)):
         messages = read_usage(transcript)
-        carried = None
-        own = []
-        leading = True
+        carried, own, leading = None, [], True
         for key, usage in messages.items():
             if key in seen:
                 if leading:
@@ -253,23 +246,33 @@ def tokens_of(transcripts):
     return [rows[transcript] for transcript in transcripts]
 
 
-def analyse(paths, scripts=None):
+def read_agents(paths, scripts=None, now=None):
+    """What each session and subagent did, read from the sessions' transcripts."""
     scripts = lookups.workflow_scripts(lookups.skill_roots()) if scripts is None else scripts
     paths = list(dict.fromkeys(paths))
-    transcripts = [(t, main) for path in paths for t, main in [(path, True)] + [
-        (sub, False) for sub in rollout.subagents_not_given(path, paths)]]
+    transcripts = [(t, path) for path in paths for t in [path, *rollout.subagents_not_given(path, paths)]]
     scanned = {t: lookups.scan([t]) for t, _ in transcripts}
     notified = {}
     for _, _, _, spend in scanned.values():
         for key, at in spend["notified"].items():
             notified[key] = max(at, notified.get(key, at))
     agents = []
-    for transcript, main in transcripts:
-        calls, steps, messages = agent_calls(scanned[transcript], scripts, main, notified)
+    for transcript, path in transcripts:
+        main, last = transcript == path, scanned[transcript][3]["last"]
+        calls, steps, messages = agent_calls(scanned[transcript], scripts, main, notified, now)
         agents.append({"name": rollout.label_of(transcript, main), "parent": None if main else read_meta(transcript),
-                       "calls": calls, "steps": steps, "messages": messages, "main": main})
+                       "calls": calls, "steps": steps, "messages": messages, "main": main, "last": last,
+                       "id": rollout.session_of(transcript), "session": rollout.session_of(path)})
     for a, row in zip(agents, tokens_of([t for t, _ in transcripts])):
         a["tokens"] = row
+    return agents
+
+
+def analyse(paths, scripts=None):
+    return totals(read_agents(paths, scripts))
+
+
+def totals(agents):
     owner = {c["id"]: a["name"] for a in agents for c in a["calls"] if c["id"]}
     for a in agents:
         if a["parent"]:
@@ -428,8 +431,7 @@ def token_flags(line, lines):
 
 def biggest_spenders(found, count=5):
     """[(agent, tokens)] for the agents that used the most tokens, over all kinds."""
-    rows = [(a["name"], total_of(a["tokens"])) for a in found["agents"]]
-    return sorted(rows, key=lambda row: (-row[1], row[0]))[:count]
+    return sorted([(a["name"], total_of(a["tokens"])) for a in found["agents"]], key=lambda row: (-row[1], row[0]))[:count]
 
 
 def slowest(found, count=5):
@@ -443,10 +445,9 @@ def summary(run, found, line, lines, page):
     out = [f"Run {run}: {line['minutes']} minutes ({lanes}). Page: {page}", "", "Slowest:"]
     for i, (label, row) in enumerate(slowest(found), 1):
         out.append(f"  {i}. {label}: {row['seconds']:.0f} s, {row['calls']} time{'s' if row['calls'] != 1 else ''}")
-    flagged = flags(line, lines)
     out += ["", f"Slower than usual ({FLAG_RATIO - 1:.0%} or more above the median of the last {HISTORY} runs that "
                 "used it):"]
-    out += [f"  {name}: {per_call:.1f} s per call against {usual:.1f} s" for name, per_call, usual in flagged] or ["  none"]
+    out += [f"  {name}: {per_call:.1f} s per call against {usual:.1f} s" for name, per_call, usual in flags(line, lines)] or ["  none"]
     all_tokens = sum(total_of(a["tokens"]) for a in found["agents"]) or 1
     out += ["", "Biggest token spenders:"]
     out += [f"  {i}. {name}: {tokens:,} tokens ({tokens / all_tokens:.0%})"
@@ -461,7 +462,7 @@ def summary(run, found, line, lines, page):
     out += ["", "Orchestrating sessions:"] + (sessions or ["  none"])
     out += ["", f"More tokens than usual ({FLAG_RATIO - 1:.0%} or more above the median of the last {HISTORY} runs):"]
     out += [f"  {name}: {value:,} against {usual:,.0f}" for name, value, usual in token_flags(line, lines)] or ["  none"]
-    return "\n".join(out)
+    return "\n".join(out + stage_stats.notes(found["agents"]))
 
 
 CSS = """
@@ -668,7 +669,7 @@ def render(run, found, line, lines):
                    for name, v in sorted(found["scripts"].items(), key=lambda kv: -kv[1]["seconds"])]
     parts = [
         f"<h1>Where run {esc(run)}'s time went</h1>",
-        "<p>From the run's transcripts. Idle gaps over 30 minutes are left out. Lane minutes leave out "
+        "<p>From the run's saved stats and transcripts. Idle gaps over 30 minutes are left out. Lane minutes leave out "
         "background calls, which are drawn as outlines.</p>",
         '<div class="tiles">' + "".join(f'<div class="tile"><span class="value">{v}</span>'
                                          f'<span class="label">{esc(k)}</span></div>' for k, v in tiles) + "</div>",
@@ -687,9 +688,8 @@ def render(run, found, line, lines):
 def main(argv):
     if len(argv) < 3:
         sys.exit("Usage: timing.py <runData> <run> <session id or .jsonl> [...]")
-    run_data, run, paths = os.path.expanduser(argv[0]), argv[1], argv[2:]
-    paths = lookups.resolve_transcripts(paths)
-    found = analyse(paths)
+    run_data, run = os.path.expanduser(argv[0]), argv[1]
+    found = totals(stage_stats.agents_of(run_data, run, argv[2:], read_agents))
     line = line_for(run, found, skill_of(run_data, run))
     lines = record(os.path.join(run_data, "timing.jsonl"), line)
     page = os.path.join(run_data, "runs", f"{run}-timing.html")

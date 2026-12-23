@@ -102,7 +102,7 @@ def workflow_scripts(roots):
 
 
 ADD_PARSER = re.compile(r"""add_parser\(\s*["']([\w-]+)["']""")
-ADD_PARSER_LOOP = re.compile(r"""for\s+(\w+)\s+in\s+[(\[]([^)\]]*)[)\]]\s*:\s*\n\s*\w+\.add_parser\(\1\b""")
+ADD_PARSER_LOOP = re.compile(r"""for\s+(\w+)\s+in\s+[(\[]([^)\]]*)[)\]]\s*:\s*\n\s*(?:\w+\s*=\s*)?\w+\.add_parser\(\1\b""")
 QUOTED = re.compile(r"""["']([\w-]+)["']""")
 
 
