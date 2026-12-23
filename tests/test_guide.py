@@ -13,7 +13,8 @@ GUIDE = os.path.join(CORE, "docs", "guide.md")
 SETTINGS = os.path.join(CORE, "skills", "setup-workflow", "scripts", "settings.py")
 KNOWN_ANCHORS = ["aims", "credits", "the-loop", "adding-a-skill", "install", "check-the-guards", "update",
                  "set-up-a-repository", "step-additions", "the-core-skills-today", "grading-and-autonomy", "packs"]
-ENTRY_POINTS = ["install.sh", "update.sh", "uninstall.sh", "scripts/doctor.py", "settings.py check"]
+ENTRY_POINTS = ["install.sh", "update.sh", "uninstall.sh", "scripts/doctor.py", "settings.py check",
+                "upgrade.py"]
 UNRELEASED = ["#73", "#77", "#79", "#80", "#69"]
 LINK = re.compile(r"(?:docs/)?guide\.md#([\w-]+)|/guide/#([\w-]+)")
 SKIP_SUFFIXES = (".lock", ".png", ".ico", ".svg", ".woff2")
@@ -85,6 +86,30 @@ class Anchors(unittest.TestCase):
                 if a not in have:
                     broken.append(f"{path}: #{a}")
         self.assertEqual(broken, [], "links to guide sections that do not exist")
+
+    def test_every_place_an_agent_starts_from_links_the_upgrade_walkthrough(self):
+        starts = ["README.md", "AGENTS.md", "CLAUDE.md", "scripts/upgrade.py"]
+        missing = [p for p in starts if "docs/guide.md#upgrade-from-v190" not in read(os.path.join(CORE, p))]
+        self.assertEqual(missing, [])
+        self.assertIn("(#upgrade-from-v190)", section(guide_text(), "Start here"))
+
+    def test_the_upgrade_walkthrough_covers_each_stop_and_what_the_script_cannot_see(self):
+        text = guide_text().split("### Upgrade from v1.9.0\n")[1].split("\n### ")[0]
+        rows = [r.split("|")[1:3] for r in text.splitlines() if r.startswith("| ")]
+        for stop, fix in (("guards fail their check", "disableAllHooks"), ("install is incomplete", "install.sh"),
+                          ("run is not finished", "move the file"), ("settings.json", "Fix it"),
+                          ("saved plan is damaged", "checkout v1.9.0")):
+            matching = [does for says, does in rows if stop in says]
+            self.assertEqual(len(matching), 1, stop)
+            self.assertIn(fix, matching[0], stop)
+        self.assertRegex(text, r"`runData`[^\n]*outside `~/\.jig/runs`")
+        self.assertRegex(text, r"part-way[^\n]*going back[^\n]*run")
+        self.assertRegex(text, r"checkout main[^\n]*update\.sh")
+
+    def test_both_lists_of_what_jig_does_have_merges(self):
+        lists = [line for line in guide_text().splitlines() if "`implement` and `implement-spec` skills" in line]
+        self.assertEqual(len(lists), 2)
+        self.assertEqual([line for line in lists if not re.search(r"\bmerges\b", line)], [])
 
     def test_every_in_page_link_resolves(self):
         text = guide_text()
@@ -175,6 +200,7 @@ class FailurePointers(unittest.TestCase):
             "update.sh": [os.path.join(CORE, "update.sh"), "--bogus"],
             "uninstall.sh": [os.path.join(CORE, "uninstall.sh"), "--bogus"],
             "doctor.py": [sys.executable, doctor, "--bogus"],
+            "upgrade.py": [sys.executable, os.path.join(CORE, "scripts", "upgrade.py"), "preview"],
             "settings.py check": [sys.executable, SETTINGS, "check", "--repo", "."],
         }
         for name, cmd in failures.items():

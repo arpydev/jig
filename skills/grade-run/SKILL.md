@@ -33,6 +33,8 @@ Run data (the prompt as sent, the grade report, the raw review) goes in `<runDat
 
 Rendered transcripts stay in the session scratchpad. They are never committed.
 
+A run's state also holds saved stats: tokens and timing per session. The friction log's `## Cost` section is where the grader sees them. They are figures, not evidence: a session whose transcript is gone can't be graded from them.
+
 1. Transcript.
    - For an interactive implement run with Codex sessions, run `python3 -I scripts/transcript.py --run <run> > <scratchpad>/<run>-transcript.txt` from the project using the absolute path to this skill's script. It reads the ordered sessions and hosts from the run state and finds each original transcript under `CODEX_HOME` or `CLAUDE_HOME`. Stop on missing or ambiguous evidence. Claude starts the independent grader and records its handback. Codex never grades its own run.
    - Interactive on Claude only, or without a run state: a run can span several sessions, listed on the `Sessions:` line of its friction log. Each one is `~/.claude/projects/<project>/<session-id>.jsonl`. Render them all, oldest first, into one file: `python3 -I scripts/transcript.py <file1> <file2> … > <scratchpad>/<run>-transcript.txt`. A Codex thread's file is `~/.codex/sessions/YYYY/MM/DD/rollout-*-<thread id>.jsonl`; `transcript.py` detects it and labels its lines `[DEVELOPER]`, `[CODEX]`, `[TOOL CALL] exec` and `[TOOL RESULT]`.

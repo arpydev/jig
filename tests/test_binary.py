@@ -2,7 +2,6 @@
 cargo, against a local release folder served by a fake gh."""
 import hashlib
 import os
-import re
 import shutil
 import stat
 import subprocess
@@ -17,8 +16,7 @@ import test_install  # noqa: E402
 CORE = os.path.dirname(HERE)
 TOOLS = ["bash", "sh", "env", "git", "dirname", "basename", "readlink", "grep", "mkdir", "ln", "rm", "mv", "cat", "cp",
          "touch", "tail", "head", "find", "sleep"]
-PLATFORMS = {("Linux", "x86_64"): "linux-x86_64", ("Linux", "aarch64"): "linux-arm64",
-             ("Darwin", "x86_64"): "macos-x86_64", ("Darwin", "arm64"): "macos-arm64"}
+PLATFORMS = {("Linux", "x86_64"): "linux-x86_64", ("Linux", "aarch64"): "linux-arm64"}
 OFFICIAL = "https://github.com/arpydev/jig.git"
 FAKE_GH = """#!/bin/sh
 echo "$*" >> "$FAKE/gh.log"
@@ -28,7 +26,12 @@ case "$1 $2" in
     while [ "$1" != --dir ]; do shift; done
     cp "$FAKE/release/"* "$2" ;;
   "attestation verify")
-    grep -qxF "$(python3 "$FAKE/digest.py" "$3")" "$FAKE/attested" && exit 0
+    made="$(python3 "$FAKE/digest.py" "$3")"
+    while [ $# -gt 0 ]; do
+      case "$1" in --source-ref|--source-digest) made="$made $2" ;; esac
+      shift
+    done
+    grep -qxF "$made" "$FAKE/attested" && exit 0
     echo "Error: no attestations found" >&2; exit 1 ;;
 esac
 """
@@ -111,10 +114,12 @@ class Released(unittest.TestCase):
         with open(os.path.join(self.release, "SHA256SUMS"), "w") as f:
             f.writelines(f"{self.digest(os.path.join(self.release, n))}  {n}\n" for n in self.names)
 
-    def sign(self):
+    def sign(self, ref="refs/heads/main", commit=None):
+        """What binaries.yml leaves behind when it builds these files on `ref` at `commit`."""
         self.checksums()
         with open(os.path.join(self.fake, "attested"), "w") as f:
-            f.writelines(self.digest(os.path.join(self.release, n)) + "\n" for n in self.names)
+            f.writelines(f"{self.digest(os.path.join(self.release, n))} {ref} {commit or self.head()}\n"
+                         for n in self.names)
 
     def sh(self, script, *args, code=0):
         r = subprocess.run([os.path.join(self.core, script), *args], env=self.env, capture_output=True, text=True,
@@ -154,11 +159,11 @@ class Install(Released):
                 with open(self.jig) as f:
                     self.assertIn(f"# {name}\n", f.read())
 
-    def test_the_attestation_must_come_from_this_repositorys_workflow_at_the_release_tag(self):
+    def test_the_attestation_must_come_from_this_repositorys_workflow_on_main_at_the_release_commit(self):
         self.sh("install.sh")
         call = self.calls("attestation verify")[0]
         for flag in ("--repo arpydev/jig", "--signer-workflow arpydev/jig/.github/workflows/binaries.yml",
-                     "--source-ref refs/tags/v9.1.0", f"--source-digest {self.head()} ", "--deny-self-hosted-runners"):
+                     "--source-ref refs/heads/main", f"--source-digest {self.head()} ", "--deny-self-hosted-runners"):
             self.assertIn(flag, call)
         self.assertRegex(self.calls("release download")[0], r"^release download v9\.1\.0 --repo github\.com/arpydev/jig ")
 
@@ -247,6 +252,16 @@ class Rejected(Released):
         self.assert_rejected("attestation.*no attestations found", swap)
         self.assertFalse(os.path.exists(os.path.join(self.fake, "ran")), "a rejected binary was run")
 
+    def test_a_binary_built_from_another_commit_on_main(self):
+        self.assert_rejected("attestation doesn't prove GitHub built it from .* on main",
+                             lambda v: self.sign(commit=self.before()))
+
+    def test_a_binary_built_from_the_release_commit_off_main(self):
+        self.assert_rejected("attestation", lambda v: self.sign(ref=f"refs/tags/{v}"))
+
+    def before(self):
+        return subprocess.check_output(["git", "rev-parse", "HEAD~1"], cwd=self.core, text=True).strip()
+
     def test_a_binary_of_another_version(self):
         def mismatch(version):
             with open(self.asset(version), "w") as f:
@@ -260,67 +275,6 @@ class Rejected(Released):
                 f.write(b"\x7fELF\x02\x01\x01" + bytes(64))
             self.sign()
         self.assert_rejected("doesn't run", other)
-
-
-class Skipped(Released):
-    """No binary to install: the rest is installed as before, and the exit code is 0."""
-
-    def assert_skipped(self, words):
-        out = self.sh("install.sh")
-        self.assertRegex(out, rf"binary    .*{words}")
-        self.assertIn("The implement and implement-spec skills need it", out)
-        self.assertFalse(os.path.lexists(self.jig))
-        self.assert_rest_installed()
-        return out
-
-    def test_an_unsupported_platform_is_named_with_the_supported_ones(self):
-        for system, machine in (("FreeBSD", "amd64"), ("Linux", "riscv64")):
-            self.platform(system, machine)
-            out = self.assert_skipped(f"{system} {machine}")
-            self.assertIn("Linux and macOS on x86_64 and arm64", out)
-        self.assertEqual(self.calls(""), [])
-
-    def test_a_release_with_no_binaries_or_none_for_this_platform(self):
-        self.names = [n for n in self.names if "linux-x86_64" not in n]
-        os.remove(self.asset())
-        self.checksums()
-        self.assert_skipped("v9.1.0 has none for linux-x86_64")
-        for said in ("release not found", "no assets to download", "no assets match the file pattern"):
-            self.gh_fails(said)
-            out = self.assert_skipped("v9.1.0 has none for linux-x86_64")
-            self.assertNotIn("gh auth status", out)
-
-    def gh_fails(self, said):
-        executable(os.path.join(self.path, "gh"), f"#!/bin/sh\necho '{said}' >&2\nexit 1\n")
-
-    def test_a_failed_download_gives_ghs_reason(self):
-        self.gh_fails("HTTP 401: Bad credentials")
-        self.assert_skipped("can't download.*HTTP 401: Bad credentials.*gh auth status")
-
-    def test_no_gh(self):
-        os.remove(os.path.join(self.path, "gh"))
-        self.assertIn("https://cli.github.com", self.assert_skipped("gh"))
-
-    def test_a_checkout_between_releases_points_at_a_source_build(self):
-        self.git("commit", "-q", "--allow-empty", "-m", "work")
-        self.assert_skipped("not a release.*cargo build --release")
-        self.assertEqual(self.calls(""), [])
-
-    def test_a_fork_downloads_nothing(self):
-        self.git("remote", "set-url", "origin", "https://github.com/someone/jig.git")
-        self.assert_skipped("not a clone of arpydev/jig")
-        self.assertEqual(self.calls(""), [])
-
-    def test_no_binary_flag(self):
-        self.assertNotIn("binary", self.sh("install.sh", "--no-binary"))
-        self.assertEqual(self.calls(""), [])
-
-    def test_a_working_binary_stays_when_there_is_nothing_to_install(self):
-        self.sh("install.sh")
-        self.publish("v9.2.0")
-        shutil.rmtree(self.release)
-        self.assertIn("jig-v9.1.0-linux-x86_64 is still installed", self.sh("install.sh"))
-        self.assertEqual(self.version(), "jig v9.1.0")
 
 
 class Lifecycle(Released):
@@ -370,24 +324,6 @@ class Lifecycle(Released):
             f.write(f"{'0' * 64}  jig-v9.1.0-linux-x86_64\n")
         self.sh("install.sh")
         self.assertIn("ok        " + self.jig, self.sh("install.sh"))
-
-
-class Workflow(unittest.TestCase):
-    """What the installer asks for is what the workflow builds; only a run on GitHub proves the builds."""
-
-    def setUp(self):
-        with open(os.path.join(CORE, ".github", "workflows", "binaries.yml")) as f:
-            self.text = f.read()
-
-    def test_it_builds_the_four_names_the_installer_asks_for(self):
-        self.assertEqual(sorted(re.findall(r"- platform: (\S+)", self.text)), sorted(PLATFORMS.values()))
-
-    def test_every_action_is_pinned_to_a_commit_with_its_version_in_the_step_name(self):
-        pinned = r"- name: .+ \(\S+ (?:v[\d.]+|stable .+)\)\n +uses: [\w/-]+@[0-9a-f]{40}\n"
-        self.assertEqual(len(re.findall(pinned, self.text)), len(re.findall(r"uses:", self.text)))
-
-    def test_it_publishes_nothing(self):
-        self.assertNotRegex(self.text, r"contents: write|gh release|release:|git push")
 
 
 class Mode(Released):

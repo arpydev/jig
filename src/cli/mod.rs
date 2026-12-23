@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const HIDDEN: &str = "bench-";
-const SKILLS_MAY_NEED: u32 = 1;
+const SKILLS_MAY_NEED: u32 = 3;
 const VERSION: &str = match option_env!("JIG_VERSION") {
     Some(version) => version,
     None => "built from source",
@@ -13,6 +13,28 @@ const VERSION: &str = match option_env!("JIG_VERSION") {
 pub enum Failure {
     Usage,
     Stopped(u8, String),
+    Answered {
+        code: u8,
+        out: String,
+        message: String,
+    },
+}
+
+#[derive(Debug, PartialEq)]
+struct Stop {
+    code: u8,
+    out: String,
+    message: String,
+}
+
+impl Stop {
+    fn new(code: u8, message: String) -> Stop {
+        Stop {
+            code,
+            out: String::new(),
+            message,
+        }
+    }
 }
 
 impl From<String> for Failure {
@@ -56,7 +78,14 @@ fn meets(needs: &str) -> bool {
         .is_ok_and(|number: u32| number <= SKILLS_MAY_NEED)
 }
 
-fn dispatch(commands: &[Command], cwd: &Path, args: &[String]) -> Result<String, (u8, String)> {
+pub fn say(text: &str) -> Result<(), String> {
+    let mut out = std::io::stdout();
+    out.write_all(text.as_bytes())
+        .and_then(|()| out.flush())
+        .map_err(|e| format!("can't print the result: {e}"))
+}
+
+fn dispatch(commands: &[Command], cwd: &Path, args: &[String]) -> Result<String, Stop> {
     if let [flag, needs, rest @ ..] = args {
         if flag == "--needs" && meets(needs) {
             return dispatch(commands, cwd, rest);
@@ -72,30 +101,31 @@ fn dispatch(commands: &[Command], cwd: &Path, args: &[String]) -> Result<String,
         .first()
         .and_then(|name| commands.iter().find(|c| c.name == name))
     else {
-        return Err((2, help(commands).trim_end().to_string()));
+        return Err(Stop::new(2, help(commands).trim_end().to_string()));
     };
     if asks_for_help(args.get(1)) {
         return Ok(format!("usage: {}\n{}\n", command.usage(), command.about));
     }
     (command.run)(cwd, &args[1..]).map_err(|failure| match failure {
-        Failure::Usage => (2, format!("usage: {}", command.usage())),
-        Failure::Stopped(code, message) => (code, message),
+        Failure::Usage => Stop::new(2, format!("usage: {}", command.usage())),
+        Failure::Stopped(code, message) => Stop::new(code, message),
+        Failure::Answered { code, out, message } => Stop { code, out, message },
     })
 }
 
 pub fn main(commands: &[Command]) -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = std::env::current_dir()
-        .map_err(|e| (1, format!("can't read the current folder: {e}")))
+        .map_err(|e| Stop::new(1, format!("can't read the current folder: {e}")))
         .and_then(|cwd| dispatch(commands, &cwd, &args));
     match result {
-        Ok(text) => match std::io::stdout().write_all(text.as_bytes()) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(_) => ExitCode::FAILURE,
-        },
-        Err((code, message)) => {
-            eprintln!("{message}");
-            ExitCode::from(code)
+        Ok(text) => say(&text).map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS),
+        Err(stop) => {
+            let _ = say(&stop.out);
+            if !stop.message.is_empty() {
+                eprintln!("{}", stop.message);
+            }
+            ExitCode::from(stop.code)
         }
     }
 }
@@ -127,7 +157,10 @@ mod tests {
 
     fn call(args: &[&str]) -> Result<String, (u8, String)> {
         let args: Vec<String> = args.iter().map(ToString::to_string).collect();
-        dispatch(COMMANDS, Path::new("/"), &args)
+        dispatch(COMMANDS, Path::new("/"), &args).map_err(|stop| {
+            assert_eq!(stop.out, "");
+            (stop.code, stop.message)
+        })
     }
 
     #[test]
@@ -139,8 +172,8 @@ mod tests {
 
     #[test]
     fn a_need_it_meets_runs_the_command_and_one_it_does_not_gets_the_help_an_older_one_gives() {
-        assert_eq!(call(&["--needs", "1", "echo", "hi"]), Ok("hi".to_string()));
-        for needs in ["2", "", "x"] {
+        assert_eq!(call(&["--needs", "3", "echo", "hi"]), Ok("hi".to_string()));
+        for needs in ["4", "", "x"] {
             assert_eq!(call(&["--needs", needs, "echo", "hi"]), call(&["nosuch"]));
         }
     }

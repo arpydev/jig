@@ -14,10 +14,10 @@ Usage (run from the repository, or pass --repo):
   stage.py finish  <ticket>          at the end of the retro: close the run
 Options: --session <id> (default JIG_SESSION_ID, then CLAUDE_CODE_SESSION_ID), --repo <path> (default the current folder).
 
-The criteria and what is done live in the run's state, the plan in <ticket>-plan.md, and only decisions and open
-questions in the handoff. The `jig` program builds the brief from them and checks the handoff; without it, the
-commands that need it stop and say how to install it. A brief over the size limit is refused; `--oversized` on
-start, advance, check or reopen accepts it when the developer says so.
+The criteria and what is done live in the run's state, the plan in <ticket>-plan.md, and only decisions and open questions
+in the handoff. The `jig` program builds the brief from them and checks the handoff; without it, the commands that need it
+stop and say how to install it. A brief over the size limit is refused; `--oversized` accepts it when the developer says so.
+advance, reopen and finish end by saving this session's tokens and timing in the state (retro's stage_stats.py).
 
 Stages: A = grill, plan; B = build; C = deploy, verify; D = review, retro. Moving forward into a
 new stage needs the handoff written first (it must pass `check` for the new phase and be newer than
@@ -78,6 +78,7 @@ sys.path.insert(0, os.path.join(SKILLS, "retro", "scripts"))
 import log as run_log  # noqa: E402
 import policy  # noqa: E402
 import resolve  # noqa: E402
+import stage_stats  # noqa: E402
 sys.path.insert(0, os.path.join(SKILLS, "implement-spec", "scripts"))
 import jig  # noqa: E402
 sys.path.insert(0, HERE)
@@ -145,10 +146,7 @@ class Run:
 
     def save(self, state):
         os.makedirs(self.runs, exist_ok=True)
-        tmp = self.state_path + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(state, f, indent=2)
-        os.replace(tmp, self.state_path)
+        stage_stats.keep_stats(self.state_path, state)
 
 
 def place_text(state):
@@ -671,6 +669,8 @@ def dispatch(a, reasons):
         cmd_check(run)
     else:
         cmd_stay(run, a.session)
+    if a.command in ("advance", "reopen", "finish"):
+        stage_stats.save(run.state_path, a.session)
 
 
 if __name__ == "__main__":

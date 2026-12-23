@@ -1,5 +1,4 @@
-use super::{agents, session};
-use crate::runs;
+use super::{agents, session, spec};
 use serde_json::Value;
 use std::fs::{self, File};
 use std::io::{self, Write as _};
@@ -12,34 +11,38 @@ pub struct Locked {
     run: String,
 }
 
-pub fn replace(path: &Path, text: &str) -> io::Result<()> {
+pub fn replace(path: &Path, text: impl AsRef<[u8]>) -> io::Result<()> {
     let mut name = path.as_os_str().to_owned();
     name.push(".tmp");
     let mut file = File::create(&name)?;
-    file.write_all(text.as_bytes())?;
+    file.write_all(text.as_ref())?;
     file.sync_all()?;
     fs::rename(&name, path)
 }
 
+pub fn lock(folder: &Path, name: &str) -> Result<File, String> {
+    let path = folder.join(name);
+    File::options()
+        .append(true)
+        .create(true)
+        .open(&path)
+        .and_then(|file| file.lock().map(|()| file))
+        .map_err(|e| format!("can't lock {}: {e}", path.display()))
+}
+
 impl Locked {
     pub fn open(folder: &Path, run: &str) -> Result<Locked, String> {
-        runs::spec(folder, run)?;
-        let path = folder.join(format!("{run}-state.lock"));
-        let lock = File::options()
-            .append(true)
-            .create(true)
-            .open(&path)
-            .and_then(|file| file.lock().map(|()| file))
-            .map_err(|e| format!("can't lock {}: {e}", path.display()))?;
+        spec(folder, run)?;
+        let lock = lock(folder, &format!("{run}-state.lock"))?;
         Ok(Locked {
-            state: runs::spec(folder, run)?,
+            state: spec(folder, run)?,
             lock,
             folder: folder.to_path_buf(),
             run: run.to_string(),
         })
     }
 
-    fn file(&self, name: &str) -> PathBuf {
+    pub fn file(&self, name: &str) -> PathBuf {
         self.folder.join(format!("{}-{name}", self.run))
     }
 

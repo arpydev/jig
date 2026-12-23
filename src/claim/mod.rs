@@ -1,16 +1,13 @@
-mod agents;
-mod session;
-mod store;
 mod worktree;
 
 use crate::cli::{Command, Failure, Outcome};
 use crate::repo::Settings;
-use crate::runs::in_run_name;
+use crate::runs::{in_run_name, Locked};
 use crate::schedule;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use store::Locked;
-use worktree::{set_up, Found, Git, Target};
+pub use worktree::set_up;
+use worktree::{Found, Git, Target};
 
 pub const COMMAND: Command = Command {
     name: "claim",
@@ -70,11 +67,18 @@ fn fresh_target(settings: &Settings, held: &Locked, run: &str, id: &str) -> Resu
     let branch = integration(&held.state)?;
     let name = id.replace(|c| !in_run_name(c), "-");
     let worktrees = settings.worktrees();
+    let tip = git(settings, held).tip(branch)?;
     Ok(Target {
         branch: format!("{branch}-{name}"),
         path: worktrees.join(format!("{run}-{name}")),
-        commit: git(settings, held).tip(branch)?,
+        commit: last_checked(&held.state).unwrap_or(tip),
     })
+}
+
+fn last_checked(state: &Value) -> Option<String> {
+    let tickets = state["tickets"].as_object()?;
+    let before_a_merge = |ticket: &Value| ticket["merging"]["onto"].as_str().map(str::to_string);
+    tickets.values().find_map(before_a_merge)
 }
 
 fn start(

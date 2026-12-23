@@ -22,6 +22,7 @@ session in any project writes its run records without a prompt; --remove-all tak
 import json
 import os
 import shlex
+import shutil
 import sys
 
 RECORD = "workflow-hooks.json"
@@ -64,10 +65,13 @@ def read_json(path, empty):
 
 
 def write_json(path, data):
+    path = os.path.realpath(path)
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
         f.write("\n")
+    if os.path.exists(path):
+        shutil.copymode(path, tmp)
     os.replace(tmp, path)
 
 

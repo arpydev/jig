@@ -119,7 +119,8 @@ class Interrupted(Installed):
 
 
 class WithoutTheProgram(Installed):
-    SPEC = (("next", "s1"), ("worktree", "s1", "1"), ("status", "s1"), ("brief", "s1"))
+    SPEC = (("next", "s1"), ("worktree", "s1", "1"), ("status", "s1"), ("brief", "s1"),
+            ("report", "s1", "1", "r.md"), ("checks", "s1"), ("checks", "s1", "1"), ("merge", "s1", "1", "--approved"))
 
     def stops(self, call, *args, says):
         r = call(*args)
@@ -155,7 +156,7 @@ class WithoutTheProgram(Installed):
         self.stops(self.drive, "next", "s1", says="none runs at")
 
     def test_a_program_that_wants_more_than_it_has_says_what_an_old_one_says(self):
-        for needs, code in (("1", 0), ("999", 2), ("x", 2)):
+        for needs, code in (("3", 0), ("999", 2), ("x", 2)):
             r = subprocess.run([self.program, "--needs", needs, "--version"], capture_output=True, text=True)
             self.assertEqual((r.returncode, r.stderr.startswith("usage: jig <command>")), (code, bool(code)))
 

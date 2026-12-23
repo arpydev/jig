@@ -2,6 +2,8 @@
 """Run a workflow repository's checks and record the trees that passed or failed them.
 
 Usage: checks.py [folder]
+       checks.py --for-run <log> <folder> [--no-setup]
+       checks.py --still-passed <tree> <folder>
 
 Runs the `checks` command from the repository's settings (hooks/resolve.py finds them)
 at the top of the worktree holding folder (default: the current folder), streaming its output. It runs
@@ -16,6 +18,11 @@ git folder as workflow-checks-passed; each that failed is struck from it and wri
 workflow-checks-failed, so a later failure withdraws an earlier pass. git-guard denies a push whose
 HEAD tree failed or didn't pass, so nothing reaches a remote untested. Exits 0 only when every run
 passed.
+
+The other two forms are for `jig checks`, which decides what the answer means for its run. --for-run saves
+all the output in <log> and prints {"code", "trees": [[tree, exit code]], "tail"}, exiting 0 whether or not
+they passed; --no-setup leaves worktreeSetup out. --still-passed exits 0 when the tree hasn't failed in
+this worktree since it passed, and records the pass there.
 """
 import json
 import os
@@ -30,6 +37,7 @@ import resolve  # noqa: E402
 STAMP = "workflow-checks-passed"
 FAILED = "workflow-checks-failed"
 KEEP_FAILED = 20
+TAIL = 40
 
 
 def ci_env(**extra):
@@ -166,7 +174,56 @@ def certify(cwd, run, before_tracked=None, setup=True):
     return results, problem
 
 
+def for_run(cwd, command, setup=True):
+    """Run command on cwd's trees (certify) for a run. Returns what it found (the exit code, each tree with its
+    own, and the last lines to show) and all the output, for the caller to save."""
+    outputs = []
+
+    def run_in(folder):
+        r = subprocess.run(command, shell=True, cwd=folder, capture_output=True, text=True, errors="replace")
+        outputs.append(f"$ {command}\n(in {folder})\n\n{r.stdout}{r.stderr}")
+        return r.returncode
+
+    results, problem = certify(cwd, run_in, setup=setup)
+    code = next((c for _, c in results if c), 0)
+    if problem:
+        outputs.append(f"checks couldn't run on the tracked tree: {problem}\nIt isn't certified.")
+        code = code or 1
+    tail = outputs[-1].rstrip().splitlines()[-TAIL:]
+    if len(results) > 1 and code:
+        tail.append("checks FAILED on the tracked tree without untracked files: they depend on a file left "
+                    "out of the commit, or a fresh checkout needs a step worktreeSetup doesn't do")
+    return {"code": code, "trees": results, "tail": "\n".join(tail)}, "\n".join(outputs)
+
+
+def keep_stdin_to_ourselves():
+    """`jig` passes its lock as stdin, so it is held until this process ends, but not by what the checks start."""
+    os.dup(0)
+    with open(os.devnull) as nothing:
+        os.dup2(nothing.fileno(), 0)
+
+
+def answer_run(log, cwd, *flags):
+    keep_stdin_to_ourselves()
+    command = (settings(cwd) or {}).get("checks")
+    if not command:
+        sys.exit("checks.py: no `checks` in this repository's settings")
+    found, output = for_run(cwd, command, setup="--no-setup" not in flags)
+    with open(log, "w", encoding="utf-8") as f:
+        f.write(output)
+    print(json.dumps(found))
+
+
+def still_passed(tree, cwd):
+    if failed(cwd, tree):
+        sys.exit(1)
+    record(cwd, tree)
+
+
 def main(argv):
+    forms = {"--for-run": answer_run, "--still-passed": still_passed}
+    if argv and argv[0] in forms:
+        return forms[argv[0]](*argv[1:])
     root = toplevel(argv[0] if argv else os.getcwd())
     if not root:
         sys.exit("checks.py: not inside a git repository")

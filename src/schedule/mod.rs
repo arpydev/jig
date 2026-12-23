@@ -151,6 +151,7 @@ pub fn next_actions(state: &Value, implementers: usize) -> Vec<Next> {
     let step = next_step(state, "explore").filter(|_| chosen.is_empty() && stage_a_over(&all));
     let active = all.iter().filter_map(|(id, t)| {
         let action = match status(t) {
+            _ if t.get("merging").is_some() => Next::Merge,
             "issues" => Next::Fix,
             "pass" => Next::Merge,
             "conflict" => Next::ResolveConflict,

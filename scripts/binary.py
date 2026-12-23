@@ -4,11 +4,13 @@
 Usage: binary.py install [--dry-run]   (install.sh runs this)
        binary.py remove [--dry-run]    (uninstall.sh runs this)
        binary.py check                 say what is installed; exit 1 when it is damaged or from another release
+       binary.py verify <folder> <tag> <commit>
+                                       prove a release's files before they are published (release.sh runs this)
 
 The release is the vX.Y.Z tag the core is checked out at. The binary is switched in only when its checksum is the
-one in the release's SHA256SUMS, `gh attestation verify` says this repository's binaries.yml built it from that
-tag at the commit checked out here, and it runs and names that version. Anything else is REJECTED (exit 1) and
-the installed binary stays.
+one in the release's SHA256SUMS, `gh attestation verify` says this repository's binaries.yml built it on main from
+the commit checked out here, and it runs and names that version. Anything else is REJECTED (exit 1) and the
+installed binary stays. `verify` makes the first two checks on every platform's binary.
 Nothing to install (no binary for this platform or release, no gh, not a release checkout, a fork) is said in one
 line and exits 0, as the rest is still installed. The implement and implement-spec skills stop until there is one.
 
@@ -19,6 +21,7 @@ JIG_BIN_DIR overrides ~/.jig/bin.
 import hashlib
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -27,9 +30,8 @@ import tempfile
 CORE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 REPO = "arpydev/jig"
 WORKFLOW = f"{REPO}/.github/workflows/binaries.yml"
-PLATFORMS = {("Linux", "x86_64"): "linux-x86_64", ("Linux", "aarch64"): "linux-arm64", ("Linux", "arm64"): "linux-arm64",
-             ("Darwin", "x86_64"): "macos-x86_64", ("Darwin", "arm64"): "macos-arm64"}
-SUPPORTED = "Linux and macOS on x86_64 and arm64"
+PLATFORMS = {("Linux", "x86_64"): "linux-x86_64", ("Linux", "aarch64"): "linux-arm64", ("Linux", "arm64"): "linux-arm64"}
+SUPPORTED = "Linux on x86_64 and arm64"
 TAG = re.compile(r"v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?")
 OFFICIAL = re.compile(r"github\.com[:/]" + re.escape(REPO) + r"(\.git)?/?$", re.I)
 NO_ASSET = ("release not found", "no assets to download", "no assets match the file pattern")
@@ -109,17 +111,41 @@ def gh(*args):
     return r.returncode, said[-1] if said else f"gh exited {r.returncode}"
 
 
-def asset(tag):
+def no_binary(folder):
+    """Why no release carries a binary for this machine and how to build one, or None when they do."""
+    system, machine = output("uname", "-s"), output("uname", "-m")
+    if (system, machine) in PLATFORMS:
+        return None
+    name = "macOS" if system == "Darwin" else f"{system} {machine}"
+    core, to = shlex.quote(CORE), shlex.quote(folder.path)
+    return (f"there is no jig binary for {name} yet, only for {SUPPORTED}. To build it, install Rust "
+            f"(https://rustup.rs), then run: cd {core} && cargo build --release && mkdir -p {to} && "
+            f"cp target/release/jig {to}/jig")
+
+
+def asset(tag, folder):
     """The name of this machine's binary in the release, or Skip."""
+    reason = no_binary(folder)
+    if reason:
+        raise Skip(reason)
     if not OFFICIAL.search(output("git", "-C", CORE, "config", "--get", "remote.origin.url")):
         raise Skip(f"skipped: this is not a clone of {REPO}, whose releases carry the binary")
     if not tag:
         raise Skip("skipped: this checkout is not a release. To build it from source: cargo build --release")
-    system, machine = output("uname", "-s"), output("uname", "-m")
-    platform = PLATFORMS.get((system, machine))
-    if not platform:
-        raise Skip(f"none for {system} {machine}: Jig builds it for {SUPPORTED}")
-    return f"jig-{tag}-{platform}"
+    return f"jig-{tag}-{PLATFORMS[output('uname', '-s'), output('uname', '-m')]}"
+
+
+def prove(path, sums, commit):
+    """Raise Reject unless the file has its checksum and GitHub attested building it on main from that commit."""
+    name = os.path.basename(path)
+    if name not in sums:
+        raise Reject("the release has no checksum for it")
+    if digest(path) != sums[name]:
+        raise Reject("damaged: its checksum is not the release's")
+    code, said = gh("attestation", "verify", path, "--repo", REPO, "--hostname", "github.com", "--signer-workflow",
+                    WORKFLOW, "--source-ref", "refs/heads/main", "--source-digest", commit, "--deny-self-hosted-runners")
+    if code:
+        raise Reject(f"its attestation doesn't prove GitHub built it from {commit} on main: {said}")
 
 
 def fetch(tag, name, into):
@@ -136,15 +162,7 @@ def fetch(tag, name, into):
         if name in sums:
             raise Reject("missing from the release that lists it")
         raise none
-    if name not in sums:
-        raise Reject("the release has no checksum for it")
-    if digest(path) != sums[name]:
-        raise Reject("damaged: its checksum is not the release's")
-    code, said = gh("attestation", "verify", path, "--repo", REPO, "--hostname", "github.com", "--signer-workflow",
-                    WORKFLOW, "--source-ref", f"refs/tags/{tag}", "--source-digest",
-                    output("git", "-C", CORE, "rev-parse", "HEAD"), "--deny-self-hosted-runners")
-    if code:
-        raise Reject(f"its attestation doesn't prove GitHub built it for {tag}: {said}")
+    prove(path, sums, output("git", "-C", CORE, "rev-parse", "HEAD"))
     os.chmod(path, 0o755)
     prove_version(path, tag)
     return path
@@ -162,7 +180,7 @@ def prove_version(path, tag):
 def install(folder, dry):
     tag = release()
     try:
-        name = asset(tag)
+        name = asset(tag, folder)
         if folder.foreign():
             print(f"CONFLICT  {folder.jig} was not installed by Jig. Move it away, then rerun")
             return 1
@@ -209,8 +227,27 @@ def remove(folder, dry):
     return 0
 
 
+def verify(folder, tag, commit):
+    sums = checksums(os.path.join(folder, "SHA256SUMS"))
+    names = {f"jig-{tag}-{platform}" for platform in PLATFORMS.values()}
+    faults = {name: "not a file a release has" for name in set(os.listdir(folder)) - names - {"SHA256SUMS"}}
+    for name in names:
+        try:
+            if not os.path.exists(os.path.join(folder, name)):
+                raise Reject("missing from the build")
+            prove(os.path.join(folder, name), sums, commit)
+        except Reject as e:
+            faults[name] = str(e)
+    for name in sorted(names | set(faults)):
+        print(f"REJECTED  {name}: {faults[name]}" if name in faults else f"ok        {name}")
+    return 1 if faults else 0
+
+
 def check(folder):
     tag = release()
+    if folder.foreign() and no_binary(folder):
+        print(f"note      {folder.jig} was built here: releases carry it only for {SUPPORTED}")
+        return 0
     if folder.foreign():
         print(f"FAIL      {folder.jig} was not installed by Jig")
         return 1
@@ -234,6 +271,8 @@ def main(argv):
             return check(Folder())
         if argv[:1] and argv[0] in actions and argv[1:] in ([], ["--dry-run"]):
             return actions[argv[0]](Folder(), len(argv) == 2)
+        if argv[:1] == ["verify"] and len(argv) == 4:
+            return verify(*argv[1:])
     except OSError as e:
         print(f"FAIL      the jig binary: {e}")
         return 1

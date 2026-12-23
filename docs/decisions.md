@@ -46,11 +46,11 @@ The Rust `schedule` module owns ticket eligibility, implementer slots and when s
 
 ### The skills stop without `jig` (#128)
 
-`drive.py worktree`, `next`, `status` and `brief`, and `stage.py`'s brief and handoff check, hand over to `jig`. The Python that made those decisions is gone. With no program, or one too old, the command stops before it changes anything and says how to install one. `drive.py` and `stage.py` keep merges, reports, checks and stage steps.
+`drive.py worktree`, `next`, `report`, `checks`, `merge`, `status` and `brief`, and `stage.py`'s brief and handoff check, hand over to `jig`. The Python that made those decisions is gone. With no program, or one too old, the command stops before it changes anything and says how to install one. What stays in Python is listed under [`jig merge`](#a-merge-is-saved-before-it-is-made-140).
 
 - `jig --needs <n>` runs a command only if the program is new enough. Both sides hold the number, and it goes up when the skills start to rely on something a released `jig` doesn't do. A program that is too old answers it with the usage text and exit 2, which is what one from before the flag does.
 - Python still writes the session marker and the agents file for the commands it keeps, so both languages render them until those commands move too. A test compares the two.
-- `release.sh` refuses to cut a release while a skill needs `jig`, until #80 attaches the binaries. A release made on GitHub's website skips that check: its tag is already out before any workflow runs.
+- Every release made by `release.sh` carries the binaries (#80, [below](#the-jig-binary-is-proven-before-it-is-switched-in-79)). One made on GitHub's website doesn't: its tag is already out before any workflow runs, so users who update to it have skills that stop. Never release there.
 
 **Why:** a fallback would be a second scheduler, used only on the machines nobody tests.
 
@@ -126,25 +126,40 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 | Reply lost on each host, then asked again | same session resumed, no duplicate |
 | Codex session launches Claude (2026-12-23, `workspace-write`, network on, run data writable) | works |
 | Codex session launches Codex (2026-12-23, same sandbox) | fails: the inner Codex can't write to its own home, and the launch is reported as failed |
+| Codex session launches Codex, with the command approved outside the sandbox (2026-12-23) | works |
 | `jig grill` in a terminal, each host | opens the host and reaches its folder-trust question |
 | The grill conversation, and reopening it, each host, in a folder already trusted (2026-12-23) | works |
-| The grill straight after answering the folder-trust question | unverified: only the developer answers it |
+| The grill straight after answering the folder-trust question, each host (2026-12-23) | works: the first question appears |
 
 **Why:** the reply is the part that gets lost, so the ID has to exist before anything can fail.
 
 ### The `jig` binary is proven before it is switched in (#79)
 
-`install.sh` puts the release's `jig` in `~/.jig/bin` through `scripts/binary.py`, with no Rust on the machine. `binaries.yml` builds it for Linux (static), on x86_64 and arm64; WSL uses the Linux one. The macOS builds and tests are written but switched off while GitHub has no macOS runners free.
+`install.sh` puts the release's `jig` in `~/.jig/bin` through `scripts/binary.py`, with no Rust on the machine. `binaries.yml` builds it for Linux (static), on x86_64 and arm64; WSL uses the Linux one. There is none for macOS yet: its builds and tests are written but switched off while GitHub has no macOS runners free.
 
-- **Three proofs, in order, before anything runs or moves:** the checksum in the release's `SHA256SUMS`; a GitHub attestation that this repository's `binaries.yml` built it from that release's tag, at the commit checked out, on GitHub's own runners; and `jig --version` naming that release. A failure exits 1, installs the rest and keeps the working binary.
-- **Nothing to install is not a failure.** An unsupported platform, a release without binaries, no `gh`, a checkout between releases or a fork each get one line, and exit 0. Contributors run `cargo build --release`.
+- **Three proofs, in order, before anything runs or moves:** the checksum in the release's `SHA256SUMS`; a GitHub attestation that this repository's `binaries.yml` built it on `main`, from the commit checked out, on GitHub's own runners; and `jig --version` naming that release. A failure exits 1, installs the rest and keeps the working binary.
+- **Nothing to install is not a failure.** An unsupported platform, a release without binaries, no `gh`, a checkout between releases or a fork each get one line, and exit 0. On macOS that line says there is no binary yet and gives the command that builds one. Contributors run `cargo build --release`.
 - **Only a clone of this repository, checked out at a release tag, downloads anything**, and never at session start: the sync hook passes `--no-binary`.
 - `jig.sha256` beside the binary records what was installed, so a repeat install downloads nothing. With no record, a `jig` already there is left alone, and `jig doctor` reports it. With one, any file that differs from it counts as damaged, so the next install overwrites it, even one you put there yourself; `uninstall.sh` keeps it. `JIG_BIN_DIR` overrides the folder.
-- `binaries.yml` publishes nothing. Attaching its files to a release waits for the migration (#80). A pre-release tag is not a safe way to try it: `update.sh` takes the highest `v*` tag, so it would move everyone.
+- **The binaries come before the tag (#80).** Every copy of `update.sh` already installed moves users to the highest `v*` tag as soon as it exists. So `release.sh` starts `binaries.yml` on `main` with the version as an input, checks the run built the release commit (`main` can move first), makes the installer's checksum and attestation checks on every file, attaches them to a draft release and publishes it. A draft has no tag; GitHub creates it, a lightweight one, when the draft is published. `main` moving after the build started changes nothing: the tag goes on the commit that was built.
+- **Rerunning `release.sh` is the recovery.** A build of the same commit and version that has not failed is reused, and a draft of that version is replaced. After a publish that worked but reported a failure, it finds nothing to release.
+- `release.sh` moves the `release` branch once the tag is out, and `move-release-branch.yml` does the same for a release made on the website. Both only fast-forward to the same commit, so whichever is second changes nothing.
+- `binaries.yml` publishes nothing and holds no permission to. A pre-release tag is not a safe way to try it: `update.sh` takes the highest `v*` tag, so it would move everyone.
 - `jig init` writes the project settings it can prove and asks for the rest by flag; the `setup-workflow` skill still covers everything else.
 - `jig doctor` runs the Python checks and adds a fix to each problem. It reports guards as registered, answering a replay, and enforcing in a live session, and always calls the last one not proven.
 
-**Why:** a checksum only proves the download matches the release page, so whoever can change that page can change both. The attestation ties the file to the workflow and the tag. Registration and replay both pass when a session never sends its events, so one word for all three would claim protection nobody checked.
+**Why:** a checksum only proves the download matches the release page, so whoever can change that page can change both. The attestation ties the file to the workflow, to `main` and to the commit the tag points at. It can't name the tag, which doesn't exist yet when the file is built, so `jig --version` ties it to the release. Registration and replay both pass when a session never sends its events, so one word for all three would claim protection nobody checked.
+
+### An upgrade is rehearsed on a copy, then written from the list (#80)
+
+`upgrade.py` runs the new release's own `install.sh` on a copy of the installation, saves what changed with the old content, then writes exactly that.
+
+- The preview is that list, so it can't differ from what `apply` does. A second description of what the installer writes would drift from it.
+- It is Python, standard library only, and taken from the new tag: v1.9.0 users have neither it nor `jig`.
+- A retry goes on only over files that are as they were before or after its own change. Rollback merges, so an edit made since stays. A hook the upgrade added is the exception: it goes with its file whatever was edited, since a prompt hook with no file blocks every prompt.
+- An active run stops a retry as well as a new upgrade, but never a rollback from part-way, which is the way out.
+- It starts only from v1.9.0, the one release it is tested from. Packs stay at their commit, since a rollback couldn't undo a pull safely.
+- `update.sh` still works from v1.9.0, with no backup.
 
 ### A pack check reports, and Jig decides (#76)
 
@@ -168,6 +183,61 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 **Why:** the state file and Git can't change together, so a crash between them has to leave enough to tell this run's unfinished work from the developer's.
 
+### A report or a checks run can be stopped and tried again (#75)
+
+`jig report` and `jig checks`, in `src/transition`, take a claimed ticket through its report and its checks. `drive.py report` and `checks` turn into them (`exec`), so whatever stops the old command stops the new one.
+
+- **A report is counted once.** The result is saved with a `reporting` record before anything is printed: the report's fingerprint and the status and fix count it led to. The record goes once the result is out. A retry that matches all three shows the saved result again; anything else is a new report. The same words reported twice, with nothing interrupted, count twice.
+- A pending or merged ticket takes no report.
+- **A tree is passed only by checks that finished on it.** The tree is taken off the run's `passedTrees` before they start and put back when they pass. It is not put back when a commit or an edit to a tracked file came in the meantime. Nothing else needs to be saved: an interrupted run leaves no pass, and the next one starts again.
+- **The run's lock is not held while checks run,** since they can take minutes and other tickets need the run. The state is read again before the result is saved, so what others saved meanwhile is kept. Each worktree has a lock of its own (`<run>-checks-<ticket or integration>.lock`), held throughout: a second `checks` there waits, then finds the tree passed. `jig merge` and `drive.py cleanup` take it before the run's lock, always in that order. The helper that runs the checks holds it too, so a retry waits for one that outlived its command.
+- `checks.py` runs the checks and reports each tree's result, and `compare.mjs` reports how a proof diagram differs. `jig` decides what either means, and a helper that can't answer is never a pass.
+- `drive.py start` checks the base itself, before the run has a state, and saves the first `passedTrees`.
+- `reporting` is optional and older readers ignore it, so the run format stays 1.
+
+**Why:** a report or a checks run is where a session most often dies, and a fix counted twice blocks a ticket that had a try left.
+
+### A merge is saved before it is made (#140)
+
+`jig merge <run> <ticket>`, in `src/transition`, takes a ticket that passed through its approval, its squash commit and the checks on it. `drive.py merge` turns into it (`exec`), with the same exit codes: 2 for a conflict, 3 when the developer has to approve.
+
+- **The merge is worked out before anything moves.** `git merge-tree` gives the merged tree, or the files in conflict, without touching the worktree. It needs Git 2.38. A conflict therefore leaves nothing to reset.
+- **The ticket gets a `merging` record before the worktree changes:** the ticket branch's commit, the integration commit it goes onto, the tree, the message, who approved it, and the merge commit once it exists. The status changes only when the checks have finished. The record then goes.
+- **A rerun accepts only an exact match with that record.** If nothing was made, or the change was only staged, it starts again. If the branch is at that commit, it carries on from the checks. If the ticket's branch has changed since, it undoes the recorded commit and starts again. Anything else stops it and is named: another commit, a rewritten one, another branch, an edit to a tracked file. A commit whose save was lost is known by its parent, its tree and a message that still holds the saved one, whatever a commit hook put around it.
+- **Only the commit on record is undone,** when the branch is at it and no tracked file has changed. The undo refuses to write over a file Git doesn't track, ignored or not. An untracked file that isn't in the way stays where it is. If the undo can't be done, the ticket keeps its status and its record, so the next try finishes the job and a failed check counts one fix.
+- **Passing checks don't mean merged until the worktree is looked at again.** A commit or an edit made there while they ran stops the merge and stays where it is. The checks may have made the edit themselves, so the message says to commit it on the ticket's branch. A new commit on that branch, or a diagram that no longer allows the merge, undoes it.
+- **Failing checks count even when tracked files changed.** `jig` can't tell an edit by the checks from one by the developer, so it puts them all in a `git stash` that names the commit, ticket and run. Then it undoes the merge and sends the ticket back. If the stash fails, everything stays as it was. Otherwise a formatter or a lockfile in the checks would block every ticket.
+- **An approval is saved for a commit.** `approval` holds the commit the developer was asked about and whether they said yes. A rerun on it doesn't ask again. When the branch has changed it asks again, even with `--approved`, because that yes may be the old one. The gate's answer still comes from the grade ledger.
+- **A report covers the commit it was made on,** saved as `reportedCommit`. When the ticket's branch has moved on since, the developer is asked at every level and told why. A merger's commit after a conflict doesn't ask for this, because the checks after the merge cover it. A `--approved` with no question before it still counts as the developer's yes.
+- **The run's lock is not held while the checks run,** as for `jig checks`; the integration worktree's is, throughout. Meanwhile the ticket still reads as `pass`, so nothing behind it starts, and `next` lists it as ready to merge. Another merge or a `cleanup` waits. A report on that ticket is refused. `jig claim` cuts a new ticket from the commit before the merge, the last one that passed.
+- An interrupted merge that left something holds up every other merge until it is finished.
+- `merging`, `approval` and `reportedCommit` are optional and older readers ignore them, so the run format stays 1. The needed version went from 2 to 3: a `jig` with only #75 answers `merge` with its usage text and exit 2, which would read as a conflict.
+
+**What stays in Python, and how it hands over safely:**
+
+- `drive.py start` makes the integration branch and checks the base. No other command can use the run until it saves the state.
+- `drive.py started`, `red`, `note`, `done`, `skip`, `diagram` and `cleanup` change the state under the run's lock, from the read to the save, and keep fields they don't know. `cleanup` takes each worktree's lock first.
+- `drive.py gate` and `decide` ask the ledger and write the decision log, and change no state. `jig merge` calls them, so the gate and the log each have one owner.
+- `checks.py` and `compare.mjs` report; `jig` decides.
+- `stage.py` owns single-ticket stages, which have a state file of their own. It takes the run's lock only for a save, to keep the [stats](#a-stage-end-saves-its-sessions-stats-93) saved since it read the state.
+
+**Why:** Git and the state file can't change together. The old merge committed, checked and then saved, so a kill in between stranded the ticket, and its undo was a hard reset of whatever was there.
+
+### A stage end saves its session's stats (#93)
+
+`stage.py advance`, `reopen` and `finish`, and `drive.py done`, end by saving the calling session's tokens and timing in the run's state. `timing.py` and `cost.py` read those first, and the transcript of any session with none, so one run can mix both. Python does this, in the retro's `stage_stats.py`: it collects evidence and decides nothing.
+
+- **An entry covers one session from its start,** with its subagents, on either host. A later stage end replaces it, so a session that spans several stages has one entry and is never counted twice. A run's other sessions each save their own. One that never ended a stage is read from its transcript.
+- **The readers are the retro's own.** `timing.py` reads the transcripts as before, and what it found is saved before it is added up, so the reports come out the same. The run's other transcripts are read too, because a message a forked session repeats counts once.
+- **It holds times, token counts, call IDs, and tool, script and step names.** No prompt, command or result. An agent's calls are packed into one string: the stage guard parses every run's state on each tool call.
+- **The run's lock is not held while transcripts are read.** The state is read again before the save.
+- **Nothing here stops a stage.** The stage has already ended. The transcripts are read in a separate process with a 30-second limit, and any failure is one warning.
+- **Stats can stop short.** A session goes on after its last stage end. The timing and cost reports say by how much, or that there is no transcript to tell.
+- Lookups list commands and paths, and grading needs evidence, so both still need the transcripts.
+- `stats` is optional and `jig` keeps it, so the run format stays 1.
+
+**Why:** a transcript belongs to the host, which can move, change or delete it. The run's record is ours.
+
 ### A run's worktrees go beside the repository (#129)
 
 `drive.py` and `jig claim` put worktrees in `<main checkout>-worktrees`, or in the `worktreeFolder` setting. The path is worked out once, when the worktree is made, and saved in the run's state; every later step reads the saved path, so a change of folder never moves a run under way.
@@ -186,12 +256,12 @@ Ask what decides the outcome, not which language is handiest. The table says whe
 | Encodes one project's convention | That project's pack, in any language its check can run in | A Node check reports a migration that needs review |
 | Works already, and only its speed is in question | The code there now, until a measurement says otherwise | The Node diagram tools stay |
 
-Claims, scheduling, status and briefs are `jig`'s, so a change to those goes in Rust alone (#128). No hook calls `jig` yet, and merges, reports, checks and stage steps are still Python's, so a rule about those written only in Rust protects nobody:
+Claims, scheduling, reports, checks, merges, status and briefs are `jig`'s, so a change to those goes in Rust alone (#128, #75, #140). No hook calls `jig` yet, and stage steps are still Python's, so a rule about those written only in Rust protects nobody:
 
 - **A new guard or policy goes in Python:** a guard in `hooks/`, listed in `hooks/hooks.json`; a rule about runs or stages in `hooks/policy.py`.
 - **A new fact from a host's event goes in Python:** `hooks/claude_events.py` for Claude, `scripts/codex_events.py` for Codex. Launching a session is already in `src/hosts/`.
-- **A new rule about merges, reports, checks or when a stage ends goes in Python:** `drive.py` or `stage.py`.
-- **Where Rust already has the same rule, change both.** Python stays in charge, and the Rust port stays equal to it.
+- **A new rule about when a stage ends goes in Python:** `stage.py`.
+- **Where Rust already has the same rule, change both.** Python stays in charge, and the Rust port stays equal to it. Until stage steps move, that covers the rule `stage.py` shares with `jig checks` and `jig merge`: when a diagram stops a ticket.
 
 In both cases:
 
@@ -203,6 +273,24 @@ In both cases:
 This rule is for Jig's own repository. Jig's retros load it through this project's step additions, so other projects never see it.
 
 **Why:** a lookup and a rule can come out of the same friction, and in the wrong place a report starts opening gates or two languages decide the same thing.
+
+### Which Python moves to Rust (#132)
+
+The Python that no other ticket covers, sorted by the rule above:
+
+| Python | Decision | Reason |
+|---|---|---|
+| `rust_source.py` and `scip.py`, in `skills/ast/scripts/` | Stay | They answer lookups. Moving them would stop the Rust code index on a machine without `jig`, and add the `syn` and `scip` crates to a package with one dependency. No fault is known; look again if the parser misreads real code |
+| `hooks/policy.py`, `hooks/claude_events.py` | Move, with the guards | `policy.py` decides what is allowed, and `src/policy/` already copies one of its rules. `claude_events.py` translates Claude's events, so it goes to `src/hosts/` |
+| `hooks/resolve.py` | Stays for now | The drivers, the setup scripts and the Codex guard import it. It goes with the last of them |
+| The guards on tool calls | Move, after 2.0 and #133 | They decide what is allowed, and six Python starts cost about 105 ms on each Bash call. Until a release has a macOS binary, a guard on a Mac would rest on a `jig` built by hand |
+| `hooks/tidy.py`, `hooks/jobs.py`, `hooks/update-check.py` | Stay | Chores and reminders, not rules |
+
+The guards move in two steps: the run and stage guards first, then the rest. The first step also changes `stage.py`, which asks `policy.py` whose stage is over, and the Codex guard, which runs the Python guards. `claude_events.py` stays in Python until the second, because the other guards read their events through it.
+
+`context-guard.py` and `brevity-guard.py` stay in Python: they remind and never judge a call.
+
+**Why:** a rule kept in two languages has to be changed twice, while a lookup decides nothing.
 
 ### One rule finds the settings, the session and the Claude home (#66)
 
@@ -302,7 +390,7 @@ On `ISSUES`, a fix agent runs and the checks rerun, at most twice. On `BLOCKED`,
 
 ### One squash merge per ticket
 
-The driver squash-merges each ticket onto the integration branch, runs the checks there and undoes the merge if they fail. A merger agent runs only on a conflict.
+The driver squash-merges each ticket onto the integration branch, runs the checks there and undoes [that one commit](#a-merge-is-saved-before-it-is-made-140) if they fail. A merger agent runs only on a conflict.
 
 **Why:** one commit per ticket keeps the branch readable, and most merges need no agent.
 
