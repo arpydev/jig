@@ -10,6 +10,7 @@
     "skills/retro/scripts/lookups.py": 131,
     "skills/retro/scripts/timing.py": 303,
     "skills/track-record/scripts/track_record.py": 267,
+    "tests/test_bench.py": 4,
     "tests/test_drive.py": 503,
     "tests/test_grade_run.py": 543,
     "tests/test_hooks.py": 989,
