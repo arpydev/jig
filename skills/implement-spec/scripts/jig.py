@@ -1,4 +1,5 @@
-"""Hands a command over to the installed `jig` program, which decides claims, scheduling, status and briefs.
+"""Hands a command over to the installed `jig` program, which decides claims, scheduling,
+reports, checks, status and briefs.
 
 Nothing here stands in for it: with no program, or one too old for these skills, the command stops and says how
 to install it. Imported by drive.py and implement's stage.py; not run on its own.
@@ -6,12 +7,11 @@ to install it. Imported by drive.py and implement's stage.py; not run on its own
 NEEDS goes up, with the number in src/cli/mod.rs, when the skills start to rely on something a released `jig`
 doesn't do. The program is looked for where install.sh puts it: JIG_BIN_DIR, or ~/.jig/bin.
 """
-import json
 import os
 import subprocess
 import sys
 
-NEEDS = "1"
+NEEDS = "2"
 CORE = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
 
 
@@ -42,12 +42,14 @@ def require(repo):
     call(repo, None, "--version")
 
 
-def ask(repo, session, *args):
-    """What `jig` answers in JSON."""
-    r = call(repo, session, *args)
-    if r.returncode:
-        sys.exit(r.stderr.strip())
-    return json.loads(r.stdout)
+def become(repo, session, *args):
+    """Turn this process into `jig`, with the helper scripts of the skills beside this file: whatever stops the
+    command stops `jig` with it, and what `jig` says goes straight to the reader."""
+    require(repo)
+    env = dict(os.environ, JIG_SKILLS=os.path.join(CORE, "skills"), **({"JIG_SESSION_ID": session} if session else {}))
+    os.chdir(repo)
+    sys.stdout.flush()
+    os.execve(program(), [program(), "--needs", NEEDS, *args], env)
 
 
 def hand_over(repo, session, *args):

@@ -28,11 +28,11 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
                                              fail. `report` warns when no red run came before the
                                              ticket changed non-test code (test-runner and package
                                              config, SETUP_FILES, don't count)
-  drive.py report <spec> <ticket> <file>     read the report's last line: PASS, ISSUES or BLOCKED;
-                                             a report outside the runs folder is copied in
+  drive.py report <spec> <ticket> <file>     `jig report`: read the report's last line: PASS, ISSUES or
+                                             BLOCKED; the report is copied into the runs folder
   drive.py keep <spec> <file>...             copy records (review, grades) into the runs folder as
                                              <spec>-<name>, for when the Write tool can't reach it
-  drive.py checks <spec> [<ticket>]          run the project's checks in the ticket's worktree
+  drive.py checks <spec> [<ticket>]          `jig checks`: run the project's checks in the ticket's worktree
                                              (or the integration worktree); full output saved.
                                              `checks` and `merge` skip a clean tree (HEAD^{tree})
                                              that already passed in this run, and say so
@@ -65,8 +65,9 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
                                              Both draw an HTML page beside the graph; "Show the
                                              developer: <page>" means it is due to them
 
-The `jig` program decides which tickets start and what status and briefs say; those four commands join the session
-to the run and hand over to it. Without it, they and `start` stop and say how to install it.
+The `jig` program decides which tickets start, what a report and a checks run change, and what status and briefs
+say; those six commands join the session to the run and hand over to it. Without it, they and `start` stop and say
+how to install it.
 
 A tickets file is a JSON list of {"id", "title", "blockedBy": [ids], "touches": [paths], "criteria": count}.
 "touches" is the ticket's "Likely to touch" list; tickets whose paths overlap run one after the
@@ -82,6 +83,7 @@ state), <spec>-decisions.md (the decision log), <spec>-checks-<where>.log (full 
 its proof diagram matches, at every autonomy level.
 """
 import argparse
+import contextlib
 import datetime
 import fcntl
 import importlib.util
@@ -107,7 +109,6 @@ DIAGRAM = os.path.join(SKILLS, "diagram", "scripts")
 CODE_KINDS = ("python-cli", "call-tree")
 PR_BODY = os.path.join(os.path.dirname(HERE), "references", "pr-body.md")
 STEPS = ("explore", "tickets", "review", "e2e", "grade", "pr", "cleanup", "retro")
-RESULTS = ("PASS", "ISSUES", "BLOCKED")
 MAX_FIXES = 2
 TAIL = 40
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]*$|_test\.[^/]+$|\.(test|spec)\.[^/]+$")
@@ -393,13 +394,6 @@ def cmd_started(run, tid, work, agent):
     print(f"recorded agent {agent} in {run.file('agents.md')}")
 
 
-def last_line(path):
-    with open(path, encoding="utf-8") as f:
-        lines = [ln.strip() for ln in f.read().splitlines() if ln.strip()]
-    word = re.sub(r"[`*_.\s]", "", lines[-1]) if lines else ""
-    return word if word in RESULTS else None
-
-
 def keep_file(run, path, name=None):
     """Copy a record into the runs folder, prefixed with the run name; return the copy's path."""
     if not os.path.isfile(path):
@@ -439,37 +433,6 @@ def cmd_red(run, tid, command):
           " (non-test code had already changed, so it doesn't count as test-first)"))
 
 
-def cmd_report(run, tid, path):
-    run.load()
-    t = run.ticket(tid)
-    result = last_line(path)
-    n = t["fixes"]
-    t["report"] = keep_file(run, path, f"{tid}-report.md" if not n else f"{tid}-fix{n}-report.md")
-    if not any(x.get("beforeCode") for x in t.get("red", [])):
-        print(f"warning: no red run before the code changed for {tid}: the tests weren't seen failing first "
-              f"(`drive.py red`). The grader reads this.")
-    if result == "PASS":
-        t["status"] = "pass"
-        print(f"{tid}: PASS. Next: `drive.py merge {run.spec} {tid}`")
-    elif result == "ISSUES" and t["fixes"] < MAX_FIXES:
-        t["fixes"] += 1
-        t["status"] = "issues"
-        print(f"{tid}: ISSUES. Start a fix agent in {t['worktree']} (fix {t['fixes']} of {MAX_FIXES}), "
-              f"record it with `started`, then report again")
-    else:
-        why = {None: "the report's last line is not PASS, ISSUES or BLOCKED", "ISSUES": f"still ISSUES after {MAX_FIXES} fixes",
-               "BLOCKED": "the implementer reported BLOCKED"}[result]
-        t["status"] = "blocked"
-        t["blockedWhy"] = why
-        print(f"{tid}: BLOCKED ({why}). Tell the developer; carry on with the other tickets.")
-    run.save()
-    if t["status"] == "blocked":
-        shown = jig.ask(run.repo, run.session, "status", run.spec, "--spec", "--json")
-        stuck = [t["id"] for t in shown["tickets"] if t["behindBlocked"]]
-        if stuck:
-            print(f"Also stuck behind it: {', '.join(stuck)}")
-
-
 def clean_tree(cwd):
     """The commit's tree hash when the worktree has no uncommitted change, else None."""
     if git("status", "--porcelain", cwd=cwd).stdout.strip():
@@ -484,55 +447,26 @@ def checks_module():
     return module
 
 
-def run_checks(run, cwd, where, setup=True):
+def run_checks(run, cwd, where):
     """Run the checks; a clean tree that already passed in this run, and hasn't failed since, is skipped
-    (log is then None). With untracked files they also run on the tracked tree alone (checks.certify),
-    in a checkout prepared by worktreeSetup unless setup is False. Returns (ok, log, tail, exit code)."""
+    (log is then None). Only `start` and `merge` use it: `jig checks` decides the same for `checks`.
+    Returns (ok, log, tail, exit code)."""
     checks = checks_module()
     tree = clean_tree(cwd)
     passed = run.state.setdefault("passedTrees", []) if run.state else []
     if tree and tree in passed and not checks.failed(cwd, tree):
         checks.record(cwd, tree)
         return True, None, [f"checks skipped: tree {tree[:7]} already passed them in this run"], 0
-    cmd = run.setting("checks")
-    outputs = []
-
-    def run_in(folder):
-        r = subprocess.run(cmd, shell=True, cwd=folder, capture_output=True, text=True)
-        outputs.append(f"$ {cmd}\n(in {folder})\n\n{r.stdout}{r.stderr}")
-        return r.returncode
-
-    results, problem = checks.certify(cwd, run_in, setup=setup)
-    code = next((c for _, c in results if c), 0)
-    if problem:
-        outputs.append(f"checks couldn't run on the tracked tree: {problem}\nIt isn't certified.")
-        code = code or 1
-    os.makedirs(run.runs, exist_ok=True)
+    ran, output = checks.for_run(cwd, run.setting("checks"))
     log = run.file(f"checks-{where}.log")
-    with open(log, "w") as f:
-        f.write("\n".join(outputs))
-    tail = outputs[-1].rstrip().splitlines()[-TAIL:]
-    if len(results) > 1 and code:
-        tail.append("checks FAILED on the tracked tree without untracked files: they depend on a file left "
-                    "out of the commit, or a fresh checkout needs a step worktreeSetup doesn't do")
-    for t in [t for t, c in results if c and t in passed]:
+    with open(log, "w", encoding="utf-8") as f:
+        f.write(output)
+    code, tail = ran["code"], ran["tail"].splitlines()
+    for t in [t for t, c in ran["trees"] if c and t in passed]:
         passed.remove(t)
     if code == 0 and tree and run.state and tree not in passed:
         passed.append(tree)
     return code == 0, log, tail, code
-
-
-def cmd_checks(run, tid):
-    s = run.load()
-    cwd, where = (run.ticket(tid)["worktree"], tid) if tid else (s["worktree"], "integration")
-    ok, log, tail, _ = run_checks(run, cwd, where, setup=not (tid and awaiting_bootstrap(s, tid)))
-    run.save()
-    print("\n".join(tail))
-    print(f"\nchecks {'passed' if ok else 'FAILED'} in {cwd}" + (f"; full output in {log}" if log else ""))
-    problem = diagram_problem(run, tid) if tid else None
-    if problem:
-        print(problem, file=sys.stderr)
-    sys.exit(0 if ok and not problem else 1)
 
 
 def node(script, *args):
@@ -929,12 +863,28 @@ def main(argv):
         print(f"ok: {len(tickets)} tickets")
         return
     run = Run(repo, args.spec, session)
-    if args.cmd in ("next", "worktree", "brief", "keep", "gate", "decide"):
+    if args.cmd in ("next", "worktree", "report", "checks", "brief", "keep", "gate", "decide"):
         return dispatch(run, args)
-    os.makedirs(run.runs, exist_ok=True)
-    with open(run.file("state.lock"), "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with holding(run, lock_files(run, args.cmd)):
         dispatch(run, args)
+
+
+def lock_files(run, cmd):
+    """The locks a command holds: the run's, after those of the worktrees it changes, which `jig checks` holds
+    while checks run there. Always in that order, or the two could wait for each other."""
+    places = ["integration"] if cmd in ("merge", "cleanup") else []
+    if cmd == "cleanup":
+        places += [re.sub(r"[^A-Za-z0-9._-]", "-", tid) for tid in run.load()["tickets"]]
+    return [f"checks-{place}.lock" for place in dict.fromkeys(places)] + ["state.lock"]
+
+
+@contextlib.contextmanager
+def holding(run, names):
+    os.makedirs(run.runs, exist_ok=True)
+    with contextlib.ExitStack() as held:
+        for name in names:
+            fcntl.flock(held.enter_context(open(run.file(name), "a")), fcntl.LOCK_EX)
+        yield
 
 
 def dispatch(run, args):
@@ -957,9 +907,9 @@ def dispatch(run, args):
         for f in args.files:
             print(f"kept {keep_file(run, f)}")
     elif args.cmd == "report":
-        cmd_report(run, args.ticket, args.file)
+        jig.become(run.repo, run.session, "report", run.spec, args.ticket, os.path.abspath(args.file))
     elif args.cmd == "checks":
-        cmd_checks(run, args.ticket)
+        jig.become(run.repo, run.session, "checks", run.spec, *([args.ticket] if args.ticket else []))
     elif args.cmd == "merge":
         cmd_merge(run, args.ticket, args.approved, args.replanned)
     elif args.cmd == "gate":

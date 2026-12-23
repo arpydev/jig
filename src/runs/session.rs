@@ -1,6 +1,5 @@
-use super::store::replace;
+use super::{in_run_name, replace};
 use crate::repo::claude_home;
-use crate::runs::in_run_name;
 use serde_json::{json, Map, Value};
 use std::path::Path;
 use std::{env, fs};
@@ -28,7 +27,7 @@ fn mark(session: &str, state_file: &Path) -> Result<(), String> {
     let run = fs::canonicalize(state_file).map_err(failed)?;
     marker.insert("run".to_string(), json!(run.to_string_lossy()));
     fs::create_dir_all(&folder).map_err(failed)?;
-    replace(&path, &json!(marker).to_string()).map_err(failed)
+    replace(&path, json!(marker).to_string()).map_err(failed)
 }
 
 pub fn join(state: &mut Value, state_file: &Path) -> Result<(), String> {

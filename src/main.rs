@@ -13,6 +13,7 @@ mod repo;
 mod runs;
 mod schedule;
 mod status;
+mod transition;
 
 const COMMANDS: &[cli::Command] = &[
     status::COMMAND,
@@ -23,6 +24,8 @@ const COMMANDS: &[cli::Command] = &[
     hosts::DOCTOR,
     pack::COMMAND,
     claim::COMMAND,
+    transition::REPORT,
+    transition::CHECKS,
     brief::COMMAND,
     bench::PRE_TOOL_COMMAND,
 ];

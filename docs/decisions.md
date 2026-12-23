@@ -46,7 +46,7 @@ The Rust `schedule` module owns ticket eligibility, implementer slots and when s
 
 ### The skills stop without `jig` (#128)
 
-`drive.py worktree`, `next`, `status` and `brief`, and `stage.py`'s brief and handoff check, hand over to `jig`. The Python that made those decisions is gone. With no program, or one too old, the command stops before it changes anything and says how to install one. `drive.py` and `stage.py` keep merges, reports, checks and stage steps.
+`drive.py worktree`, `next`, `report`, `checks`, `status` and `brief`, and `stage.py`'s brief and handoff check, hand over to `jig`. The Python that made those decisions is gone. With no program, or one too old, the command stops before it changes anything and says how to install one. `drive.py` and `stage.py` keep merges and stage steps.
 
 - `jig --needs <n>` runs a command only if the program is new enough. Both sides hold the number, and it goes up when the skills start to rely on something a released `jig` doesn't do. A program that is too old answers it with the usage text and exit 2, which is what one from before the flag does.
 - Python still writes the session marker and the agents file for the commands it keeps, so both languages render them until those commands move too. A test compares the two.
@@ -168,6 +168,20 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 **Why:** the state file and Git can't change together, so a crash between them has to leave enough to tell this run's unfinished work from the developer's.
 
+### A report or a checks run can be stopped and tried again (#75)
+
+`jig report` and `jig checks`, in `src/transition`, take a claimed ticket through its report and its checks. `drive.py report` and `checks` turn into them (`exec`), so whatever stops the old command stops the new one. Merges are still Python's, until #140.
+
+- **A report is counted once.** The result is saved with a `reporting` record before anything is printed: the report's fingerprint and the status and fix count it led to. The record goes once the result is out. A retry that matches all three shows the saved result again; anything else is a new report. The same words reported twice, with nothing interrupted, count twice.
+- A pending or merged ticket takes no report.
+- **A tree is passed only by checks that finished on it.** The tree is taken off the run's `passedTrees` before they start and put back when they pass. It is not put back when a commit or an edit to a tracked file came in the meantime. Nothing else needs to be saved: an interrupted run leaves no pass, and the next one starts again.
+- **The run's lock is not held while checks run,** since they can take minutes and other tickets need the run. The state is read again before the result is saved, so what others saved meanwhile is kept. Each worktree has a lock of its own (`<run>-checks-<ticket or integration>.lock`), held throughout: a second `checks` there waits, then finds the tree passed. `drive.py merge` and `cleanup` take it before the run's lock, always in that order. The helper that runs the checks holds it too, so a retry waits for one that outlived its command.
+- `checks.py` runs the checks and reports each tree's result, and `compare.mjs` reports how a proof diagram differs. `jig` decides what either means, and a helper that can't answer is never a pass.
+- `drive.py start` and `merge` still run checks and write `passedTrees` themselves, under the run's lock.
+- `reporting` is optional and older readers ignore it, so the run format stays 1.
+
+**Why:** a report or a checks run is where a session most often dies, and a fix counted twice blocks a ticket that had a try left.
+
 ### A run's worktrees go beside the repository (#129)
 
 `drive.py` and `jig claim` put worktrees in `<main checkout>-worktrees`, or in the `worktreeFolder` setting. The path is worked out once, when the worktree is made, and saved in the run's state; every later step reads the saved path, so a change of folder never moves a run under way.
@@ -186,12 +200,12 @@ Ask what decides the outcome, not which language is handiest. The table says whe
 | Encodes one project's convention | That project's pack, in any language its check can run in | A Node check reports a migration that needs review |
 | Works already, and only its speed is in question | The code there now, until a measurement says otherwise | The Node diagram tools stay |
 
-Claims, scheduling, status and briefs are `jig`'s, so a change to those goes in Rust alone (#128). No hook calls `jig` yet, and merges, reports, checks and stage steps are still Python's, so a rule about those written only in Rust protects nobody:
+Claims, scheduling, reports, checks, status and briefs are `jig`'s, so a change to those goes in Rust alone (#128, #75). No hook calls `jig` yet, and merges and stage steps are still Python's, so a rule about those written only in Rust protects nobody:
 
 - **A new guard or policy goes in Python:** a guard in `hooks/`, listed in `hooks/hooks.json`; a rule about runs or stages in `hooks/policy.py`.
 - **A new fact from a host's event goes in Python:** `hooks/claude_events.py` for Claude, `scripts/codex_events.py` for Codex. Launching a session is already in `src/hosts/`.
-- **A new rule about merges, reports, checks or when a stage ends goes in Python:** `drive.py` or `stage.py`.
-- **Where Rust already has the same rule, change both.** Python stays in charge, and the Rust port stays equal to it.
+- **A new rule about merges or when a stage ends goes in Python:** `drive.py` or `stage.py`.
+- **Where Rust already has the same rule, change both.** Python stays in charge, and the Rust port stays equal to it. Until merges and stage steps move, that covers the two rules they share with `jig checks`: when a tree's checks are skipped, and when a diagram stops a ticket.
 
 In both cases:
 
