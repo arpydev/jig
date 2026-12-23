@@ -60,10 +60,15 @@ def merged_ticket(runs, spec, tid):
     return ticket
 
 
+def report_files(runs, spec, tid):
+    """The implementer's report, then the report of each fix round."""
+    fixes = glob.glob(os.path.join(glob.escape(runs), f"{spec}-{tid}-fix*-report.md"))
+    return [existing(os.path.join(runs, f"{spec}-{tid}-report.md")), *sorted(fixes)]
+
+
 def values(args, runs):
     ticket = merged_ticket(runs, args.spec, args.ticket)
-    name = os.path.join(glob.escape(runs), f"{args.spec}-{args.ticket}")
-    reports = [existing(os.path.join(runs, f"{args.spec}-{args.ticket}-report.md")), *sorted(glob.glob(f"{name}-fix*-report.md"))]
+    reports = report_files(runs, args.spec, args.ticket)
     return {
         "<TICKET>": f"#{args.ticket}",
         "<TICKET SOURCE>": existing(args.ticket_source),

@@ -66,13 +66,15 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/implement-spec/scripts/drive.py` | What is the next mechanical step of a spec-to-PR run? |
 | `skills/implement-spec/scripts/ticket_file.py` | Is a run's tickets file ready, and what should change in it first? Imported by `drive.py`. |
 | `skills/implement-spec/scripts/jig.py` | Is there a `jig` program to hand this command to, and is it new enough? Stops with how to install it. Imported by `drive.py` and `stage.py`, not run directly. |
-| `skills/implement-spec/scripts/mutate.py` | Does each new test go red when the behaviour it protects is broken? Applies each break, runs the tests, prints the break table, restores the files. |
+| `skills/implement-spec/scripts/red_command.py` | Can this red run have failed only because of its tests, and is a changed file code? Imported by `drive.py` and `summary.py`, not run directly. |
+| `skills/implement-spec/scripts/mutate.py` | Does each new test go red when the behaviour it protects is broken? Applies each break, runs the tests, stops whatever they started on a timeout, prints the break table, restores the files. |
 | `skills/implement/scripts/stage.py` | Which stage is a ticket run in, has the grill run its knowledge check, has this session's stage ended, is the handoff ready, and may the run close (no unmerged retro branch)? |
 | `skills/implement/scripts/handoff.py` | Are the criteria, the plan, the work done and the handoff saved, so a stage may end? Imported by `stage.py`, not run directly. |
 | `skills/implement/scripts/worktree.py` | Where does a run build, is its `runData` outside every `.claude/`, and can a new session's worktree adopt the run? Imported by `stage.py`. |
 | `skills/grade-run/scripts/transcript.py` | What did a run do, as plain text for the grader? |
 | `skills/grade-run/scripts/ticket.py` | What does the ticket being graded, and its parent, say? |
 | `skills/grade-run/scripts/prompt.py` | What is the grader's prompt for this ticket of a spec run? |
+| `skills/grade-run/scripts/summary.py` | What happened on this ticket of a spec run, before the developer grades it blind? |
 | `skills/grade-run/scripts/report.py` | Which gates, scores and grade does a grader's report give, and do they agree with the rubric? Imported by `ledger.py`. |
 | `skills/grade-run/scripts/ledger.py` | What grades has the project recorded, what is the autonomy level, and which runs had escaped defects? |
 | `skills/track-record/scripts/track_record.py` | What has the developer done across their work repositories, and how does it hold up? |
