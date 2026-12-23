@@ -1,4 +1,5 @@
 """Exercise the installed break harness against a disposable project."""
+import contextlib
 import json
 import os
 import signal
@@ -204,6 +205,56 @@ class MutateTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("red (timed out)", self.row(result.stdout, "add-minus"))
         self.assertEqual(self.target.read_bytes(), TARGET.encode())
+
+    def grandchild(self, *flags, sent=None):
+        """Run a break whose test command starts a sleeping grandchild; return the result and the grandchild's id."""
+        body = ("import subprocess\n"
+                "if broken:\n"
+                "    child = subprocess.Popen(['sleep', '60'])\n"
+                "    pathlib.Path('part').write_text(str(child.pid))\n"
+                "    pathlib.Path('part').rename('grandchild')\n"
+                "    child.wait()\n")
+        started = self.proj / "grandchild"
+        started.unlink(missing_ok=True)
+        (self.proj / "breaks.json").write_text(json.dumps([ADD]))
+        proc = subprocess.Popen(["python3", "-I", self.script, "breaks.json", *flags, "--", *script(body)],
+                                cwd=self.proj, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        deadline = time.monotonic() + 20
+        while not started.exists():
+            self.assertLess(time.monotonic(), deadline, "the grandchild never started")
+            time.sleep(0.05)
+        pid = int(started.read_text())
+        self.addCleanup(self.stop, pid)
+        if sent:
+            proc.send_signal(sent)
+        out, err = proc.communicate(timeout=20)
+        return proc.returncode, out + err, pid
+
+    def stop(self, pid):
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+
+    def assert_gone(self, pid):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+            if not state or state.startswith("Z"):
+                return
+            time.sleep(0.05)
+        self.fail(f"process {pid} outlived the break harness")
+
+    def test_a_timeout_stops_everything_the_test_command_started(self):
+        code, output, pid = self.grandchild("--timeout", "3")
+        self.assertEqual(code, 0, output)
+        self.assertIn("red (timed out)", self.row(output, "add-minus"))
+        self.assert_gone(pid)
+
+    def test_an_interrupt_stops_everything_the_test_command_started(self):
+        for sent in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(sent.name):
+                _, _, pid = self.grandchild(sent=sent)
+                self.assert_gone(pid)
+                self.assertEqual(self.target.read_bytes(), TARGET.encode())
 
     def test_hanging_baseline_is_refused(self):
         result = self.run_mutate([ADD], "--timeout", "1", command=script("time.sleep(30)\n"))

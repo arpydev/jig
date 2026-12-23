@@ -8,7 +8,7 @@ in `file` (paths are relative to the current directory) and differ from `replace
 The command runs unbroken first and a red or hanging baseline is refused. Each break is then applied,
 the command run (stdout and stderr both read; a run past --timeout, 600s by default, counts as red),
 and the file restored from a backup copy, never git, and checked byte-identical, also on a crash,
-Ctrl-C or SIGTERM. The restored file gets a fresh mtime, so build tools that compare timestamps
+Ctrl-C or SIGTERM. A timeout, Ctrl-C or SIGTERM also stops every process the command started. The restored file gets a fresh mtime, so build tools that compare timestamps
 (cargo, make) rebuild it instead of keeping the broken build. The command runs with PYTHONDONTWRITEBYTECODE=1: a same-size break made in the
 same second as the file's last write would otherwise be hidden by a stale .pyc and read green.
 Failed test names come from pytest (`FAILED`/`ERROR`/`SUBFAILED x::y`), unittest (`FAIL:`/`ERROR:`)
@@ -17,6 +17,7 @@ Prints a markdown break table, and writes it to --out too. Exit 1 when a break s
 when no break went red at all (the harness is broken until one break is shown red by hand).
 """
 import argparse
+import contextlib
 import filecmp
 import json
 import os
@@ -44,12 +45,17 @@ def fail(message):
 
 
 def run(command, timeout):
-    try:
-        done = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=timeout,
-                              env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
-    except subprocess.TimeoutExpired:
-        return None, ""
-    return done.returncode, done.stdout + done.stderr
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace",
+                          start_new_session=True, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}) as started:
+        try:
+            out, err = started.communicate(timeout=timeout)
+        except BaseException as stopped:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(started.pid, signal.SIGKILL)
+            if isinstance(stopped, subprocess.TimeoutExpired):
+                return None, ""
+            raise
+    return started.returncode, out + err
 
 
 def failed_names(output, patterns):

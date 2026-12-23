@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from test_ast import SETTINGS
-from test_code_index import CODE_INDEX, FIXTURES
+from test_code_index import CODE_INDEX, FIXTURES, SECONDS
 from test_status_flow import run, typescript5
 
 RUST_FILES = ["src/lib.rs", "src/main.rs", "src/orders.rs", "src/pricing.rs", "vendor/tag/src/lib.rs"]
@@ -77,7 +77,7 @@ class RustRepo(unittest.TestCase):
         kept = {"CARGO_HOME": os.environ.get("CARGO_HOME", os.path.join(real, ".cargo")),
                 "RUSTUP_HOME": os.environ.get("RUSTUP_HOME", os.path.join(real, ".rustup"))}
         return subprocess.run([sys.executable, script, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                              cwd=cwd or self.root, env={**os.environ, **kept, "HOME": self.home, **env})
+                              timeout=SECONDS, cwd=cwd or self.root, env={**os.environ, **kept, "HOME": self.home, **env})
 
     def query(self, *args, cwd=None, script=CODE_INDEX):
         r = self.index(*args, cwd=cwd, script=script)

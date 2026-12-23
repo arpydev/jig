@@ -27,7 +27,8 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
   drive.py red <spec> <ticket> -- <command>  run the ticket's new tests in its worktree; they must
                                              fail. `report` warns when no red run came before the
                                              ticket changed non-test code (test-runner and package
-                                             config, SETUP_FILES, don't count)
+                                             config don't count). A command that ends in `exit <n>`,
+                                             or in a pipe without `pipefail`, is refused
   drive.py report <spec> <ticket> <file>     `jig report`: read the report's last line: PASS, ISSUES or
                                              BLOCKED; the report is copied into the runs folder
   drive.py keep <spec> <file>...             copy records (review, grades) into the runs folder as
@@ -99,6 +100,7 @@ SKILLS = os.path.dirname(os.path.dirname(HERE))
 sys.path[:0] = [HERE, os.path.join(SKILLS, "retro", "scripts")]
 import jig  # noqa: E402
 import log as run_log  # noqa: E402
+import red_command  # noqa: E402
 import resolve  # noqa: E402
 import stage_stats  # noqa: E402
 import ticket_file  # noqa: E402
@@ -111,10 +113,6 @@ CODE_KINDS = ("python-cli", "call-tree")
 PR_BODY = os.path.join(os.path.dirname(HERE), "references", "pr-body.md")
 STEPS = ("explore", "tickets", "review", "e2e", "grade", "pr", "cleanup", "retro")
 TAIL = 40
-TEST_PATH = re.compile(r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]*$|_test\.[^/]+$|\.(test|spec)\.[^/]+$")
-SETUP_FILES = re.compile(r"(^|/)(package\.json|pnpm-workspace\.yaml|tsconfig(\.[^/]+)?\.json|"
-                         r"(vitest|jest|playwright)\.(config|workspace)\.[cm]?[jt]s|"
-                         r"pyproject\.toml|pytest\.ini|setup\.cfg|conftest\.py)$")
 FRICTION_STEPS = ("tickets", "review")
 
 
@@ -405,7 +403,7 @@ def code_changed(wt, base):
     """True when the worktree differs from base in a file that isn't a test or test setup."""
     changed = git("diff", "--name-only", base, cwd=wt).stdout.split()
     changed += git("ls-files", "--others", "--exclude-standard", cwd=wt).stdout.split()
-    return any(not TEST_PATH.search(f) and not SETUP_FILES.search(f) for f in changed)
+    return any(red_command.is_code(f) for f in changed)
 
 
 def cmd_red(run, tid, command):
@@ -415,6 +413,8 @@ def cmd_red(run, tid, command):
         fail(f"ticket {tid} has no worktree yet")
     if not command:
         fail("put the test command after `--`: drive.py red <spec> <ticket> -- <test command>")
+    if why := red_command.problem(command):
+        fail(why)
     r = subprocess.run(command, cwd=t["worktree"], capture_output=True, text=True)
     tail = (r.stdout + r.stderr).rstrip().splitlines()[-TAIL:]
     if r.returncode == 0:

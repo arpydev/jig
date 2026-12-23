@@ -12,6 +12,7 @@ from test_status_flow import needs_node, run, typescript5
 
 CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CODE_INDEX = os.path.join(CORE, "skills", "ast", "scripts", "code_index.py")
+SECONDS = 300
 FIXTURES = os.path.join(CORE, "tests", "fixtures", "code-index")
 TINY_FORMAT = os.path.join(CORE, "tests", "fixtures", "diagram", "call-tree", "packages", "tiny-format")
 
@@ -57,7 +58,8 @@ class IndexedRepo(unittest.TestCase):
     def index(self, *args, cwd=None):
         """Run code_index.py as the skill says: from inside the checkout, with no --repo."""
         return subprocess.run([sys.executable, CODE_INDEX, *args], capture_output=True, text=True,
-                              stdin=subprocess.DEVNULL, cwd=cwd or self.root, env=dict(os.environ, HOME=self.home))
+                              stdin=subprocess.DEVNULL, timeout=SECONDS, cwd=cwd or self.root,
+                              env=dict(os.environ, HOME=self.home))
 
     def query(self, *args, cwd=None):
         r = self.index(*args, cwd=cwd)
@@ -189,7 +191,8 @@ class StoreTest(IndexedRepo):
         os.makedirs(bin_dir)
         os.symlink(shutil.which("git"), os.path.join(bin_dir, "git"))
         r = subprocess.run([sys.executable, CODE_INDEX, "definition", "main"], capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL, cwd=self.root, env=dict(os.environ, HOME=self.home, PATH=bin_dir))
+                           stdin=subprocess.DEVNULL, timeout=SECONDS, cwd=self.root,
+                           env=dict(os.environ, HOME=self.home, PATH=bin_dir))
         self.assertEqual(r.returncode, 3)
         self.assertEqual(r.stderr.strip().splitlines()[-1:], ["code_index.py: node is not installed or not on PATH"])
         self.assertNotIn("Traceback", r.stderr)
@@ -284,7 +287,7 @@ class LookupTest(unittest.TestCase):
 
     def index(self):
         return subprocess.run([sys.executable, CODE_INDEX, "definition", "answer", "--repo", self.repo.root],
-                              capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=SECONDS,
                               env=dict(os.environ, HOME=os.path.join(self.repo.root, "home")))
 
     def test_no_tool_exits_non_zero_with_the_lookups_message(self):
