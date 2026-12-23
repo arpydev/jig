@@ -288,7 +288,7 @@ The Python that no other ticket covers, sorted by the rule above:
 
 The guards move in two steps: the run and stage guards first, then the rest. The first step also changes `stage.py`, which asks `policy.py` whose stage is over, and the Codex guard, which runs the Python guards. `claude_events.py` stays in Python until the second, because the other guards read their events through it.
 
-Not decided: `context-guard.py` and `brevity-guard.py`, which remind and never judge a call.
+`context-guard.py` and `brevity-guard.py` stay in Python: they remind and never judge a call.
 
 **Why:** a rule kept in two languages has to be changed twice, while a lookup decides nothing.
 
