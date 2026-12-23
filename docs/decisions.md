@@ -276,7 +276,7 @@ This rule is for Jig's own repository. Jig's retros load it through this project
 
 ### Which Python moves to Rust (#132)
 
-The Python that no other ticket covers, sorted by the rule above:
+Python that no other ticket covered, sorted by the rule above. `hooks/override.py` and `hooks/outbound-checks/` are settled with the guards (#141, #142), and the rest of `drive.py` moves in #146:
 
 | Python | Decision | Reason |
 |---|---|---|
