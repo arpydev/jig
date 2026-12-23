@@ -154,7 +154,6 @@ def git(*args, cwd, check=True):
     return r
 
 
-
 class Run:
     def __init__(self, repo, spec, session=None):
         if not re.fullmatch(r"[A-Za-z0-9._-]+", spec):
@@ -299,10 +298,17 @@ def setup_problem(run, wt):
     return None
 
 
-def setup_worktree(run, wt):
-    problem = setup_problem(run, wt)
+def integration_worktree(run, branch, setup):
+    """(the run's integration worktree, whether this call made it)."""
+    wt = resolve.run_worktree(run.main, run.setting("worktreeFolder", ""), run.spec, "integration")
+    wt = resolve.made_before(git("worktree", "list", "--porcelain", cwd=run.main).stdout, wt, branch)
+    if os.path.isdir(wt):
+        return wt, False
+    git("worktree", "add", wt, branch, cwd=run.main)
+    problem = setup and setup_problem(run, wt)
     if problem:
         fail(problem)
+    return wt, True
 
 
 def awaiting_bootstrap(state, tid):
@@ -369,12 +375,7 @@ def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
     base_commit = git("rev-parse", base, cwd=run.main).stdout.strip()
     if git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", cwd=run.main, check=False).returncode:
         git("branch", branch, base_commit, cwd=run.main)
-    wt = resolve.run_worktree(run.main, run.setting("worktreeFolder", ""), run.spec, "integration")
-    created = not os.path.isdir(wt)
-    if created:
-        git("worktree", "add", wt, branch, cwd=run.main)
-        if not boot:
-            setup_worktree(run, wt)
+    wt, created = integration_worktree(run, branch, setup=not boot)
     ok, log, tail, code = run_checks(run, wt, "base")
     if ok and boot:
         if created:
@@ -486,7 +487,6 @@ def cmd_red(run, tid, command):
           " (non-test code had already changed, so it doesn't count as test-first)"))
 
 
-
 def cmd_report(run, tid, path):
     run.load()
     t = run.ticket(tid)
@@ -510,12 +510,12 @@ def cmd_report(run, tid, path):
         t["status"] = "blocked"
         t["blockedWhy"] = why
         print(f"{tid}: BLOCKED ({why}). Tell the developer; carry on with the other tickets.")
-        run.save()
-        shown = jig.ask(run.repo, run.session, "status", run.spec, "--json")
+    run.save()
+    if t["status"] == "blocked":
+        shown = jig.ask(run.repo, run.session, "status", run.spec, "--spec", "--json")
         stuck = [t["id"] for t in shown["tickets"] if t["behindBlocked"]]
         if stuck:
             print(f"Also stuck behind it: {', '.join(stuck)}")
-    run.save()
 
 
 def clean_tree(cwd):
@@ -827,7 +827,7 @@ def friction_rows(run):
 def cmd_status(run):
     run.load()
     run.save()
-    jig.hand_over(run.repo, run.session, "status", run.spec)
+    jig.hand_over(run.repo, run.session, "status", run.spec, "--spec")
 
 
 def cmd_note(run, kind, text):

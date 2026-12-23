@@ -125,8 +125,10 @@ def pack_checks_problems(s):
 def worktree_problems(s):
     meaning = {"worktreeSetup": "the command run in each new worktree",
                "worktreeFolder": "the folder that holds the worktrees of runs"}
-    return [f"{key} must be {what}" for key, what in meaning.items()
-            if key in s and not (isinstance(s[key], str) and s[key].strip())]
+    out = [f"{key} must be {what}" for key, what in meaning.items()
+           if key in s and not (isinstance(s[key], str) and s[key].strip())]
+    return out + [f"{key}: write another user's home as a full path, not ~name" for key in ("runData", "worktreeFolder")
+                  if re.match("~[^/]", str(s.get(key, "")))]
 
 
 def problems(root, s):

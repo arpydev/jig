@@ -1,6 +1,7 @@
 """Tests for where a run's worktrees go: one folder rule for `drive.py` and `jig claim`, and runs that predate it."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import unittest
@@ -57,12 +58,60 @@ class Folder(test_claim.ClaimRepo):
 
     def test_settings_check_wants_a_folder_path(self):
         script = os.path.join(test_setup_workflow.SCRIPTS, "settings.py")
-        for value, code in (("../trees", 0), (" ", 1), (5, 1)):
+        for value, code in (("../trees", 0), ("~/trees", 0), ("~", 0), ("trees/~old", 0), (" ", 1), (5, 1),
+                            ("~nobody/trees", 1), ("~nobody", 1)):
             with self.subTest(value):
                 self.settings(worktreeFolder=value)
                 r = subprocess.run([sys.executable, script, "check", "--repo", self.root], capture_output=True,
                                    text=True, env=test_drive.ENV)
                 self.assertEqual((r.returncode, "worktreeFolder" in r.stdout), (code, bool(code)), r.stdout)
+        self.settings(runData="~nobody/data")
+        r = subprocess.run([sys.executable, script, "check", "--repo", self.root], capture_output=True, text=True,
+                           env=test_drive.ENV)
+        self.assertEqual((r.returncode, "runData" in r.stdout), (1, True), r.stdout)
+
+
+class RetriedStart(test_claim.ClaimRepo):
+    """A `start` that made the integration worktree, stopped on a failing base, and is run again."""
+
+    def begin(self, **settings):
+        self.write(".claude/workflow.json", json.dumps(dict(test_drive.SETTINGS, **settings)))
+        return self.drive("start", "s1", "--tickets", self.tickets, "--base", "main")
+
+    def stopped(self):
+        self.write("broken", "x", commit=True)
+        self.assertIn("the base fails its checks", self.begin(worktreeFolder=OLD).stderr)
+        return os.path.join(self.root, OLD, "s1-integration")
+
+    def test_it_goes_on_in_the_worktree_the_first_try_made_and_the_developer_fixed(self):
+        old = self.stopped()
+        git("rm", "-q", "broken", cwd=old)
+        git("commit", "-qm", "fix the base", cwd=old)
+        r = self.begin()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.state()["worktree"], old)
+        self.assertFalse(os.path.exists(self.worktrees))
+
+    def test_when_that_worktrees_folder_was_deleted_git_says_how_to_clear_it(self):
+        shutil.rmtree(self.stopped())
+        self.assertIn("prune", self.begin().stderr)
+
+    def test_a_worktree_the_run_did_not_make_is_never_taken_over(self):
+        mine = os.path.join(os.path.dirname(self.root), "mine")
+        git("worktree", "add", "-q", "-b", "claude/s1", mine, cwd=self.root)
+        r = self.begin()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn(mine, r.stderr)
+
+    def test_another_branchs_worktree_is_not_reused(self):
+        old = self.stopped()
+        git("switch", "-q", "-c", "other", cwd=old)
+        git("rm", "-q", "broken", cwd=self.root)
+        git("commit", "-qm", "fix the base", cwd=self.root)
+        git("branch", "-f", "claude/s1", "main", cwd=self.root)
+        r = self.begin()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.state()["worktree"], self.path("integration"))
 
 
 class RunsAlreadyUnderWay(test_claim.ClaimRepo):

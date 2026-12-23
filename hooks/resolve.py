@@ -143,6 +143,13 @@ def run_worktree(root, folder, run, name):
     return os.path.join(folder, f"{run}-{re.sub(r'[^A-Za-z0-9._-]', '-', name)}")
 
 
+def made_before(listing, path, branch):
+    """Where the worktree meant for path already is, from `git worktree list --porcelain`: one of the same name on
+    the same branch, made before the worktreeFolder setting changed. Else path."""
+    found = re.findall(rf"^worktree (.+)\nHEAD .+\nbranch refs/heads/{re.escape(branch)}$", listing, re.M)
+    return next((p for p in found if os.path.basename(p) == os.path.basename(path)), path)
+
+
 def session_id(explicit=None):
     """This session's id: explicit (a --session flag) when given, else the first variable set, else None.
     Raises ValueError on an id the guards could never match, since it also names the session's marker file."""
