@@ -89,6 +89,14 @@ class Scheduling(Installed):
         out = self.ok("report", "s1", "1", self.write("r.md", "BLOCKED\n"))
         self.assertIn("Also stuck behind it: 4", out)
 
+    def test_a_ticket_run_of_the_same_name_does_not_get_in_the_drivers_way(self):
+        self.start(run="7")
+        self.write("data/runs/7-implement.json", json.dumps({"phase": "build", "sessions": []}))
+        self.assertIn("claude/7", self.ok("status", "7"))
+        self.assertIn("run 7 at tickets", self.ok("brief", "7"))
+        self.ok("worktree", "7", "1")
+        self.assertIn("Also stuck behind it: 4", self.ok("report", "7", "1", self.write("r.md", "BLOCKED\n")))
+
 
 class Interrupted(Installed):
     with_git = test_claim_recovery.Recovery.with_git

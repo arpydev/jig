@@ -160,6 +160,11 @@ pub fn find(runs: &Path, name: &str) -> Result<(Kind, Value), String> {
             Kind::Ticket.file(name)
         ));
     }
+    spec_first(runs, name)
+}
+
+pub fn spec_first(runs: &Path, name: &str) -> Result<(Kind, Value), String> {
+    check_name(name)?;
     for kind in [Kind::Spec, Kind::Ticket] {
         if let Some(state) = read(runs, name, kind)? {
             return Ok((kind, state));
