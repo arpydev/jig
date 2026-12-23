@@ -2,6 +2,42 @@ use super::{diagram, MAX_FIXES};
 use serde_json::{json, Value};
 use std::path::Path;
 
+pub struct Moved {
+    pub status: &'static str,
+    pub fixes: u64,
+    pub why: Option<String>,
+}
+
+impl Moved {
+    pub fn save(self, ticket: &mut Value) {
+        ticket["status"] = json!(self.status);
+        ticket["fixes"] = json!(self.fixes);
+        match self.why {
+            Some(why) => ticket["blockedWhy"] = json!(why),
+            None => drop(take(ticket, "blockedWhy")),
+        }
+    }
+}
+
+pub fn blocked(fixes: u64, why: &str) -> Moved {
+    Moved {
+        status: "blocked",
+        fixes,
+        why: Some(why.to_string()),
+    }
+}
+
+pub fn after_issues(fixes: u64) -> Moved {
+    if fixes >= MAX_FIXES {
+        return blocked(fixes, &format!("still ISSUES after {MAX_FIXES} fixes"));
+    }
+    Moved {
+        status: "issues",
+        fixes: fixes + 1,
+        why: None,
+    }
+}
+
 pub fn allowed(
     runs: &Path,
     run: &str,
@@ -53,13 +89,10 @@ pub fn send_back(state: &mut Value, id: &str) -> String {
     forget(state, id);
     let ticket = &mut state["tickets"][id];
     take(ticket, "replannedAfter");
-    let fixes = ticket["fixes"].as_u64().unwrap_or(0);
-    if fixes >= MAX_FIXES {
-        ticket["status"] = json!("blocked");
+    after_issues(ticket["fixes"].as_u64().unwrap_or(0)).save(ticket);
+    if ticket["status"] == "blocked" {
         return format!("{id} is now BLOCKED.");
     }
-    ticket["status"] = json!("issues");
-    ticket["fixes"] = json!(fixes + 1);
     let worktree = ticket["worktree"].as_str().unwrap_or("its worktree");
     format!("Start a fix agent in {worktree}.")
 }

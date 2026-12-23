@@ -1,3 +1,5 @@
+use super::checks::git;
+use super::rules::{after_issues, blocked, Moved};
 use super::{in_file_name, ticket, MAX_FIXES};
 use crate::cli::{say, Command, Failure, Outcome};
 use crate::repo::Settings;
@@ -18,12 +20,6 @@ pub const COMMAND: Command = Command {
         "Keeps a ticket's report and moves the ticket on by its last line: PASS, ISSUES or BLOCKED.",
     run,
 };
-
-struct Moved {
-    status: &'static str,
-    fixes: u64,
-    why: Option<String>,
-}
 
 fn run(cwd: &Path, args: &[String]) -> Outcome {
     let [run, id, file] = args else {
@@ -46,6 +42,10 @@ fn report(settings: &Settings, run: &str, id: &str, file: &Path) -> Result<(), S
     if already_counted(found, &digest) {
         note = format!("{id}: this report is already counted; showing its result again\n");
     } else {
+        let branch = found["branch"].as_str().unwrap_or_default();
+        let tip = format!("refs/heads/{branch}^{{commit}}");
+        let tip = git(&settings.main, &["rev-parse", "--verify", "--quiet", &tip]).ok();
+        held.state["tickets"][id]["reportedCommit"] = json!(tip);
         count(&mut held, id, &text, &digest)?;
     }
     say(&format!("{note}{}", outcome(&held.state, run, id)))?;
@@ -116,14 +116,8 @@ fn count(held: &mut Locked, id: &str, text: &[u8], digest: &str) -> Result<(), S
     let moved = decide(last_line(text).as_deref(), fixes);
     let ticket = &mut held.state["tickets"][id];
     ticket["report"] = json!(kept.to_string_lossy());
-    ticket["status"] = json!(moved.status);
-    ticket["fixes"] = json!(moved.fixes);
     ticket["reporting"] = json!({"digest": digest, "status": moved.status, "fixes": moved.fixes});
-    if let Some(why) = moved.why {
-        ticket["blockedWhy"] = json!(why);
-    } else if let Some(fields) = ticket.as_object_mut() {
-        fields.shift_remove("blockedWhy");
-    }
+    moved.save(ticket);
     held.save_with_agents()
 }
 
@@ -137,25 +131,18 @@ fn last_line(text: &[u8]) -> Option<String> {
 }
 
 fn decide(result: Option<&str>, fixes: u64) -> Moved {
-    let blocked = |why: &str| Moved {
-        status: "blocked",
-        fixes,
-        why: Some(why.to_string()),
-    };
     match result {
         Some("PASS") => Moved {
             status: "pass",
             fixes,
             why: None,
         },
-        Some("ISSUES") if fixes < MAX_FIXES => Moved {
-            status: "issues",
-            fixes: fixes + 1,
-            why: None,
-        },
-        Some("ISSUES") => blocked(&format!("still ISSUES after {MAX_FIXES} fixes")),
-        Some(_) => blocked("the implementer reported BLOCKED"),
-        None => blocked("the report's last line is not PASS, ISSUES or BLOCKED"),
+        Some("ISSUES") => after_issues(fixes),
+        Some(_) => blocked(fixes, "the implementer reported BLOCKED"),
+        None => blocked(
+            fixes,
+            "the report's last line is not PASS, ISSUES or BLOCKED",
+        ),
     }
 }
 

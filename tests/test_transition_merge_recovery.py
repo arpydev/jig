@@ -151,6 +151,19 @@ class BeforeTheChecks(Interrupted):
                     work()
                     self.stops("jig", found, "ticket 1 can't merge: ")
 
+    def test_a_message_git_or_a_hook_changed_is_still_known_after_a_crash(self):
+        for title, prefix, subject in (("Model", "ABC-1: ", "ABC-1: Model (#1)"), ("Model  \n\n\nand form ", "", "Model")):
+            with self.subTest(title):
+                self.tearDown()
+                self.setUp()
+                self.start([{"id": "1", "title": title, "touches": ["src/model"]}])
+                self.passing()
+                hook = self.write(".git/hooks/commit-msg", f'#!/bin/sh\nsed -i "1s/^/{prefix}/" "$1"\n')
+                os.chmod(hook, 0o755)
+                self.crash("jig", "commit", AFTER)
+                self.assertEqual(self.says("jig", "merge", "s1", "1"), self.carried_on() + self.merged())
+                self.is_merged(commits=(subject,))
+
     def test_a_merge_commit_someone_rewrote_is_not_taken_for_it(self):
         self.passing()
         self.crash("jig", "commit", AFTER)
@@ -280,7 +293,6 @@ class FailedChecks(Interrupted):
                 self.not_merged("issues")
                 self.assertEqual(self.ticket()["fixes"], 1)
 
-
     def test_a_commit_hook_that_reformats_is_undone_with_the_merge(self):
         self.passing(rel="broken")
         self.tidy_on_commit()
@@ -314,22 +326,31 @@ class SomeoneElsesWork(Interrupted):
                 self.says("jig", "merge", "s1", "1")
                 self.is_merged()
 
-    def test_an_edit_stops_it_whether_or_not_the_checks_pass(self):
-        for broken in (False, True):
-            with self.subTest(broken=broken):
-                self.tearDown()
-                self.setUp()
-                call = self.checking()
-                self.write("src/model/a.py", "mine\n", base=self.place())
-                if broken:
-                    self.write("broken", "", base=self.place())
-                self.stopped(call, "FAILED" if broken else "passed", " M src/model/a.py")
-                self.assertEqual(self.saved(self.place(), "src/model/a.py"), "mine\n")
-                git("checkout", "-q", "src/model/a.py", cwd=self.place())
-                if broken:
-                    os.remove(os.path.join(self.place(), "broken"))
-                self.says("jig", "merge", "s1", "1")
-                self.is_merged()
+    def test_an_edit_stops_it_when_the_checks_pass(self):
+        call = self.checking()
+        self.write("src/model/a.py", "mine\n", base=self.place())
+        self.stopped(call, "passed", " M src/model/a.py")
+        self.assertEqual(self.saved(self.place(), "src/model/a.py"), "mine\n")
+        git("checkout", "-q", "src/model/a.py", cwd=self.place())
+        self.says("jig", "merge", "s1", "1")
+        self.is_merged()
+
+    def test_an_edit_is_kept_in_full_in_a_stash_when_the_checks_fail(self):
+        call = self.checking()
+        commit = self.tip()
+        self.write("src/model/a.py", "staged\n", base=self.place())
+        self.write("added.txt", "added\n", base=self.place())
+        git("add", ".", cwd=self.place())
+        self.write("src/model/a.py", "mine\n", base=self.place())
+        os.remove(os.path.join(self.place(), ".gitignore"))
+        edited = self.everything()[0], self.changes(), git("diff", "--cached", cwd=self.place())
+        self.write("broken", "", base=self.place())
+        self.assertIn("so the merge was undone", self.released(call, code=1))
+        self.assertEqual((self.ticket()["status"], self.ticket()["fixes"], self.changes()), ("issues", 1, "?? broken"))
+        os.remove(os.path.join(self.place(), "broken"))
+        git("checkout", "-q", "--detach", commit, cwd=self.place())
+        git("stash", "apply", "-q", "--index", cwd=self.place())
+        self.assertEqual((self.everything()[0], self.changes(), git("diff", "--cached", cwd=self.place())), edited)
 
     def test_a_branch_put_back_while_they_ran_is_not_called_merged(self):
         call = self.checking()

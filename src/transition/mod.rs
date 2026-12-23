@@ -3,6 +3,7 @@ mod checks;
 mod diagram;
 mod integration;
 mod merge;
+mod proof;
 mod report;
 mod rules;
 

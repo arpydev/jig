@@ -20,6 +20,7 @@ pub enum Found {
     Nothing,
     Staged,
     Committed(String),
+    Edited(String),
     Other(String),
 }
 
@@ -76,6 +77,10 @@ fn listed(changes: &str) -> String {
         0 => shown,
         more => format!("{shown}\nand {more} more"),
     }
+}
+
+fn words(message: &str) -> String {
+    message.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn paths(output: &Output) -> Vec<String> {
@@ -180,7 +185,7 @@ impl Integration<'_> {
             return Ok(Found::Other(elsewhere));
         }
         let head = self.git(&["rev-parse", "HEAD"])?;
-        let changes = self.git(&["status", "--porcelain", "--untracked-files=no"])?;
+        let changes = self.tracked_changes()?;
         let clean = changes.is_empty();
         if head == record.onto && (clean || self.is_staged(record)?) {
             return Ok(if clean { Found::Nothing } else { Found::Staged });
@@ -196,7 +201,7 @@ impl Integration<'_> {
         Ok(if clean {
             Found::Committed(head)
         } else {
-            Found::Other(format!(
+            Found::Edited(format!(
                 "the integration worktree {} has changes:\n{}",
                 self.folder.display(),
                 listed(&changes)
@@ -214,14 +219,30 @@ impl Integration<'_> {
         if let Some(commit) = &record.commit {
             return Ok(head == commit);
         }
-        let made = self.git(&["log", "-1", "--format=%P%n%T%n%B", head])?;
-        let ours = format!("{}\n{}\n{}", record.onto, record.tree, record.message);
-        Ok(made.starts_with(ours.trim_end()))
+        let made = self.git(&["log", "-1", "--format=%P%n%T", head])?;
+        let message = self.git(&["log", "-1", "--format=%B", head])?;
+        Ok(made == format!("{}\n{}", record.onto, record.tree)
+            && words(&message).contains(&words(&record.message)))
     }
 
     pub fn unstage(&self, record: &Record) -> Result<(), String> {
         self.git(&["read-tree", "-m", "-u", &record.tree, &record.onto])
             .map(drop)
+    }
+
+    fn tracked_changes(&self) -> Result<String, String> {
+        self.git(&["status", "--porcelain", "--untracked-files=no"])
+    }
+
+    pub fn stash(&self, name: &str) -> Result<(), String> {
+        self.git(&["stash", "push", "-q", "-m", name])?;
+        if self.tracked_changes()?.is_empty() {
+            return Ok(());
+        }
+        Err(
+            "changes are still there after `git stash`; `git stash list` shows what it took"
+                .to_string(),
+        )
     }
 
     pub fn undo(&self, record: &Record) -> Result<(), String> {

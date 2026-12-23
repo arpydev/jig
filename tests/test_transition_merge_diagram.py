@@ -8,11 +8,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jig_binary  # noqa: E402
 import test_drive  # noqa: E402
 import test_transition_merge  # noqa: E402
+import test_transition_merge_recovery  # noqa: E402
 
 setUpModule, GRAPHS, both = jig_binary.setUpModule, test_drive.FIXTURES, test_transition_merge.both
 
 
-class Diagram(test_transition_merge.Merging):
+class Drawing(test_transition_merge.Merging):
     def setUp(self):
         if not shutil.which("node"):
             self.skipTest("node is not installed: the diagram scripts need Node")
@@ -25,6 +26,8 @@ class Diagram(test_transition_merge.Merging):
     def prove(self, after):
         return self.draw("proof", after, "--kind", "call-tree")
 
+
+class Diagram(Drawing):
     @both
     def test_a_proof_that_is_missing_or_differs_stops_it_at_every_level(self, way):
         self.passing()
@@ -107,6 +110,36 @@ class Diagram(test_transition_merge.Merging):
         self.assertNotIn("replannedAfter", self.ticket())
         self.assertIn("no plan diagram re-recorded since its report",
                       self.run_it("jig", "merge", "s1", "1", "--approved", "--replanned").stderr)
+
+
+class DuringTheChecks(Drawing, test_transition_merge_recovery.Interrupted):
+    @both
+    def test_one_that_stops_matching_undoes_the_merge(self, way):
+        call = self.checking(way)
+        self.draw("plan", "expected.json")
+        self.prove("after-mismatch.json")
+        said = self.released(call, code=1)
+        self.assertIn("1 can't merge, at any autonomy level: the proof diagram doesn't match the plan diagram:", said)
+        self.assertTrue(said.endswith("This came up while the merge was checked, so the merge was undone.\n"), said)
+        self.not_merged("pass")
+        self.assertEqual(self.ticket()["fixes"], 0)
+        self.prove("after-match.json")
+        self.says(way, "merge", "s1", "1")
+        self.is_merged()
+
+    def test_one_that_cannot_be_compared_undoes_it_and_one_that_matches_does_not(self):
+        for proof, code in (("not a diagram", 1), (None, 0)):
+            with self.subTest(proof):
+                self.tearDown()
+                self.setUp()
+                call = self.checking()
+                self.draw("plan", "expected.json")
+                self.prove("after-match.json")
+                if proof:
+                    self.write("data/runs/s1-1-proof.json", proof)
+                said = self.released(call, code=code)
+                self.assertEqual("1 can't merge: can't compare the diagrams: " in said, bool(proof), said)
+                self.not_merged("pass") if proof else self.is_merged()
 
 
 if __name__ == "__main__":

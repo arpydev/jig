@@ -59,7 +59,7 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
     Err(Failure::Answered { code, out, message })
 }
 
-fn git(folder: &Path, args: &[&str]) -> Result<String, String> {
+pub fn git(folder: &Path, args: &[&str]) -> Result<String, String> {
     let output = process::Command::new("git")
         .args(args)
         .current_dir(folder)

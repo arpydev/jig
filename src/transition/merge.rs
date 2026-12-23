@@ -1,15 +1,15 @@
 use super::approval::{Answer, Approval};
-use super::checks::{Checked, Place};
+use super::checks::Place;
 use super::integration::{Found, Integration, Record, Squash};
+use super::proof::{Proof, Proving};
 use super::rules::{allowed, forget, message, send_back, take};
 use super::ticket;
-use crate::claim::set_up;
 use crate::cli::{say, Command, Failure, Outcome};
 use crate::repo::Settings;
 use crate::runs::{self, Locked};
 use serde_json::{json, Value};
 use std::fs::File;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const CONFLICT: u8 = 2;
 const ASK: u8 = 3;
@@ -32,12 +32,6 @@ struct Merge<'a> {
     place: &'a Place<'a>,
     turn: &'a File,
     branch: String,
-}
-
-enum Proof {
-    Passed(String),
-    Failed { tail: String, log: PathBuf },
-    NotRun { why: String, undone: String },
 }
 
 fn run(cwd: &Path, args: &[String]) -> Outcome {
@@ -71,7 +65,15 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
             .to_string(),
     };
     let record = merge.begin()?;
-    let proof = merge.prove();
+    let proof = Proving {
+        settings: &settings,
+        runs: &runs,
+        run,
+        id,
+        place: &place,
+        turn: &turn,
+    }
+    .prove();
     Ok(merge.end(&record, proof)?)
 }
 
@@ -161,7 +163,7 @@ impl Merge<'_> {
         match self.git().find(&record)? {
             Found::Nothing => (),
             Found::Staged => self.git().unstage(&record)?,
-            Found::Other(found) => return Err(self.stopped(&record, &found)),
+            Found::Edited(found) | Found::Other(found) => return Err(self.stopped(&record, &found)),
             Found::Committed(commit) => {
                 record.commit = Some(commit);
                 if self.tip(&held.state)? == record.from
@@ -252,60 +254,28 @@ impl Merge<'_> {
         held.save_with_agents()
     }
 
-    fn prove(&self) -> Proof {
-        if let Err(why) = self.set_up() {
-            let undone = format!("worktreeSetup runs in the integration worktree once bootstrap ticket {} merges, so the merge was undone. Fix the ticket or the setting, then merge again.", self.id);
-            return Proof::NotRun { why, undone };
-        }
-        match self.place.check(self.turn) {
-            Ok(Checked::Skipped(tree)) => Proof::Passed(format!(
-                "checks skipped, tree {tree:.7} already passed them in this run"
-            )),
-            Ok(Checked::Ran { passed: true, .. }) => Proof::Passed("checks pass".to_string()),
-            Ok(Checked::Ran { tail, log, .. }) => Proof::Failed { tail, log },
-            Err(why) => Proof::NotRun {
-                why,
-                undone: "So the merge was undone. Fix that, then merge again.".to_string(),
-            },
-        }
-    }
-
-    fn set_up(&self) -> Result<(), String> {
-        let state = runs::spec(self.runs, self.run)?;
-        let command = self.settings.values["worktreeSetup"].as_str();
-        match command.filter(|command| !command.is_empty()) {
-            Some(command) if state["bootstrap"] == self.id => {
-                set_up(command, &self.settings.main, &self.place.folder)
-            }
-            _ => Ok(()),
-        }
-    }
-
     fn end(&self, record: &Record, proof: Proof) -> Result<String, String> {
         let mut held = self.open()?;
         match proof {
             Proof::Passed(how) => {
                 let so_far = format!("checks passed after merging {}", self.id);
                 self.still_there(record, &so_far)?;
-                if self.tip(&held.state)? == record.from {
+                let Some(why) = self.changed_since(record, &held.state)? else {
                     return self.finish(&mut held, record, &how);
-                }
+                };
                 self.undo(record, &so_far)?;
                 forget(&mut held.state, self.id);
                 held.save_with_agents()?;
-                let branch = held.state["tickets"][self.id]["branch"].as_str();
-                Err(format!(
-                    "{} changed while its merge was checked, so the merge was undone. Run {} again",
-                    branch.unwrap_or_default(),
-                    self.again()
-                ))
+                Err(why)
             }
             Proof::Failed { tail, log } => {
                 let so_far = format!("{tail}\n\nchecks FAILED after merging {}", self.id);
-                self.undo(record, &so_far)?;
+                let stashed = self.set_aside(record, &so_far)?;
+                self.undo(record, &so_far)
+                    .map_err(|why| format!("{why}\n{stashed}").trim_end().to_string())?;
                 let next = send_back(&mut held.state, self.id);
                 held.save_with_agents()?;
-                Err(format!("{tail}\n\nchecks failed after merging {}, so the merge was undone (full output in {}). {next}", self.id, log.display()))
+                Err(format!("{tail}\n\nchecks failed after merging {}, so the merge was undone (full output in {}). {stashed}{next}", self.id, log.display()))
             }
             Proof::NotRun { why, undone } => {
                 self.undo(record, &format!("{why}\n\nThe merge should be undone"))?;
@@ -316,9 +286,28 @@ impl Merge<'_> {
         }
     }
 
+    fn changed_since(&self, record: &Record, state: &Value) -> Result<Option<String>, String> {
+        if self.tip(state)? != record.from {
+            let branch = state["tickets"][self.id]["branch"].as_str();
+            return Ok(Some(format!(
+                "{} changed while its merge was checked, so the merge was undone. Run {} again",
+                branch.unwrap_or_default(),
+                self.again()
+            )));
+        }
+        let refused = allowed(self.runs, self.run, self.id, state, record.replanned).err();
+        Ok(refused.map(|why| {
+            format!("{why}\n\nThis came up while the merge was checked, so the merge was undone.")
+        }))
+    }
+
     fn still_there(&self, record: &Record, so_far: &str) -> Result<(), String> {
         let found = match self.git().find(record)? {
             Found::Committed(_) => return Ok(()),
+            Found::Edited(found) => {
+                let kept = self.kept(record, so_far, &found);
+                return Err(format!("{kept} The checks or the setup may have made these changes: if so, commit them on ticket {}'s branch and discard them here, then run {} again.", self.id, self.again()));
+            }
             Found::Other(found) => found,
             Found::Nothing | Found::Staged => format!(
                 "{:.7}, its merge commit, is no longer on {}",
@@ -334,6 +323,22 @@ impl Merge<'_> {
             "{so_far}, but {found}\nNothing there was changed. {}",
             self.way_out(record)
         )
+    }
+
+    fn set_aside(&self, record: &Record, so_far: &str) -> Result<String, String> {
+        let Found::Edited(found) = self.git().find(record)? else {
+            return Ok(String::new());
+        };
+        let (at, id, run) = (record.left_at(), self.id, self.run);
+        let name = format!("jig: changes when the checks failed on {at:.7}, ticket {id} of {run}");
+        self.git().stash(&name).map_err(|why| {
+            self.kept(
+                record,
+                so_far,
+                &format!("{found}\nThey can't be stashed: {why}"),
+            )
+        })?;
+        Ok(format!("The changes to tracked files in the integration worktree are in the git stash \"{name}\". "))
     }
 
     fn undo(&self, record: &Record, so_far: &str) -> Result<(), String> {

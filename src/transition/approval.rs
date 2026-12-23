@@ -29,17 +29,22 @@ impl Approval<'_> {
             self.save(held, tip, true)?;
             return Ok(Answer::Yes(BY_DEVELOPER));
         }
-        if self.gate()? {
+        let ticket = &held.state["tickets"][self.id];
+        let unreported = ticket["status"] != "conflict"
+            && ticket
+                .get("reportedCommit")
+                .is_some_and(|commit| commit != tip);
+        if !unreported && self.gate()? {
             return Ok(Answer::Yes(BY_LEVEL));
         }
         self.save(held, tip, false)?;
-        let question = self.question(&held.state["tickets"][self.id])?;
+        let ticket = &held.state["tickets"][self.id];
+        let question = self.question(ticket)?;
+        let branch = ticket["branch"].as_str().unwrap_or("the branch");
         Ok(Answer::Ask(if another_commit {
-            let branch = held.state["tickets"][self.id]["branch"].as_str();
-            format!(
-                "{} has changed since the developer was asked about it, so their answer doesn't cover it.\n{question}",
-                branch.unwrap_or("the branch")
-            )
+            format!("{branch} has changed since the developer was asked about it, so their answer doesn't cover it.\n{question}")
+        } else if unreported {
+            format!("{branch} has changed since its report, so the report doesn't cover it.\n{question}")
         } else {
             question
         }))

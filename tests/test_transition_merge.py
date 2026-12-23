@@ -1,7 +1,8 @@
 """Tests for a ticket's merge: `jig merge`, and `drive.py merge`, which hands over to it.
 
 Each allowed or refused merge goes through both. test_transition_merge_diagram.py covers the diagram rule, and
-test_transition_merge_recovery.py interrupted merges and work found in the integration worktree.
+test_transition_merge_recovery.py interrupted merges and work found in the integration worktree, and
+test_transition_merge_changes.py files the checks rewrite and commits made after the report.
 """
 import functools
 import os
@@ -61,11 +62,12 @@ class Merging(test_transition_checks.Waiting):
         path = os.path.join(self.runs, "s1-decisions.md")
         return self.saved(path) if os.path.exists(path) else ""
 
-    def asks(self, tid="1", changed=False, extra="", level=0):
+    def asks(self, tid="1", changed=False, unreported=False, extra="", level=0):
         ticket = self.ticket(tid)
         branch = f"claude/s1-{tid}"
         why = f"{branch} has changed since the developer was asked about it, so their answer doesn't cover it.\n"
-        return ((why if changed else "") + f"autonomy level {level}: show the developer ticket {tid}, its report "
+        why = why if changed else f"{branch} has changed since its report, so the report doesn't cover it.\n"
+        return ((why if changed or unreported else "") + f"autonomy level {level}: show the developer ticket {tid}, its report "
                 f"({ticket['report']}), and `git diff --stat {ticket['baseCommit'][:7]}...{branch}`, then run "
                 f"`drive.py merge s1 {tid} --approved{extra}` on their yes\n")
 
@@ -91,7 +93,7 @@ class Allowed(Merging):
     def test_at_level_0_it_asks_then_squashes_on_the_developers_yes(self, way):
         self.passing()
         self.write("src/model/b.py", "b = 1\n", base=self.path(), commit=True)
-        self.says(way, "merge", "s1", "1", code=3, out="", err=self.asks())
+        self.says(way, "merge", "s1", "1", code=3, out="", err=self.asks(unreported=True))
         self.not_merged("pass")
         out = self.says(way, "merge", "s1", "1", "--approved")
         self.assertEqual(out, self.merged())
@@ -273,7 +275,7 @@ class Approval(Merging):
         self.says(way, "merge", "s1", "1", code=3, err=self.asks())
         self.write("src/model/b.py", "b = 1\n", base=self.path(), commit=True)
         self.says(way, "merge", "s1", "1", "--approved", code=3, out="", err=self.asks(changed=True))
-        self.says(way, "merge", "s1", "1", code=3, out="", err=self.asks())
+        self.says(way, "merge", "s1", "1", code=3, out="", err=self.asks(unreported=True))
         self.says(way, "merge", "s1", "1", "--approved")
         self.is_merged()
 
@@ -305,7 +307,9 @@ class FailedChecks(Merging):
             self.edit_state(lambda s: s["tickets"]["1"].update(status="pass"))
             self.says(way, "merge", "s1", "1", *([] if n else ["--approved"]), code=1, out="", err=self.failure(end))
             self.not_merged(status)
-            self.assertEqual(self.ticket()["fixes"], fixes)
+            self.assertEqual((self.ticket()["fixes"], self.ticket().get("blockedWhy")),
+                             (fixes, "still ISSUES after 2 fixes" if status == "blocked" else None))
+        self.assertIn("still ISSUES after 2 fixes", self.ok("status", "s1"))
         self.assertEqual(self.passed(), [self.tree(self.place())])
 
     @both
