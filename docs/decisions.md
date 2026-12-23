@@ -149,6 +149,16 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 **Why:** a checksum only proves the download matches the release page, so whoever can change that page can change both. The attestation ties the file to the workflow, to `main` and to the commit the tag points at. It can't name the tag, which doesn't exist yet when the file is built, so `jig --version` ties it to the release. Registration and replay both pass when a session never sends its events, so one word for all three would claim protection nobody checked.
 
+### An upgrade is rehearsed on a copy, then written from the list (#80)
+
+`upgrade.py` runs the new release's own `install.sh` on a copy of the installation, saves what changed with the old content, then writes exactly that.
+
+- The preview is that list, so it can't differ from what `apply` does. A second description of what the installer writes would drift from it.
+- It is Python, standard library only, and taken from the new tag: v1.9.0 users have neither it nor `jig`.
+- A retry goes on only over files that are as they were before or after its own change. Rollback merges, so an edit made since stays.
+- It starts only from v1.9.0, the one release it is tested from. Packs stay at their commit, since a rollback couldn't undo a pull safely.
+- `update.sh` still works from v1.9.0, with no backup.
+
 ### A pack check reports, and Jig decides (#76)
 
 `jig check <name>` runs one check from an installed pack and exits 0 only when it passes. The contract is in [pack-checks.md](pack-checks.md). No release carries the command yet and no gate calls it.

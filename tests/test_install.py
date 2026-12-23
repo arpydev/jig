@@ -118,6 +118,24 @@ class Lifecycle(Installed):
         self.install()
         self.assert_guarded()
 
+    def test_settings_keep_their_permissions_and_their_link(self):
+        real, link = os.path.join(self.tmp, "dotfiles.json"), os.path.join(self.home, "settings.json")
+        os.rename(link, real)
+        os.symlink(real, link)
+        os.chmod(real, 0o600)
+        self.install()
+        self.assertEqual(os.readlink(link), real)
+        self.assertEqual(os.stat(real).st_mode & 0o777, 0o600)
+        self.assert_guarded()
+
+    def test_uninstall_keeps_an_upgrade_backup_and_says_so(self):
+        self.install()
+        backup = os.path.join(self.home, "upgrade-backup")
+        os.makedirs(backup)
+        r = self.sh("uninstall.sh")
+        self.assertIn(f"kept      {backup}", r.stdout)
+        self.assertTrue(os.path.isdir(backup))
+
     def test_uninstall_keeps_unrelated_settings(self):
         self.install()
         r = self.sh("uninstall.sh")

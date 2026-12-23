@@ -79,4 +79,5 @@ if [ "$dry" = 1 ]; then python3 "$core/scripts/binary.py" remove --dry-run; else
 for b in skills-backup agents-backup; do
   [ -d "$home/$b" ] && echo "kept      $home/$b (what install.sh --backup moved aside; move it back by hand if you want it)"
 done
+[ -d "$home/upgrade-backup" ] && echo "kept      $home/upgrade-backup (what upgrade.py saved; delete it by hand if you don't want it)"
 echo "Repositories keep their own .claude/workflow.json, verification skill and run data. Delete those by hand if you no longer want them."

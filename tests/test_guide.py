@@ -13,7 +13,8 @@ GUIDE = os.path.join(CORE, "docs", "guide.md")
 SETTINGS = os.path.join(CORE, "skills", "setup-workflow", "scripts", "settings.py")
 KNOWN_ANCHORS = ["aims", "credits", "the-loop", "adding-a-skill", "install", "check-the-guards", "update",
                  "set-up-a-repository", "step-additions", "the-core-skills-today", "grading-and-autonomy", "packs"]
-ENTRY_POINTS = ["install.sh", "update.sh", "uninstall.sh", "scripts/doctor.py", "settings.py check"]
+ENTRY_POINTS = ["install.sh", "update.sh", "uninstall.sh", "scripts/doctor.py", "settings.py check",
+                "upgrade.py"]
 UNRELEASED = ["#73", "#77", "#79", "#80", "#69"]
 LINK = re.compile(r"(?:docs/)?guide\.md#([\w-]+)|/guide/#([\w-]+)")
 SKIP_SUFFIXES = (".lock", ".png", ".ico", ".svg", ".woff2")
@@ -85,6 +86,12 @@ class Anchors(unittest.TestCase):
                 if a not in have:
                     broken.append(f"{path}: #{a}")
         self.assertEqual(broken, [], "links to guide sections that do not exist")
+
+    def test_every_place_an_agent_starts_from_links_the_upgrade_walkthrough(self):
+        starts = ["README.md", "AGENTS.md", "CLAUDE.md", "scripts/upgrade.py"]
+        missing = [p for p in starts if "docs/guide.md#upgrade-from-v190" not in read(os.path.join(CORE, p))]
+        self.assertEqual(missing, [])
+        self.assertIn("(#upgrade-from-v190)", section(guide_text(), "Start here"))
 
     def test_every_in_page_link_resolves(self):
         text = guide_text()
@@ -175,6 +182,7 @@ class FailurePointers(unittest.TestCase):
             "update.sh": [os.path.join(CORE, "update.sh"), "--bogus"],
             "uninstall.sh": [os.path.join(CORE, "uninstall.sh"), "--bogus"],
             "doctor.py": [sys.executable, doctor, "--bogus"],
+            "upgrade.py": [sys.executable, os.path.join(CORE, "scripts", "upgrade.py"), "preview"],
             "settings.py check": [sys.executable, SETTINGS, "check", "--repo", "."],
         }
         for name, cmd in failures.items():
