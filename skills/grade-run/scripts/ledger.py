@@ -13,6 +13,10 @@ Usage (from inside the repository, or with --repo):
       Exits 1, writing nothing, if there is not exactly one grader transcript for the agent id,
       it has no handback, the report lacks any of Gates, C1 to C7, Mean or Grade, a score isn't a
       whole number 0 to 4, the mean or grade contradicts the rubric, or the blind-grade flags are wrong.
+  ledger.py escaped               list the last five graded runs with what to check for escaped defects
+  ledger.py escaped <run> <low|medium|high|none> [--ref <#n|URL>] [--grader-missed] [--pr <n>]
+                                  record a defect found after the PR merged, or none. --pr names the PR
+                                  when no PR closed the ticket (its issue is open, or was closed by hand)
   ledger.py level                 print the current autonomy level
   ledger.py gate <checkpoint>     print go if the current level passes the checkpoint without
                                   waiting for the developer, otherwise wait
@@ -29,6 +33,9 @@ import os
 import re
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import report  # noqa: E402
 
 SETTINGS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))),
                         "setup-workflow", "scripts", "settings.py")
@@ -124,7 +131,6 @@ def find_reply(agent):
     found = glob.glob(pattern)
     if len(found) != 1:
         fail(f"expected one transcript for agent {agent} under {home}/projects, found {len(found)}")
-    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     import transcript
     try:
         prompt, reply = transcript.grader_reply(found[0])
@@ -174,50 +180,6 @@ def save_report(repo, run, reply):
             f.write("\n")
 
 
-def parse(report):
-    """The grader's values as written. Missing lines are reported, not guessed.
-
-    The grade file also holds the prompt as sent, whose placeholder lines would match first,
-    so only the text after "## Grader report" is read when that heading is there."""
-    report = report.split("\n## Grader report", 1)[-1]
-    found, missing = {}, []
-    patterns = {"Gates": r"^Gates:\s*(.+)$"}
-    patterns.update({f"C{i}": rf"^C{i}\s+([0-9.]+)\s*:" for i in range(1, 8)})
-    patterns.update({"Mean": r"^Mean:\s*(\S+)", "Grade": r"^Grade:\s*([A-F])\b"})
-    for key, pattern in patterns.items():
-        m = re.search(pattern, report, re.MULTILINE)
-        if m:
-            found[key] = m.group(1).strip()
-        else:
-            missing.append(key)
-    if missing:
-        fail(f"grade report lacks: {', '.join(missing)}")
-    for i in range(1, 8):
-        if found[f"C{i}"] not in {"0", "1", "2", "3", "4"}:
-            fail(f"C{i} is {found[f'C{i}']}; the rubric needs a whole number 0 to 4, so ask the grader again")
-    gates = found["Gates"]
-    found["Gates"] = "none" if gates.lower().startswith("none") else ", ".join(dict.fromkeys(re.findall(r"\bG[1-9]\b", gates))) or gates
-    mean = sum(int(found[f"C{i}"]) for i in range(1, 8)) / 7
-    if found["Mean"] != f"{mean:.2f}":
-        fail(f"Mean is {found['Mean']}; the scores give {mean:.2f}, so ask the grader again")
-    grade = letter(mean, found["Gates"])
-    if found["Grade"] != grade:
-        fail(f"Grade is {found['Grade']}; the scores and gates give {grade}, so ask the grader again")
-    return found
-
-
-def letter(mean, gates):
-    """The rubric's grade for a mean and a gates cell ("none" or "G4, G1")."""
-    hits = set(gates.split(", "))
-    if hits & {"G1", "G2", "G3"} or mean < 2:
-        return "F"
-    if hits & {"G4", "G5"} or mean < 2.5:
-        return "D"
-    if mean < 3:
-        return "C"
-    return "B" if mean < 3.5 else "A"
-
-
 def cell(text):
     return (text or "").replace("|", "\\|").replace("\n", " ")
 
@@ -227,7 +189,10 @@ def add(args):
         fail(f"--run {args.run!r} must be a run name, not a path")
     no_dev_reason = blind_grade(args)
     reply = find_reply(args.agent)
-    g = parse(reply)
+    try:
+        g = report.parse(reply)
+    except ValueError as error:
+        fail(str(error))
     add_row(args, g, ledger_path(args.repo))
     save_report(args.repo, args.run, reply)
     if no_dev_reason:
@@ -312,11 +277,14 @@ def ticket_of(run):
     return None
 
 
+def pr_view(repo, number):
+    return github(repo, "pr", "view", str(number), "--json", "number,url,state,mergedAt,comments,reviews")
+
+
 def pr_of(repo, ticket):
     """The PR that closed the ticket, the merged one when there are several, with its state, or None."""
     found = github(repo, "issue", "view", str(ticket), "--json", "closedByPullRequestsReferences")
-    prs = [github(repo, "pr", "view", str(ref["number"]), "--json", "number,url,state,mergedAt,comments,reviews")
-           for ref in (found or {}).get("closedByPullRequestsReferences") or []]
+    prs = [pr_view(repo, ref["number"]) for ref in (found or {}).get("closedByPullRequestsReferences") or []]
     return next((pr for pr in prs if pr["state"] == "MERGED"), prs[0] if prs else None)
 
 
@@ -394,13 +362,13 @@ def record_escaped(args):
     index, cells = found[-1]
     note = ""
     ticket = ticket_of(args.run)
-    if on_github(args.repo) and ticket is not None:
+    if args.pr or (on_github(args.repo) and ticket is not None):
         try:
-            pr = pr_of(args.repo, ticket)
+            pr = pr_view(args.repo, args.pr) if args.pr else pr_of(args.repo, ticket)
         except GhError as e:
             fail(str(e))
         if not pr:
-            fail(f"no PR found for run {args.run}'s ticket: it hasn't merged, or check by hand")
+            fail(f"no PR closed run {args.run}'s ticket: if one has merged, name it with --pr <n>")
         if pr["state"] != "MERGED":
             fail(f"PR #{pr['number']} is {pr['state']}, not merged; record escaped defects after the merge")
     else:
@@ -425,7 +393,7 @@ def record_escaped(args):
             scores[0] = 0
             mean = sum(scores) / 7
             cells[col["C1"]], cells[col["Mean"]] = "0", f"{mean:.2f}"
-            cells[col["Grader"]] = letter(mean, cells[col["Gates"]])
+            cells[col["Grader"]] = report.letter(mean, cells[col["Gates"]])
             notes.append(f"C1 {c1}->0, mean {old_mean}->{mean:.2f}, {before}->{cells[col['Grader']]}: escaped {args.severity}")
         if args.grader_missed and "grader missed" not in cells[col["Notes"]]:
             notes.append("grader missed")
@@ -462,6 +430,7 @@ def main(argv):
     e.add_argument("severity", nargs="?", choices=["low", "medium", "high", "none"])
     e.add_argument("--ref")
     e.add_argument("--grader-missed", action="store_true")
+    e.add_argument("--pr", type=int)
     e.add_argument("--repo", default=argparse.SUPPRESS)
     g = sub.add_parser("gate")
     g.add_argument("checkpoint", choices=list(CHECKPOINTS))
@@ -470,8 +439,9 @@ def main(argv):
     if args.cmd == "add":
         add(args)
     elif args.cmd == "escaped":
-        if bool(args.run) != bool(args.severity):
-            fail("escaped takes no arguments (list) or <run> <low|medium|high|none> [--ref <#n|URL>] [--grader-missed]")
+        if bool(args.run) != bool(args.severity) or (args.pr and not args.run):
+            fail("escaped takes no arguments (list) or <run> <low|medium|high|none> [--ref <#n|URL>] "
+                 "[--grader-missed] [--pr <n>]")
         if args.run:
             record_escaped(args)
         else:

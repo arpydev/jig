@@ -60,6 +60,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/setup-workflow/scripts/parallel_tests.py` | Does every test module pass, run in parallel processes? |
 | `skills/setup-workflow/scripts/verify_skeleton.py` | What should a new verify skill start from? |
 | `skills/implement-spec/scripts/drive.py` | What is the next mechanical step of a spec-to-PR run? |
+| `skills/implement-spec/scripts/ticket_file.py` | Is a run's tickets file ready, and what should change in it first? Imported by `drive.py`. |
 | `skills/implement-spec/scripts/jig.py` | Is there a `jig` program to hand this command to, and is it new enough? Stops with how to install it. Imported by `drive.py` and `stage.py`, not run directly. |
 | `skills/implement-spec/scripts/mutate.py` | Does each new test go red when the behaviour it protects is broken? Applies each break, runs the tests, prints the break table, restores the files. |
 | `skills/implement/scripts/stage.py` | Which stage is a ticket run in, has the grill run its knowledge check, has this session's stage ended, is the handoff ready, and may the run close (no unmerged retro branch)? |
@@ -68,6 +69,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/grade-run/scripts/transcript.py` | What did a run do, as plain text for the grader? |
 | `skills/grade-run/scripts/ticket.py` | What does the ticket being graded, and its parent, say? |
 | `skills/grade-run/scripts/prompt.py` | What is the grader's prompt for this ticket of a spec run? |
+| `skills/grade-run/scripts/report.py` | Which gates, scores and grade does a grader's report give, and do they agree with the rubric? Imported by `ledger.py`. |
 | `skills/grade-run/scripts/ledger.py` | What grades has the project recorded, what is the autonomy level, and which runs had escaped defects? |
 | `skills/track-record/scripts/track_record.py` | What has the developer done across their work repositories, and how does it hold up? |
 | `skills/knowledge-map/scripts/knowledge.py` | How well does the developer know the area this work touches, and is their evidence still fresh? |
