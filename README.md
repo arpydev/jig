@@ -93,7 +93,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 
 ## Releasing
 
-Users are prompted to update only when a new `vX.Y.Z` tag reaches GitHub, so a change on main reaches them only once it is released. When a skill or two is ready, run `./release.sh --dry-run`, then `./release.sh`. It works out the version from the commit titles since the last tag: a patch if every title starts with "Fix", otherwise a minor. A major happens only with `--major`. The notes are those titles. It asks before it tags, pushes and publishes the GitHub release.
+Users are prompted to update only when a new `vX.Y.Z` tag reaches GitHub, so a change on main reaches them only once it is released. When a skill or two is ready, run `./release.sh --dry-run`, then `./release.sh`. It works out the version from the commit titles since the last tag: a patch if every title starts with "Fix", otherwise a minor. A major happens only with `--major`. The notes are those titles. It asks before it pushes, builds the `jig` binaries on GitHub, and publishes them with the tag. If it stops part-way, run it again. Never make a release on GitHub's website: that one has no binaries.
 
 ## Tests
 

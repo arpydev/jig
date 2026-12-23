@@ -50,7 +50,7 @@ The Rust `schedule` module owns ticket eligibility, implementer slots and when s
 
 - `jig --needs <n>` runs a command only if the program is new enough. Both sides hold the number, and it goes up when the skills start to rely on something a released `jig` doesn't do. A program that is too old answers it with the usage text and exit 2, which is what one from before the flag does.
 - Python still writes the session marker and the agents file for the commands it keeps, so both languages render them until those commands move too. A test compares the two.
-- `release.sh` refuses to cut a release while a skill needs `jig`, until #80 attaches the binaries. A release made on GitHub's website skips that check: its tag is already out before any workflow runs.
+- Every release made by `release.sh` carries the binaries (#80, [below](#the-jig-binary-is-proven-before-it-is-switched-in-79)). One made on GitHub's website doesn't: its tag is already out before any workflow runs, so users who update to it have skills that stop. Never release there.
 
 **Why:** a fallback would be a second scheduler, used only on the machines nobody tests.
 
@@ -134,17 +134,20 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 ### The `jig` binary is proven before it is switched in (#79)
 
-`install.sh` puts the release's `jig` in `~/.jig/bin` through `scripts/binary.py`, with no Rust on the machine. `binaries.yml` builds it for Linux (static), on x86_64 and arm64; WSL uses the Linux one. The macOS builds and tests are written but switched off while GitHub has no macOS runners free.
+`install.sh` puts the release's `jig` in `~/.jig/bin` through `scripts/binary.py`, with no Rust on the machine. `binaries.yml` builds it for Linux (static), on x86_64 and arm64; WSL uses the Linux one. There is none for macOS yet: its builds and tests are written but switched off while GitHub has no macOS runners free.
 
-- **Three proofs, in order, before anything runs or moves:** the checksum in the release's `SHA256SUMS`; a GitHub attestation that this repository's `binaries.yml` built it from that release's tag, at the commit checked out, on GitHub's own runners; and `jig --version` naming that release. A failure exits 1, installs the rest and keeps the working binary.
-- **Nothing to install is not a failure.** An unsupported platform, a release without binaries, no `gh`, a checkout between releases or a fork each get one line, and exit 0. Contributors run `cargo build --release`.
+- **Three proofs, in order, before anything runs or moves:** the checksum in the release's `SHA256SUMS`; a GitHub attestation that this repository's `binaries.yml` built it on `main`, from the commit checked out, on GitHub's own runners; and `jig --version` naming that release. A failure exits 1, installs the rest and keeps the working binary.
+- **Nothing to install is not a failure.** An unsupported platform, a release without binaries, no `gh`, a checkout between releases or a fork each get one line, and exit 0. On macOS that line says there is no binary yet and gives the command that builds one. Contributors run `cargo build --release`.
 - **Only a clone of this repository, checked out at a release tag, downloads anything**, and never at session start: the sync hook passes `--no-binary`.
 - `jig.sha256` beside the binary records what was installed, so a repeat install downloads nothing. With no record, a `jig` already there is left alone, and `jig doctor` reports it. With one, any file that differs from it counts as damaged, so the next install overwrites it, even one you put there yourself; `uninstall.sh` keeps it. `JIG_BIN_DIR` overrides the folder.
-- `binaries.yml` publishes nothing. Attaching its files to a release waits for the migration (#80). A pre-release tag is not a safe way to try it: `update.sh` takes the highest `v*` tag, so it would move everyone.
+- **The binaries come before the tag (#80).** Every copy of `update.sh` already installed moves users to the highest `v*` tag as soon as it exists. So `release.sh` starts `binaries.yml` on `main` with the version as an input, checks the run built the release commit (`main` can move first), makes the installer's checksum and attestation checks on every file, attaches them to a draft release and publishes it. A draft has no tag; GitHub creates it, a lightweight one, when the draft is published. `main` moving after the build started changes nothing: the tag goes on the commit that was built.
+- **Rerunning `release.sh` is the recovery.** A build of the same commit and version that has not failed is reused, and a draft of that version is replaced. After a publish that worked but reported a failure, it finds nothing to release.
+- `release.sh` moves the `release` branch once the tag is out, and `move-release-branch.yml` does the same for a release made on the website. Both only fast-forward to the same commit, so whichever is second changes nothing.
+- `binaries.yml` publishes nothing and holds no permission to. A pre-release tag is not a safe way to try it: `update.sh` takes the highest `v*` tag, so it would move everyone.
 - `jig init` writes the project settings it can prove and asks for the rest by flag; the `setup-workflow` skill still covers everything else.
 - `jig doctor` runs the Python checks and adds a fix to each problem. It reports guards as registered, answering a replay, and enforcing in a live session, and always calls the last one not proven.
 
-**Why:** a checksum only proves the download matches the release page, so whoever can change that page can change both. The attestation ties the file to the workflow and the tag. Registration and replay both pass when a session never sends its events, so one word for all three would claim protection nobody checked.
+**Why:** a checksum only proves the download matches the release page, so whoever can change that page can change both. The attestation ties the file to the workflow, to `main` and to the commit the tag points at. It can't name the tag, which doesn't exist yet when the file is built, so `jig --version` ties it to the release. Registration and replay both pass when a session never sends its events, so one word for all three would claim protection nobody checked.
 
 ### A pack check reports, and Jig decides (#76)
 

@@ -1,7 +1,9 @@
 # Build the jig binary for each platform, attest who built it, and install it on each platform.
-# Nothing is published: the results are this run's `candidate` artifact. Run it on a release tag
-# (`gh workflow run binaries.yml --ref vX.Y.Z`) for binaries scripts/binary.py will accept.
+# Nothing is published: the results are this run's `candidate` artifact. release.sh starts it on `main`
+# with the next version, before that version is tagged, and attaches the files to the release.
+# A run on `main` is the only kind whose binaries scripts/binary.py will accept.
 name: Binaries
+run-name: ${{ inputs.version && format('Binaries {0}', inputs.version) || '' }}
 
 on:
   pull_request:
@@ -13,15 +15,36 @@ on:
       - scripts/binary.py
       - tests/fixtures/candidate-gh.sh
   workflow_dispatch:
+    inputs:
+      version:
+        description: The version to build, vX.Y.Z. release.sh fills this in.
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 env:
-  JIG_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('v0.0.0-{0}', github.sha) }}
+  JIG_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || format('v0.0.0-{0}', github.sha) }}
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the version and the branch
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            [ "$JIG_VERSION" = "v0.0.0-$GITHUB_SHA" ]
+          elif [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "a release is built on main, not $GITHUB_REF"
+            exit 1
+          elif ! [[ "$JIG_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "the version must look like v1.2.3"
+            exit 1
+          fi
+
   build:
+    needs: version
     strategy:
       matrix:
         include:
@@ -32,7 +55,8 @@ jobs:
             runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
           # Off while GitHub has no macOS runners free. To turn macOS back on, uncomment these,
-          # expect 4 checksums in `attest`, and add both runners to `install`.
+          # expect 4 checksums in `attest`, add both runners to `install`, and add both platforms to
+          # PLATFORMS in scripts/binary.py.
           # - platform: macos-x86_64
           #   runner: macos-15-intel
           #   target: x86_64-apple-darwin

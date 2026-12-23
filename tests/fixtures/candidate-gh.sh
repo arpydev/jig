@@ -8,7 +8,7 @@ if [ "$1 $2" = "release download" ]; then
 fi
 args=()
 for arg in "$@"; do
-  case "$arg" in refs/tags/*) arg="$GITHUB_REF" ;; esac
+  case "$arg" in refs/heads/main) arg="$GITHUB_REF" ;; esac
   args+=("$arg")
 done
 exec "$REAL_GH" "${args[@]}"
