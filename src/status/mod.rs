@@ -5,6 +5,7 @@ mod ticket;
 use crate::cli::{Command, Failure, Outcome};
 use crate::repo::Settings;
 use crate::runs::{self, Kind};
+use crate::schedule;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -12,9 +13,16 @@ const SCHEMA_VERSION: u32 = 1;
 
 pub const COMMAND: Command = Command {
     name: "status",
-    args: "<run> [--json]",
-    about: "Shows a run without joining it or writing anything.",
+    args: "<run> [--json] [--spec]",
+    about: "Shows a run without joining it or writing anything; --spec reads only a spec run of that name.",
     run: command,
+};
+
+pub const NEXT: Command = Command {
+    name: "next",
+    args: "<run>",
+    about: "Shows what a spec run can start now, or what it waits on, writing nothing.",
+    run: next,
 };
 
 pub struct Status {
@@ -27,10 +35,14 @@ pub struct Status {
 }
 
 impl Status {
-    pub fn read(cwd: &Path, run: &str) -> Result<Status, String> {
+    pub fn read(cwd: &Path, run: &str, spec_only: bool) -> Result<Status, String> {
         let settings = Settings::load(cwd)?;
         let runs = settings.runs()?;
-        let (kind, state) = runs::find(&runs, run)?;
+        let (kind, state) = if spec_only {
+            (Kind::Spec, runs::spec(&runs, run)?)
+        } else {
+            runs::find(&runs, run)?
+        };
         Ok(Status {
             run: run.to_string(),
             kind,
@@ -65,19 +77,31 @@ impl Status {
 }
 
 fn command(cwd: &Path, args: &[String]) -> Outcome {
-    let (flags, runs): (Vec<&String>, Vec<&String>) = args.iter().partition(|a| *a == "--json");
+    let (flags, runs): (Vec<&str>, Vec<&str>) = args
+        .iter()
+        .map(String::as_str)
+        .partition(|a| a.starts_with("--"));
     let [run] = runs[..] else {
         return Err(Failure::Usage);
     };
-    if run.starts_with("--") {
+    if !flags.iter().all(|f| ["--json", "--spec"].contains(f)) {
         return Err(Failure::Usage);
     }
-    let status = Status::read(cwd, run)?;
-    Ok(if flags.is_empty() {
-        status.text()
-    } else {
+    let status = Status::read(cwd, run, flags.contains(&"--spec"))?;
+    Ok(if flags.contains(&"--json") {
         format!("{:#}\n", status.json())
+    } else {
+        status.text()
     })
+}
+
+fn next(cwd: &Path, args: &[String]) -> Outcome {
+    let [run] = args else {
+        return Err(Failure::Usage);
+    };
+    let settings = Settings::load(cwd)?;
+    let state = runs::spec(&settings.runs()?, run)?;
+    Ok(schedule::next_output(run, &state, settings.implementers()))
 }
 
 #[cfg(test)]
@@ -109,7 +133,7 @@ mod tests {
             "**Current autonomy level: 1.**\n",
         )
         .unwrap();
-        let shown = Status::read(&root, "b").unwrap().json();
+        let shown = Status::read(&root, "b", false).unwrap().json();
         assert_eq!(shown["kind"], "spec");
         assert_eq!(shown["autonomyLevel"], 1);
         assert_eq!(shown["approvals"], json!([]));
@@ -127,7 +151,7 @@ mod tests {
     #[test]
     fn a_ticket_run_is_read_without_a_host_or_a_ledger() {
         let state = include_str!("../../tests/fixtures/bench/implement-over.json");
-        let shown = Status::read(&repo("7-implement.json", state), "7").unwrap();
+        let shown = Status::read(&repo("7-implement.json", state), "7", false).unwrap();
         assert_eq!(
             shown.json()["next"],
             json!([{"action": "start-session", "phase": "verify"}])

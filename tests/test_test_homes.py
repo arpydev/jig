@@ -7,6 +7,8 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+BUILD_HOMES = {name: os.environ.get(name) or os.path.expanduser(home)
+               for name, home in (("CARGO_HOME", "~/.cargo"), ("RUSTUP_HOME", "~/.rustup"))}
 SESSION_TESTS = ["test_drive.DriveTest.test_brief_names_the_next_pending_step_for_a_fresh_session",
                  "test_stage.StartTest.test_needs_a_session_id"]
 UNINSTALLS = ["test_setup_workflow.UninstallTest.test_removes_core_and_pack_links_and_keeps_your_own",
@@ -42,8 +44,8 @@ class DevelopersSession(unittest.TestCase):
             with self.subTest(test=test), tempfile.TemporaryDirectory() as home:
                 ran = subprocess.run([sys.executable, "-m", "unittest", test], cwd=HERE, text=True,
                                      capture_output=True, stdin=subprocess.DEVNULL,
-                                     env=dict(os.environ, HOME=home, CLAUDE_HOME=home, JIG_SESSION_ID="developers",
-                                              CLAUDE_CODE_SESSION_ID="developers"))
+                                     env=dict(os.environ, **BUILD_HOMES, HOME=home, CLAUDE_HOME=home,
+                                              JIG_SESSION_ID="developers", CLAUDE_CODE_SESSION_ID="developers"))
                 self.assertEqual(ran.returncode, 0, ran.stderr)
                 self.assertFalse(os.path.exists(os.path.join(home, "run-sessions")), f"{test} joined it")
 

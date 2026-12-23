@@ -46,8 +46,8 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `scripts/code_size.py` | Which lines run past the size limits (400 a file, 50 a Python function)? One `path:line` each, for the ratchet's size rules. |
 | `scripts/no_regression.py` | Did moving skills between the core and a pack lose any line? |
 | `scripts/pack_check.py` | How does a [pack check](docs/pack-checks.md) written in Python read its request and answer? Authors copy it into their pack. |
-| `scripts/bench.py` | How fast are the Rust driver and a streamlined Python path against today's Python, on the same inputs and with the same output? Benchmark only. |
-| `scripts/bench_py.py` | What do `drive.py status`, `drive.py next` and stage-guard print, from one read-only process? Benchmark only; `bench.py` runs it. |
+| `scripts/bench.py` | How fast are the commands the skills run, `jig` alone, and the same scripts at an older Git ref, on the same inputs and with the same output? Benchmark only. |
+| `scripts/bench_fixtures.py` | What do the benchmark's runs, hook events and disposable repository hold? Imported by `bench.py`, not run directly. |
 | `scripts/codex_setup.py` | Install, update, diagnose or remove [Codex guards](docs/guide.md#opt-in-to-codex-guards) for one repository. |
 | `scripts/codex_guard.py` | Apply Jig guards to Codex events and consult the project's autonomy ledger at checkpoints. |
 | `scripts/codex_workers.py` | Authorize one supervised Codex worker and validate its rollout and reads. |
@@ -60,9 +60,10 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/setup-workflow/scripts/parallel_tests.py` | Does every test module pass, run in parallel processes? |
 | `skills/setup-workflow/scripts/verify_skeleton.py` | What should a new verify skill start from? |
 | `skills/implement-spec/scripts/drive.py` | What is the next mechanical step of a spec-to-PR run? |
-| `skills/implement-spec/scripts/schedule.py` | Which tickets of a run can start now, and why not the others? Imported by `drive.py`, not run directly. |
+| `skills/implement-spec/scripts/jig.py` | Is there a `jig` program to hand this command to, and is it new enough? Stops with how to install it. Imported by `drive.py` and `stage.py`, not run directly. |
 | `skills/implement-spec/scripts/mutate.py` | Does each new test go red when the behaviour it protects is broken? Applies each break, runs the tests, prints the break table, restores the files. |
 | `skills/implement/scripts/stage.py` | Which stage is a ticket run in, has the grill run its knowledge check, has this session's stage ended, is the handoff ready, and may the run close (no unmerged retro branch)? |
+| `skills/implement/scripts/handoff.py` | Are the criteria, the plan, the work done and the handoff saved, so a stage may end? Imported by `stage.py`, not run directly. |
 | `skills/implement/scripts/worktree.py` | Where does a run build, is its `runData` outside every `.claude/`, and can a new session's worktree adopt the run? Imported by `stage.py`. |
 | `skills/grade-run/scripts/transcript.py` | What did a run do, as plain text for the grader? |
 | `skills/grade-run/scripts/ticket.py` | What does the ticket being graded, and its parent, say? |

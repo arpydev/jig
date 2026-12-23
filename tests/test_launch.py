@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import unittest
 from unittest import mock
 
 from fake_host import BINARY, HOSTS, SESSION_VARS, Project, build, save_session, write
@@ -149,6 +150,10 @@ class LostReply(Launch):
         return subprocess.Popen([BINARY, *args], cwd=self.root, env={**self.env, **env}, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
+    def edit_record(self, **changed):
+        record = self.record()
+        write(os.path.join(self.data, "launches", record["id"] + ".json"), json.dumps({**record, **changed}))
+
     def test_asking_again_continues_the_same_session(self):
         for host, args in (("claude", [*CLAUDE, "--resume", "@"]), ("codex", ["exec", "resume", "--json", *READ_ONLY,
                                                                              "@", "-"])):
@@ -167,6 +172,72 @@ class LostReply(Launch):
                 self.assertNotIn("$HOME", second["prompt"])
                 self.assertEqual(self.events(r)[-1], {"event": "finished", "result": "DONE"})
                 self.assertEqual(self.record()["status"], "ended")
+
+    def test_a_saved_process_id_that_now_belongs_to_another_program_is_not_the_host(self):
+        process = self.start(*self.args("--host", "codex"), FAKE_HANG="1")
+        self.addCleanup(process.stdout.close)
+        self.kill_jig(process)
+        self.edit_record(pid=os.getpid())
+        r = self.piped(*self.args("--host", "codex"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        first, second = self.calls()
+        self.assertEqual(second["session"], first["session"])
+
+    def test_a_live_host_saved_without_its_start_time_still_counts_as_running(self):
+        process = self.start(*self.args("--host", "codex"), FAKE_HANG="1")
+        self.addCleanup(process.stdout.close)
+        self.kill_jig(process, also_host=False)
+        self.edit_record(pidStarted=None)
+        r = self.piped(*self.args("--host", "codex"))
+        self.assertEqual((r.returncode, len(self.calls())), (1, 1))
+        self.assertIn("still running", r.stderr)
+
+    @unittest.skipUnless(os.path.exists("/proc/self/ns/pid"), "only Linux has process ID namespaces")
+    def test_a_host_started_in_another_sandbox_is_never_taken_for_stopped(self):
+        process = self.start(*self.args("--host", "codex"), FAKE_HANG="1")
+        self.addCleanup(process.stdout.close)
+        self.kill_jig(process)
+        self.edit_record(pidNamespace="pid:[1]")
+        path = os.path.join(self.data, "launches", self.record()["id"] + ".json")
+        for brief in ("the same", "a second round\n"):
+            with self.subTest(brief=brief):
+                if brief != "the same":
+                    write(self.brief, brief)
+                r = self.piped(*self.args("--host", "codex"))
+                self.assertEqual((r.returncode, r.stdout, len(self.calls())), (1, "", 1))
+                self.assertIn("another sandbox", r.stderr)
+                self.assertIn(path, r.stderr)
+                self.assertEqual("different brief" in r.stderr, brief != "the same")
+
+    @unittest.skipUnless(os.path.exists("/proc/sys/kernel/random/boot_id"), "only Linux names each boot")
+    def test_a_host_from_before_a_restart_has_stopped_whatever_its_sandbox(self):
+        process = self.start(*self.args("--host", "codex"), FAKE_HANG="1")
+        self.addCleanup(process.stdout.close)
+        self.kill_jig(process)
+        self.edit_record(pidNamespace="pid:[1]", pidBoot="an earlier start")
+        r = self.piped(*self.args("--host", "codex"))
+        self.assertEqual((r.returncode, len(self.calls())), (0, 2), r.stderr)
+
+    def test_a_result_waiting_from_another_sandbox_is_offered_to_a_new_brief(self):
+        process = self.start(*self.args("--host", "codex"))
+        process.stdout.close()
+        process.wait(timeout=20)
+        self.edit_record(pidNamespace="pid:[1]")
+        write(self.brief, "a second round\n")
+        r = self.piped(*self.args("--host", "codex"))
+        self.assertIn(f"jig launch --resume {self.record()['id']}", r.stderr)
+
+    def test_a_new_brief_while_the_first_still_runs_is_told_the_briefs_differ(self):
+        process = self.start(*self.args("--host", "codex"), FAKE_HANG="1")
+        self.addCleanup(process.stdout.close)
+        self.kill_jig(process, also_host=False)
+        write(self.brief, "a second round\n")
+        r = self.piped(*self.args("--host", "codex"))
+        self.assertEqual((r.returncode, r.stdout, len(self.calls())), (1, "", 1))
+        for said in (self.record()["id"], "different brief", "still running", str(self.calls()[0]["pid"])):
+            self.assertIn(said, r.stderr)
+        self.assertNotIn("never arrived", r.stderr)
+        self.assertNotIn("already covers", r.stderr)
 
     def test_a_new_brief_waits_for_the_reply_that_never_arrived(self):
         process = self.start(*self.args("--host", "codex"))
@@ -238,6 +309,27 @@ class LostReply(Launch):
         self.assertNotIn("--resume", r.stderr)
         self.assertEqual(self.piped(*self.args("--host", "codex")).returncode, 0)
         self.assertEqual(len(self.calls()), 2)
+
+    def test_an_unreadable_record_is_named_and_does_not_block_a_launch(self):
+        process = self.start(*self.args("--host", "codex"))
+        process.stdout.close()
+        process.wait(timeout=20)
+        good, folder = self.record(), os.path.join(self.data, "launches")
+        whole = json.dumps(good)
+        broken = {"0-cut.json": whole[:len(whole) // 2], "1-empty.json": "", "2-newer.json": '{"version": 2}'}
+        for name, text in broken.items():
+            write(os.path.join(folder, name), text)
+        for role, session in (("implementer", good["session"]), ("reviewer", None)):
+            with self.subTest(role=role):
+                r = self.piped(*self.args("--host", "codex", role=role))
+                self.assertEqual((r.returncode, json.loads(r.stdout.splitlines()[-1])["event"]), (0, "finished"))
+                for name in broken:
+                    self.assertEqual(r.stderr.count(os.path.join(folder, name)), 1, r.stderr)
+                self.assertNotIn(good["id"] + ".json", r.stderr)
+                self.assertEqual(self.calls()[-1]["session"] == good["session"], session is not None)
+        for name, text in broken.items():
+            with open(os.path.join(folder, name)) as f:
+                self.assertEqual(f.read(), text)
 
     def test_a_failed_session_continues_on_resume(self):
         self.piped(*self.args("--host", "codex"), FAKE_STREAM="failed")

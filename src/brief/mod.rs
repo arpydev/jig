@@ -4,8 +4,9 @@ mod sections;
 
 use crate::cli::{Command, Failure, Outcome};
 use crate::repo::Settings;
-use crate::runs::{self, stage_of, PHASES};
-use records::{reference, Piece, Record};
+use crate::runs::{self, stage_of, Kind, PHASES};
+use crate::schedule;
+use records::{reference, saved_list, saved_text, Piece, Record};
 use serde_json::{json, Value};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -17,10 +18,24 @@ const STAGES: [&str; 4] = ["A", "B", "C", "D"];
 
 pub const COMMAND: Command = Command {
     name: "brief",
-    args: "<ticket> <A|B|C|D> [--json] [--oversized] | <ticket> --check-handoff",
-    about: "Builds what a stage's session starts from, or checks the handoff, writing nothing.",
+    args: "<ticket> <A|B|C|D|phase> [--json] [--oversized] | <ticket> --check-handoff | <spec run>",
+    about: "Builds what a stage's session, or a spec run's next one, starts from, or checks the handoff, writing nothing.",
     run: command,
 };
+
+#[derive(Clone, Copy)]
+enum At {
+    Stage(&'static str),
+    Phase(&'static str),
+}
+
+impl At {
+    fn named(word: &str) -> Option<At> {
+        let known = |names: &[&'static str]| names.iter().copied().find(|name| *name == word);
+        let stage = known(&STAGES).map(At::Stage);
+        stage.or_else(|| known(&PHASES).map(At::Phase))
+    }
+}
 
 struct Source {
     part: &'static str,
@@ -57,7 +72,7 @@ fn first_phase(stage: &str, current: &str) -> &'static str {
         .unwrap_or(PHASES[0])
 }
 
-pub struct Brief {
+struct Brief {
     run: String,
     stage: &'static str,
     phase: &'static str,
@@ -68,39 +83,42 @@ pub struct Brief {
 }
 
 impl Brief {
-    pub fn build(cwd: &Path, run: &str, stage: &'static str) -> Result<Brief, String> {
+    fn build(cwd: &Path, run: &str, from: At) -> Result<Brief, String> {
         let runs = Settings::load(cwd)?.runs()?;
         let saved = runs::ticket(&runs, run)?;
         let record = |name: &str| Record::read(runs.join(format!("{run}-{name}.md")));
         let (mut handoff, mut plan) = (record("handoff")?, record("plan")?);
-        let mut brief = Brief::start(
-            run,
-            stage,
-            &saved,
-            runs.join(format!("{run}-implement.json")),
-        );
+        let state = runs.join(format!("{run}-implement.json"));
+        let criteria = saved_text(&saved, "criteria", &state);
+        let done = saved_list(&saved, "done", &state);
+        let mut brief = Brief::start(run, from, &saved, state);
 
-        let criteria = handoff.body("Agreed understanding");
+        let criteria = criteria.or_else(|| handoff.body("Agreed understanding"));
         brief.part("criteria", "Acceptance criteria as agreed", criteria);
         brief.plan(plan.body("Changes"), handoff.body("Plan"));
-        brief.part("done", "Done so far", handoff.body("Done so far"));
+        let done = done.or_else(|| handoff.body("Done so far"));
+        brief.part("done", "Done so far", done);
 
-        let own = match stage {
+        let own = match brief.stage {
             "B" => vec![plan.headed("Tests"), plan.headed("Must not change")],
             "C" => vec![plan.headed("Tests")],
             "D" => vec![record("verify")?.headed("Not tested")],
             _ => vec![],
         };
-        brief.stage_sections([handoff.headed("Read first")].into_iter().chain(own));
+        let older = handoff.headed("Read first").ok().map(Ok);
+        brief.stage_sections(older.into_iter().chain(own));
         let title = format!("Reference for the {} phase", brief.phase);
         brief.part("reference", &title, Some(reference(brief.phase)?));
         brief.part("handoff", "Decisions and open questions", handoff.rest());
         Ok(brief)
     }
 
-    fn start(run: &str, stage: &'static str, saved: &Value, path: PathBuf) -> Brief {
+    fn start(run: &str, from: At, saved: &Value, path: PathBuf) -> Brief {
         let current = saved["phase"].as_str().unwrap_or_default();
-        let phase = first_phase(stage, current);
+        let (stage, phase) = match from {
+            At::Stage(stage) => (stage, first_phase(stage, current)),
+            At::Phase(phase) => (stage_of(phase), phase),
+        };
         let owner = &saved["owner"];
         let place = match (owner["branch"].as_str(), owner["worktree"].as_str()) {
             (Some(branch), Some(worktree)) => format!("Branch {branch} in worktree {worktree}."),
@@ -197,11 +215,11 @@ impl Brief {
         out
     }
 
-    pub fn text(&self) -> String {
+    fn text(&self) -> String {
         format!("{}\n---\n\n{}", self.summary(), self.text)
     }
 
-    pub fn json(&self) -> Value {
+    fn json(&self) -> Value {
         json!({
             "schemaVersion": SCHEMA_VERSION,
             "run": self.run,
@@ -241,6 +259,13 @@ fn check_handoff(cwd: &Path, run: &str) -> Outcome {
     Err(format!("{} is not ready:\n- {list}", path.display()).into())
 }
 
+fn spec_brief(cwd: &Path, run: &str) -> Outcome {
+    match runs::spec_first(&Settings::load(cwd)?.runs()?, run)? {
+        (Kind::Spec, state) => Ok(format!("{}\n", schedule::brief_next(run, &state))),
+        (Kind::Ticket, _) => Err(Failure::Usage),
+    }
+}
+
 fn command(cwd: &Path, args: &[String]) -> Outcome {
     let (flags, words): (Vec<&str>, Vec<&str>) = args
         .iter()
@@ -249,15 +274,17 @@ fn command(cwd: &Path, args: &[String]) -> Outcome {
     if let ([run], ["--check-handoff"]) = (&words[..], &flags[..]) {
         return check_handoff(cwd, run);
     }
-    let [run, stage] = words[..] else {
+    if let ([run], []) = (&words[..], &flags[..]) {
+        return spec_brief(cwd, run);
+    }
+    let [run, from] = words[..] else {
         return Err(Failure::Usage);
     };
-    let stage = STAGES.into_iter().find(|s| *s == stage);
     let known = flags.iter().all(|f| ["--json", "--oversized"].contains(f));
-    let Some(stage) = stage.filter(|_| known) else {
+    let Some(from) = At::named(from).filter(|_| known) else {
         return Err(Failure::Usage);
     };
-    let brief = Brief::build(cwd, run, stage)?;
+    let brief = Brief::build(cwd, run, from)?;
     if !flags.contains(&"--oversized") {
         brief.refuse_oversized()?;
     }

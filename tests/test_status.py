@@ -11,21 +11,17 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import jig_binary  # noqa: E402
 import test_bench  # noqa: E402
 
 bench = test_bench.bench
+import bench_fixtures  # noqa: E402  (test_bench put scripts/ on the path)
 CORE = os.path.dirname(HERE)
-BINARY = os.path.join(CORE, "target", "debug", "jig")
+BINARY, setUpModule = jig_binary.BINARY, jig_binary.setUpModule
 LEDGER = os.path.join(CORE, "skills", "grade-run", "scripts", "ledger.py")
 SESSION = "status-session"
 ACTIONS = {"start": "start", "fix agent needed": "fix", "ready to merge": "merge",
            "merger needed": "resolve-conflict", "running": "wait"}
-
-
-def setUpModule():
-    if not shutil.which("cargo"):
-        raise unittest.SkipTest("cargo not installed")
-    subprocess.run(["cargo", "build", "-q", "--manifest-path", os.path.join(CORE, "Cargo.toml")], check=True)
 
 
 def everything(*tops):
@@ -58,7 +54,7 @@ class Repo(unittest.TestCase):
         bench.setup_repo(self.root)
         self.data = os.path.join(self.root, ".claude", "workflow-runs")
         self.runs = os.path.join(self.data, "runs")
-        self.env = dict(bench.base_env(self.home), JIG_SESSION_ID=SESSION)
+        self.env = dict(bench.base_env(self.home), JIG_SESSION_ID=SESSION, JIG_BIN_DIR=jig_binary.FOLDER)
 
     def call(self, argv, cwd=None):
         return subprocess.run(argv, cwd=cwd or self.root, env=self.env, capture_output=True, text=True)
@@ -169,7 +165,7 @@ class SpecRuns(Repo):
         steps = shown.pop("steps")
         self.assertEqual(steps[0], {"id": "explore", "label": "2: exploration subagent (optional)",
                                     "state": "skipped", "reason": "small"})
-        self.assertEqual([s["id"] for s in steps], bench.STEPS)
+        self.assertEqual([s["id"] for s in steps], bench_fixtures.STEPS)
         self.assertEqual({(s["state"], s["reason"]) for s in steps[1:]}, {("pending", None)})
         self.assertEqual(shown, {
             "schemaVersion": 1, "run": "small", "kind": "spec", "branch": "int", "worktree": "/w", "autonomyLevel": 0,
@@ -189,7 +185,7 @@ class SpecRuns(Repo):
 class ReadOnly(Repo):
     def test_no_file_folder_or_timestamp_changes(self):
         before = everything(self.root, self.home)
-        for run in ("bench10", "benchdone", bench.TICKET):
+        for run in ("bench10", "benchdone", bench_fixtures.TICKET):
             for extra in ([], ["--json"]):
                 self.ok([BINARY, "status", run, *extra])
         self.assertEqual(everything(self.root, self.home), before)
@@ -223,7 +219,7 @@ class Places(Repo):
         data = os.path.join(self.tmp, "my runs")
         shutil.move(self.data, data)
         shutil.rmtree(os.path.join(self.root, ".claude"))
-        write_json(os.path.join(self.root, ".jig", "workflow.json"), dict(bench.SETTINGS, runData=data))
+        write_json(os.path.join(self.root, ".jig", "workflow.json"), dict(bench_fixtures.SETTINGS, runData=data))
         self.assertEqual(self.text("bench10", self.link()), self.drive("status", "bench10"))
 
     def test_two_settings_files_that_differ_stop_it(self):
@@ -241,7 +237,7 @@ class Refusals(Repo):
                 self.assertIn("is not a run name", self.refused(name))
 
     def test_wrong_arguments_are_a_usage_error(self):
-        for args in ([], ["a", "b"], ["a", "--jsn"]):
+        for args in ([], ["a", "b"], ["a", "--jsn"], ["--spec"]):
             with self.subTest(args=args):
                 self.assertIn("usage: jig status <run> [--json]", self.refused(*args, code=2))
 
@@ -288,6 +284,11 @@ class Refusals(Repo):
         message = self.refused("bench10")
         self.assertIn("bench10-state.json", message)
         self.assertIn("bench10-implement.json", message)
+        self.assertEqual(json.loads(self.ok([BINARY, "status", "bench10", "--spec", "--json"]))["kind"], "spec")
+
+    def test_asking_for_the_spec_run_never_shows_a_ticket_run(self):
+        self.save("7-implement.json", {"phase": "build", "sessions": []})
+        self.assertIn(f"no run 7 in {self.runs}", self.refused("7", "--spec"))
 
 
 if __name__ == "__main__":

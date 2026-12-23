@@ -8,7 +8,6 @@ Sources:
 - sections: 22 bytes, "Tests (per AC)" in {runs}/7-plan.md
 - reference: 48 bytes, "deploy" row in {skills}/implement/SKILL.md
 - handoff: 82 bytes, the rest of {runs}/7-handoff.md
-Not recorded: Read first
 
 ---
 

@@ -45,6 +45,7 @@ Every entry takes this shape, whatever the language. A new language adds only an
 - **`types`**: uses of a struct, enum, union, trait, type alias or variant, under any alias. `Self` and the standard library are left out.
 - **`imports`**: one entry per leaf of each `use` tree. `from` is the module named before the leaf, so a re-export gives the re-exporting file.
 - **`exports`**: the file's top-level `pub` (also `pub(crate)`, `pub(super)`) items and `pub use` names, and `#[macro_export]` macros. Items inside an inline module are left out.
+- **A package with `lib.rs` and `main.rs`**: `crate::` is the root of the crate that declares the module, through any modules above it, and `use` of the package's name leads to the library. A call or type written with that name, as in `shop::go()`, is read as the file's own when the file declares a `go` too. A module both declare is read as the library's.
 - **Not resolved**: a file or item rust-analyzer doesn't load (no `mod` for it, or switched off by `cfg`) still gives its definitions, imports and calls by name, with `symbol: null`, but no type uses.
 
 The tool is rust-analyzer, saved as `ast.rust`: `rustup component add rust-analyzer rust-src` (without `rust-src`, standard library names and calls inside its macros don't resolve). It analyses each crate or workspace whole, running build scripts and proc macros as a build does and writing under `target/rust-analyzer`. As with a build, Cargo writes a `Cargo.lock` in a crate that has none; unless Git ignores it, it shows as a new file. Each query checks that it is there, even when nothing changed. If it is missing, fails or can't read a manifest, Rust is left out of a name query, and a file or `graph` query exits 3 with the reason.
@@ -78,7 +79,7 @@ The tool is rust-analyzer, saved as `ast.rust`: `rustup component add rust-analy
 - **`notChecked`**: the kinds of name that are never listed in `unresolved`, the same in every answer: a lowercase name that stands alone without a call, a field, a macro call such as `missing!()`, a name in an attribute such as `#[derive(Missing)]`, and a name the standard library puts in every file's scope, such as `Vec`.
 - **`unreached`**: Rust files that are in no crate's module tree.
 - **`complete`**: false when the whole graph has anything unresolved or unreached, or the tool didn't work. True says nothing about the kinds in `notChecked`: one of those can still lead nowhere. In that last case the query exits 3 with `status` `unavailable`, `error` saying why and every Rust file in `unreached`.
-- **Limits**: SCIP names a library's and a binary's modules alike, so when both declare the same path, a name brought in by `use package::*` is read as the binary's own. A file two crates share is analysed as part of one of them. A change to a `.rs` file Git ignores, such as generated code, to a path dependency outside the checkout, or to Cargo's config in the home folder or above the checkout isn't noticed: delete the store to analyse again.
+- **Limits**: SCIP names a library's and a binary's modules alike, so when both declare the same path, the `use` lines decide which is meant, globs and re-exports included. There, a `use` inside a function counts for its whole module, a glob counts as bringing in private names too, an item a macro declares isn't followed through a re-export or glob, and a method called on a value is read as that of the type or trait its name means in the module. A file two crates share is analysed as part of one of them. A change to a `.rs` file Git ignores, such as generated code, to a path dependency outside the checkout, or to Cargo's config in the home folder or above the checkout isn't noticed: delete the store to analyse again.
 
 ## The store
 
@@ -86,7 +87,7 @@ A name query refreshes every language in the repository. One whose tool is missi
 
 ### Rust
 
-One file per worktree, `~/.claude/code-index/<worktree path>.rust.json`, so parallel worktrees never overwrite each other. A changed, added or deleted `.rs` or Cargo file (its lock, config and toolchain files even when Git ignores them), or another tool or tool version, refreshes all of it, module graph included. The file of a worktree that is gone is deleted at the next refresh.
+One file per worktree, `~/.claude/code-index/<worktree path>.rust.json`, so parallel worktrees never overwrite each other. A changed, added or deleted `.rs` or Cargo file (its lock, config and toolchain files even when Git ignores them), another tool or tool version, or a changed script of this skill, refreshes all of it, module graph included. The file of a worktree that is gone is deleted at the next refresh.
 
 ### TypeScript and JavaScript
 

@@ -1,28 +1,27 @@
 # Handoff
 
-The handoff carries a run from one stage's session to the next. It replaces the conversation, so keep what the next stage needs, not how you got there. Write it to `<runData>/runs/<ticket>-handoff.md`, overwriting the last one, so it stays short.
+The handoff carries what no file or command can show from one stage's session to the next: the decisions made and the questions still open. Everything else has its own home, and `S start` prints it all in one brief for the next session (`S` is `python3 ~/.claude/skills/implement/scripts/stage.py`):
 
-Write it before `python3 ~/.claude/skills/implement/scripts/stage.py advance` (or `reopen`) ends the session: both refuse until it passes. `stage.py check` takes the headings from the template below, and requires the next phase on the first line, a size under 6 KB and, at a stage end, a file newer than the last stage's handoff.
+- the acceptance criteria as agreed: `S criteria <ticket> <file>`, run again when they change;
+- the plan: `<runData>/runs/<ticket>-plan.md`, from the template in [plan.md](plan.md);
+- what is done: `S done <ticket> "<layer or criterion, and the commands that passed>"`, one line at a time;
+- what wasn't tested: `<runData>/runs/<ticket>-verify.md`, from the template in [verify.md](verify.md);
+- the branch, the worktree and the next phase's reference: the run's state and this skill.
 
-List file paths and section names, not pasted content: the next session reads only the sections it needs. The brief that starts the next session names its model and connectors as in the `implement` skill's "Model per stage" line.
+In a run from before these had their own homes, the last handoff may hold the only copy of the criteria, the plan and what is done: save them first.
+
+Write it to `<runData>/runs/<ticket>-handoff.md`, overwriting the last one, before `S advance` (or `reopen`) ends the session: both refuse until it passes. `S check` requires the next phase on the first line, exactly the two sections below, at most 2 KB and, at a stage end, a file newer than the last stage's handoff. It also refuses while the criteria, the plan or the work done isn't saved.
+
+Name files and sections rather than pasting them.
 
 ```markdown
 # <ticket> handoff: next is <phase>
 
-Branch: <branch> on <base>   Deployed: <where and when / not yet>
+## Decisions
 
-## Read first
-<the next phase's reference file, as `stage.py advance` names it>
+- <what was decided and why, where the plan doesn't say; the next step, if it isn't the plan's next row>
 
-## Agreed understanding
-<a few lines: the acceptance criteria as agreed, ticket wording drift marked>
+## Open questions
 
-## Plan
-<the approved plan's change table>
-
-## Done so far
-<per layer or acceptance criterion, with the commands that passed>
-
-## Next
-<the next step, and any open question for the developer>
+- <a question for the developer, or "None.">
 ```

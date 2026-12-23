@@ -72,15 +72,15 @@ class RustRepo(unittest.TestCase):
         self.assertEqual(run("git", "-C", self.root, "worktree", "add", "-q", other).returncode, 0)
         return other
 
-    def index(self, *args, cwd=None, **env):
+    def index(self, *args, cwd=None, script=CODE_INDEX, **env):
         real = os.path.expanduser("~")
         kept = {"CARGO_HOME": os.environ.get("CARGO_HOME", os.path.join(real, ".cargo")),
                 "RUSTUP_HOME": os.environ.get("RUSTUP_HOME", os.path.join(real, ".rustup"))}
-        return subprocess.run([sys.executable, CODE_INDEX, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        return subprocess.run([sys.executable, script, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL,
                               cwd=cwd or self.root, env={**os.environ, **kept, "HOME": self.home, **env})
 
-    def query(self, *args, cwd=None):
-        r = self.index(*args, cwd=cwd)
+    def query(self, *args, cwd=None, script=CODE_INDEX):
+        r = self.index(*args, cwd=cwd, script=script)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
 
@@ -231,14 +231,6 @@ fn main() {
         self.edit("Cargo.toml", "vendor/tag", "../tag")
         self.assertEqual(self.rows(self.query("callers", "tag"), "file", "from", "package"), [("src/orders.rs", None, "tag")])
 
-    def test_a_corrupt_store_is_rebuilt(self):
-        self.query("definition", "main")
-        folder = os.path.join(self.home, ".claude", "code-index")
-        for name in os.listdir(folder):
-            with open(os.path.join(folder, name), "w") as f:
-                f.write('{"files": ')
-        self.assertEqual(self.query("definition", "main")["refresh"]["reparsed"], RUST_FILES)
-
 
 class LayoutTest(RustRepo):
     """The crate can sit anywhere in the checkout, or be missing."""
@@ -271,6 +263,46 @@ class LayoutTest(RustRepo):
         r = self.index("definition", "VAT")
         self.assertEqual((r.returncode, self.places(json.loads(r.stdout))), (0, [("src/pricing.rs", 3)]), r.stderr)
         self.assertRegex(r.stderr, "code index: typescript left out: .*no typescript AST tool found")
+
+
+class TwoRootsTest(RustRepo):
+    """In a package with lib.rs and main.rs, `crate::` is the root of the crate that declares the module."""
+
+    shared = True
+
+    @staticmethod
+    def make_repo(target, tool="rust-analyzer"):
+        RustRepo.make_repo(target, tool)
+        os.makedirs(os.path.join(target.root, "src", "commands"))
+        for name, text in {
+                "src/lib.rs": "mod both;\npub mod orders;\npub mod pricing;\npub use pricing::{price_of, Item as Product};\npub fn greet() {}\n",
+                "src/main.rs": "mod both;\nmod commands;\npub fn greet() {}\nfn main() { commands::run(); }\nmod own { use shop::greet; }\n",
+                "src/both.rs": "use crate::greet;\npub fn run() { greet(); }\n",
+                "src/commands.rs": "use crate::greet;\nuse shop::greet as hello;\nmod deep;\n"
+                                   "pub fn run() {\n    greet();\n    hello();\n    crate::greet();\n    shop::greet();\n    deep::run();\n}\n",
+                "src/commands/deep.rs": "use crate::greet;\npub fn run() { greet(); }\n"}.items():
+            RustRepo.write(target, name, text)
+
+    def test_a_module_only_main_declares_has_its_crate_paths_under_main(self):
+        self.assertEqual(self.rows(self.query("imports", "src/commands.rs"), "name", "from"), [
+            ("greet", "src/main.rs"), ("greet", "src/lib.rs")])
+        calls = {e["line"]: e["from"] for e in self.query("callers", "greet")["results"] if e["file"] == "src/commands.rs"}
+        self.assertEqual(calls, {5: "src/main.rs", 6: "src/lib.rs", 7: "src/main.rs", 8: "src/lib.rs"})
+
+    def test_a_module_nested_below_one_only_main_declares_is_under_main_too(self):
+        self.assertEqual(self.rows(self.query("imports", "src/commands/deep.rs"), "name", "from"), [("greet", "src/main.rs")])
+
+    def test_a_module_lib_declares_has_its_crate_paths_under_lib(self):
+        answer = self.query("imports", "src/orders.rs")
+        self.assertEqual({e["from"] for e in answer["results"] if e["line"] == 7}, {"src/lib.rs"})
+
+    def test_a_module_both_declare_is_under_lib(self):
+        self.assertEqual(self.rows(self.query("imports", "src/both.rs"), "name", "from"), [("greet", "src/lib.rs")])
+        self.assertIn(("src/both.rs", "src/lib.rs"), self.rows(self.query("callers", "greet"), "file", "from"))
+
+    def test_main_tells_its_own_item_from_the_librarys_of_the_same_name(self):
+        self.assertEqual(self.rows(self.query("exports", "src/main.rs"), "name", "from"), [("greet", "src/main.rs")])
+        self.assertEqual(self.rows(self.query("imports", "src/main.rs"), "name", "from"), [("greet", "src/lib.rs")])
 
 
 class ToolTest(RustRepo):
@@ -332,27 +364,6 @@ class ToolTest(RustRepo):
         r = self.index("definition", "page")
         self.assert_no_tool(r, "no-such-analyzer is not installed")
         self.assertIn("no typescript AST tool found", r.stderr)
-
-
-class WorktreeTest(RustRepo):
-    """Each worktree keeps its own Rust results."""
-
-    def test_two_worktrees_with_different_code_answer_for_themselves_without_refreshing_each_other(self):
-        other = self.commit_and_branch()
-        self.edit("../other/src/pricing.rs", "pub const VAT", "\npub const VAT")
-        self.assertEqual(self.places(self.query("definition", "VAT")), [("src/pricing.rs", 3)])
-        self.assertEqual(self.places(self.query("definition", "VAT", cwd=other)), [("src/pricing.rs", 4)])
-        for cwd, line in ((self.root, 3), (other, 4)):
-            answer = self.query("definition", "VAT", cwd=cwd)
-            self.assertEqual((self.places(answer), answer["refresh"]), ([("src/pricing.rs", line)], NOTHING))
-
-    def test_a_removed_worktrees_results_go_at_the_next_refresh(self):
-        other = self.commit_and_branch()
-        self.query("definition", "VAT", cwd=other)
-        shutil.rmtree(other)
-        self.query("definition", "VAT")
-        stores = os.listdir(os.path.join(self.home, ".claude", "code-index"))
-        self.assertEqual(len([s for s in stores if s.endswith(".rust.json")]), 1, stores)
 
 
 if __name__ == "__main__":

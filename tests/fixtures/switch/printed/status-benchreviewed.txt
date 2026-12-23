@@ -1,0 +1,24 @@
+Run benchreviewed: integration branch bench/integration (worktree /work/integration), autonomy level 2
+
+Tickets:
+  1 merged - Ticket 1
+  2 merged - Ticket 2
+  3 merged - Ticket 3
+
+Steps (a skipped step keeps its reason for the grader):
+  [skipped] explore, step 2: exploration subagent (optional): small change
+  [done] tickets, step 4-6: implement and merge every ticket
+  [done] review, step 7: review-change, triage and fixes
+  [pending] e2e, step 7: the full end-to-end suite on the integration branch
+  [pending] grade, step 7b: grade every ticket
+  [pending] pr, step 8: PR ready for review, or tickets resolved
+  [pending] cleanup, step 9: remove the worktrees
+  [pending] retro, step 10: the retro
+
+Draft PR:
+  - draft pr 1
+
+Open items:
+  - one open item
+
+Records: {runs}/benchreviewed-agents.md, {runs}/benchreviewed-decisions.md, friction log benchreviewed.md

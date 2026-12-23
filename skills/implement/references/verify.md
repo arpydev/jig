@@ -28,8 +28,22 @@ For a UI change, check [plan.md](plan.md)'s accessibility checks on the running 
 
 ## Report
 
-Write the evidence to `<runData>/runs/<ticket>-verify.md`, and report it in chat as a checkpoint report (implement's "Checkpoint report") that links the file. The file holds:
+Write the evidence to `<runData>/runs/<ticket>-verify.md` from this template, and report it in chat as a checkpoint report (implement's "Checkpoint report") that links the file. The review's brief is built from "Not tested", so keep that heading. Ask before removing data from a shared store.
 
-- A table per scenario: what was submitted, its ID, what was expected, what happened.
-- **Not tested**: each acceptance criterion or path you couldn't exercise, and how it is covered instead (a unit test, or not at all).
-- **Data left behind**: what you added and where. Ask before removing data from a shared store.
+```markdown
+# <ticket> verify
+
+## Scenarios
+
+| Submitted | ID | Expected | Happened |
+|---|---|---|---|
+| <what> | <id> | <result> | <result> |
+
+## Not tested
+
+- <each criterion or path you couldn't exercise>: <how it is covered instead (a unit test, or not at all)>
+
+## Data left behind
+
+- <what you added, and where>
+```

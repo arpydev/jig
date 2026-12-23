@@ -5,7 +5,7 @@ import subprocess
 import sys
 import unittest
 
-from test_stage import GOOD_HANDOFF, STAGE, StageBase
+from test_stage import GOOD_HANDOFF, STAGE, StageBase, setUpModule  # noqa: F401
 
 
 GIT_ENV = dict(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
@@ -88,6 +88,7 @@ class OwnerTest(StageBase):
         self.at(repo, "start", "7", **kw)
         self.at(repo, "knowledge", "7", "src/", **kw)
         self.at(repo, "advance", "7", "plan", **kw)
+        self.record()
         self.write_handoff(GOOD_HANDOFF)
         self.at(repo, "advance", "7", "build", **kw)
         self.sess = "b"

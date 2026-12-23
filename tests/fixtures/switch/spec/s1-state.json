@@ -1,0 +1,119 @@
+{
+  "spec": "s1",
+  "base": "main",
+  "baseCommit": "{base}",
+  "branch": "claude/s1",
+  "worktree": "{tmp}/repo-worktrees/s1-integration",
+  "tickets": {
+    "1": {
+      "title": "Model",
+      "blockedBy": [],
+      "touches": [
+        "src/model"
+      ],
+      "status": "merged",
+      "agents": [
+        "a1"
+      ],
+      "fixes": 0,
+      "branch": "claude/s1-1",
+      "worktree": "{tmp}/repo-worktrees/s1-1",
+      "baseCommit": "{base}",
+      "merged": "{merged}",
+      "report": "{tmp}/repo/data/runs/s1-1-report.md",
+      "approvedBy": "developer"
+    },
+    "2": {
+      "title": "Form",
+      "blockedBy": [],
+      "touches": [
+        "src/form"
+      ],
+      "status": "running",
+      "agents": [
+        "a2"
+      ],
+      "fixes": 0,
+      "branch": "claude/s1-2",
+      "worktree": "{tmp}/repo-worktrees/s1-2",
+      "baseCommit": "{merged}",
+      "merged": null,
+      "report": null
+    },
+    "3": {
+      "title": "Form again",
+      "blockedBy": [],
+      "touches": [
+        "src/form/field.py"
+      ],
+      "status": "pending",
+      "agents": [],
+      "fixes": 0,
+      "branch": null,
+      "worktree": null,
+      "baseCommit": null,
+      "merged": null,
+      "report": null
+    },
+    "4": {
+      "title": "Page",
+      "blockedBy": [
+        "1"
+      ],
+      "touches": [
+        "src/page"
+      ],
+      "status": "pending",
+      "agents": [],
+      "fixes": 0,
+      "branch": null,
+      "worktree": null,
+      "baseCommit": null,
+      "merged": null,
+      "report": null
+    }
+  },
+  "work": [],
+  "steps": {
+    "explore": {
+      "state": "pending"
+    },
+    "tickets": {
+      "state": "pending"
+    },
+    "review": {
+      "state": "pending"
+    },
+    "e2e": {
+      "state": "pending"
+    },
+    "grade": {
+      "state": "pending"
+    },
+    "pr": {
+      "state": "pending"
+    },
+    "cleanup": {
+      "state": "pending"
+    },
+    "retro": {
+      "state": "pending"
+    }
+  },
+  "sessions": [
+    "starter",
+    "claimer"
+  ],
+  "firstMerge": "{merged}",
+  "notes": [
+    {
+      "kind": "open",
+      "text": "tell the developer about the form"
+    }
+  ],
+  "passedTrees": [
+    "{tree}",
+    "{mergedTree}"
+  ],
+  "bootstrap": null
+}

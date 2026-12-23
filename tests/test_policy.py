@@ -3,7 +3,6 @@
 The rules are host-neutral, so the tests on them alone build a call from facts, never from a Claude event."""
 import json
 import os
-import re
 import sys
 import unittest
 from types import SimpleNamespace
@@ -14,7 +13,7 @@ import test_resolve  # noqa: E402
 sys.path.insert(0, test_resolve.HOOKS)
 import policy  # noqa: E402
 
-HANDOFF = os.path.join(test_resolve.SKILLS, "implement", "references", "handoff.md")
+setUpModule = test_resolve.setUpModule
 START_SESSION = "mcp__ccd_session__start_session"
 OVER = "this session's stage is over"
 SESSIONS = {"over": True, "stayed": False, "open": False, "stranger": False}
@@ -132,12 +131,13 @@ class SameAnswer(test_resolve.Project):
                 self.assertIn(OVER, self.refused(test_resolve.STAGE, *command, "--session", "over"))
 
     def test_the_guard_passes_the_brief_the_driver_prints_even_from_a_path_with_a_space(self):
-        self.save(STATE)
-        with open(HANDOFF) as f:
-            template = f.read()
-        headings = "\n\n".join(re.findall(r"^## .+$", template, flags=re.M))
-        with open(os.path.join(self.runs, "7-handoff.md"), "w") as f:
-            f.write(f"# 7 handoff: next is build\n\n{headings}\n")
+        self.save(dict(STATE, criteria="- AC1"))
+        os.makedirs(self.home, exist_ok=True)
+        os.symlink(test_resolve.SKILLS, os.path.join(self.home, "skills"))
+        for name, text in (("7-handoff.md", "# 7 handoff: next is build\n\n## Decisions\n\n## Open questions\n"),
+                           ("7-plan.md", "## Changes\n\n| a | b |\n")):
+            with open(os.path.join(self.runs, name), "w") as f:
+                f.write(text)
         core = os.path.join(self.top, "my jig")
         os.symlink(test_resolve.CORE, core)
         for stage in (test_resolve.STAGE, os.path.join(core, "skills", "implement", "scripts", "stage.py")):

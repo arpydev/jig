@@ -2,14 +2,22 @@
 """One session per stage of an implement run: code decides when a session's stage is over.
 
 Usage (run from the repository, or pass --repo):
-  stage.py start   <ticket>          every session, first: create or resume the run
+  stage.py start   <ticket>          every session, first: create or resume the run, and print the
+                                     brief its phase starts from (`jig brief`)
   stage.py knowledge <ticket> <path...>  in the grill: the knowledge map's status for the paths the work touches
+  stage.py criteria <ticket> <file>  save the acceptance criteria as agreed, replacing the saved ones
+  stage.py done    <ticket> "<text>"  add one line to what is done: the layer or criterion, and what passed
   stage.py advance <ticket> <phase>  at each approved checkpoint (<phase> is the phase starting)
   stage.py check   <ticket>          check the handoff and print the brief
   stage.py stay    <ticket>          only when the developer says to stay in this session
   stage.py reopen  <ticket> <phase>  a scope change after a later stage: back to <phase> in fresh sessions
   stage.py finish  <ticket>          at the end of the retro: close the run
 Options: --session <id> (default JIG_SESSION_ID, then CLAUDE_CODE_SESSION_ID), --repo <path> (default the current folder).
+
+The criteria and what is done live in the run's state, the plan in <ticket>-plan.md, and only decisions and open
+questions in the handoff. The `jig` program builds the brief from them and checks the handoff; without it, the
+commands that need it stop and say how to install it. A brief over the size limit is refused; `--oversized` on
+start, advance, check or reopen accepts it when the developer says so.
 
 Stages: A = grill, plan; B = build; C = deploy, verify; D = review, retro. Moving forward into a
 new stage needs the handoff written first (it must pass `check` for the new phase and be newer than
@@ -70,17 +78,17 @@ sys.path.insert(0, os.path.join(SKILLS, "retro", "scripts"))
 import log as run_log  # noqa: E402
 import policy  # noqa: E402
 import resolve  # noqa: E402
+sys.path.insert(0, os.path.join(SKILLS, "implement-spec", "scripts"))
+import jig  # noqa: E402
 sys.path.insert(0, HERE)
 from worktree import adopt, check_run_data, current_place, fail, git_out  # noqa: E402
+from handoff import PHASES, STAGE_OF, cmd_criteria, cmd_done, handoff_problems, require_handoff  # noqa: E402
 from log import log_lock  # noqa: E402
 
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
 DRIVE = os.path.join(SKILLS, "implement-spec", "scripts", "drive.py")
 KNOWLEDGE = os.path.join(SKILLS, "knowledge-map", "scripts", "knowledge.py")
-HANDOFF_TEMPLATE = os.path.join(SKILL, "references", "handoff.md")
 SCRIPT = os.path.abspath(__file__)
-PHASES = ["grill", "plan", "build", "deploy", "verify", "review", "retro"]
-STAGE_OF = {"grill": "A", "plan": "A", "build": "B", "deploy": "C", "verify": "C", "review": "D", "retro": "D"}
 READ = {
     "grill": "the grilling skill (call the Skill tool with `grilling`)",
     "plan": os.path.join(SKILL, "references", "plan.md"),
@@ -91,7 +99,7 @@ READ = {
     "retro": "the retro skill's steps",
 }
 STAGE_MODEL = {"A": "opus", "B": "sonnet", "C": "sonnet", "D": "opus"}
-HANDOFF_MAX_BYTES = 6000
+
 HOSTS = ["claude", "codex"]
 LATE = PHASES.index("review")
 CODEX_LATE = ("Codex doesn't run the review phase or later (#68): a Codex-owned run hands over to Claude when it "
@@ -117,9 +125,10 @@ def setting(repo, *args):
 class Run:
     """The run's files in <runData>/runs/, found as drive.py finds them."""
 
-    def __init__(self, repo, ticket):
-        self.spec = ticket
-        self.main = os.path.dirname(os.path.dirname(setting(repo, "path")))
+    def __init__(self, repo, ticket, oversized=False):
+        self.spec, self.repo = ticket, repo
+        self.size = ["--oversized"] if oversized else []
+        self.main = (os.path.isdir(repo) and resolve.main_checkout(repo)) or fail(f"not a git repository: {repo}")
         self.runs = os.path.join(resolve.run_data(self.main, {"runData": setting(repo, "get", "runData")}) or self.main, "runs")
         self.state_path = self.file("implement.json")
         self.log_path = os.path.join(self.runs, f"{ticket}.md")
@@ -154,8 +163,10 @@ def brief(run, phase, state=None):
     host = (state or {}).get("next_host") or owner.get("host") or "claude"
     where = ("a new app worktree (`start` moves the run there)" if host == "claude"
              else owner.get("worktree") or "the repository")
-    return (f"Continue implement for {run.spec} at the {phase} phase. Run `python3 {shlex.quote(SCRIPT)} start {run.spec}` "
-            f"in {where}, then read {run.handoff} and {run.log_path}. Next host: {host}; {place_text(state)}.")
+    start = " ".join(["start", run.spec, *run.size])
+    return (f"Continue implement for {run.spec} at the {phase} phase. Run `python3 {shlex.quote(SCRIPT)} {start}` "
+            f"in {where}: it prints the criteria, plan, work done and phase reference, with the decisions and open "
+            f"questions from {run.handoff}. Next host: {host}; {place_text(state)}.")
 
 
 def session_args(state, phase):
@@ -283,6 +294,7 @@ def upstream_drift(repo):
 
 
 def cmd_start(run, session, repo, host, take):
+    jig.require(repo)
     check_run_data(run, repo)
     os.makedirs(run.runs, exist_ok=True)
     if os.path.exists(run.state_path):
@@ -304,9 +316,9 @@ def cmd_start(run, session, repo, host, take):
     with log_lock(run.log_path):
         note_session(run, session)
     phase = state["phase"]
-    print(f"{run.spec}: {phase} phase (stage {state['stage']}). Read now: {READ[phase]}")
-    if phase != "grill":
-        print(f"Also read {run.handoff} and {run.log_path}; they replace the earlier sessions.")
+    resumed = phase != "grill" or "criteria" in state or os.path.exists(run.handoff)
+    print(f"{run.spec}: {phase} phase (stage {state['stage']}). "
+          + (f"Its brief is below; the friction log is {run.log_path}." if resumed else f"Read now: {READ[phase]}"))
     print(f"Owner: {state['owner']['host']}; {place_text(state)}.")
     drift = upstream_drift(repo)
     if drift:
@@ -325,6 +337,9 @@ def cmd_start(run, session, repo, host, take):
             print(r.stdout.strip())
     except Exception:
         pass
+    if resumed:
+        print()
+        jig.hand_over(repo, None, "brief", run.spec, phase, *run.size)
 
 
 def drive():
@@ -561,44 +576,6 @@ def cmd_finish(run, session, reasons, repo):
         pass
 
 
-def template_headings():
-    with open(HANDOFF_TEMPLATE) as f:
-        return re.findall(r"^## .+$", f.read(), flags=re.M)
-
-
-def handoff_problems(run, phase, since=None):
-    """What stops the handoff from handing over to <phase>; empty when it is ready.
-    <since> is the handoff's time at the last stage end: a handoff no newer is the old one."""
-    if not os.path.exists(run.handoff):
-        return [f"{run.handoff} is missing"]
-    with open(run.handoff, "rb") as f:
-        raw = f.read()
-    text = raw.decode("utf-8", errors="ignore")
-    problems = [f"missing heading '{h}'" for h in template_headings() if not re.search(rf"^{re.escape(h)}\s*$", text, re.M)]
-    if f"next is {phase}" not in text.split("\n", 1)[0]:
-        problems.append(f"the first line must say 'next is {phase}'")
-    if len(raw) > HANDOFF_MAX_BYTES:
-        problems.append(f"{len(raw)} bytes; keep it under 6 KB ({HANDOFF_MAX_BYTES} bytes): "
-                        "what the next stage needs, not how you got there")
-    if since is not None and os.path.getmtime(run.handoff) <= since:
-        problems.append("it is the last stage's handoff; overwrite it for this one")
-    return problems
-
-
-def require_handoff(run, state, phase, why):
-    """Refuse to end the session until the handoff for <phase> is written, then note its time.
-    The write happens before the session locks, so a session that can't write it isn't stuck."""
-    problems = handoff_problems(run, phase, state.get("handoff_time"))
-    if problems:
-        fail(f"{why}, so write the handoff before this session ends:\n"
-             f"1. Overwrite {run.handoff} from the template in {HANDOFF_TEMPLATE}; the first line says "
-             f"'next is {phase}' and 'Read first' names {READ[phase]}.\n"
-             f"2. Rerun this command.\n"
-             f"If writing it is blocked, this session can't write the run data: tell the developer, and see "
-             f"runData in setup-workflow's references/settings.md.\nNot ready yet:\n- " + "\n- ".join(problems))
-    state["handoff_time"] = os.path.getmtime(run.handoff)
-
-
 def handover(run, phase, state):
     return (f"Handoff OK. Offer the fresh session with this brief (a fresh context, never a fork or an old "
             f"session):\n{brief(run, phase, state)}{session_args(state, phase)}\nThe stage-guard hook now blocks every other tool in this session.")
@@ -606,7 +583,7 @@ def handover(run, phase, state):
 
 def cmd_check(run):
     state = run.load()
-    problems = handoff_problems(run, state["phase"])
+    problems = handoff_problems(run, state, state["phase"])
     if problems:
         fail("handoff not ready:\n- " + "\n- ".join(problems))
     print(f"Handoff OK ({os.path.getsize(run.handoff)} bytes). Brief for the fresh session:\n{brief(run, state['phase'], state)}{session_args(state, state['phase'])}")
@@ -623,9 +600,9 @@ def cmd_stay(run, session):
 
 def main(argv):
     p = argparse.ArgumentParser(prog="stage.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["start", "knowledge", "advance", "check", "stay", "reopen", "finish"])
+    p.add_argument("command", choices=["start", "knowledge", "criteria", "done", "advance", "check", "stay", "reopen", "finish"])
     p.add_argument("ticket")
-    p.add_argument("rest", nargs="*", metavar="phase|path")
+    p.add_argument("rest", nargs="*", metavar="phase|path|text")
     p.add_argument("--session")
     p.add_argument("--repo", default=os.getcwd())
     p.add_argument("--no-pr", metavar="REASON", help="advance to retro without a pull request (logged)")
@@ -635,6 +612,8 @@ def main(argv):
     p.add_argument("--take", metavar="REASON", help="start: take over a run owned by another host (logged)")
     p.add_argument("--to", choices=HOSTS, help="advance: the host that runs the next stage (default: the owner)")
     p.add_argument("--accept-unmerged", metavar="REASON", help="finish with this run's retro fixes unmerged (logged)")
+    p.add_argument("--oversized", action="store_true",
+                   help="start, advance, check, reopen: accept a brief over the size limit (only when the developer says so)")
     a = p.parse_args(argv)
     reasons = {k: v for k, v in (("no_pr", a.no_pr), ("skip_diagram", a.skip_diagram),
                                  ("accept_unmerged", a.accept_unmerged),
@@ -648,27 +627,44 @@ def main(argv):
         fail(f"'{a.ticket}' is not a run name: use letters, digits, dot, dash or underscore")
     if (a.host or a.take) and a.command != "start" or a.to and a.command != "advance":
         fail("--host and --take go with start, --to with advance")
+    if a.oversized and a.command not in ("start", "advance", "check", "reopen"):
+        fail("--oversized goes with start, advance, check and reopen")
     if a.take is not None and not a.take.strip():
         fail("--take needs the reason itself")
-    if a.command in ("advance", "reopen"):
-        if len(a.rest) != 1 or a.rest[0] not in PHASES:
-            fail(f"{a.command} takes one phase: {', '.join(PHASES)}")
-        a.phase = a.rest[0]
-    elif a.command == "knowledge":
-        if not a.rest:
-            fail("knowledge takes the paths the work touches")
-    elif a.rest:
-        fail("advance and reopen take a phase, knowledge takes paths, and only they do")
+    check_rest(a.command, a.rest)
     a.session = resolve.command_session(a.session, required=a.command != "check")
-    run = Run(a.repo, a.ticket)
+    dispatch(a, reasons)
+
+
+def check_rest(command, rest):
+    """Refuse the words after the ticket unless they are what <command> takes."""
+    one = rest[0] if len(rest) == 1 else ""
+    if command in ("advance", "reopen") and one not in PHASES:
+        fail(f"{command} takes one phase: {', '.join(PHASES)}")
+    if command == "knowledge" and not rest:
+        fail("knowledge takes the paths the work touches")
+    if command == "criteria" and not one:
+        fail("criteria takes one file, holding the criteria as agreed")
+    if command == "done" and (not one.strip() or "\n" in one.strip()):
+        fail("done takes one line of text, in quotes")
+    if rest and command not in ("advance", "reopen", "knowledge", "criteria", "done"):
+        fail("advance and reopen take a phase, knowledge takes paths, criteria a file, done its text, and only they do")
+
+
+def dispatch(a, reasons):
+    run = Run(a.repo, a.ticket, a.oversized)
     if a.command == "start":
         cmd_start(run, a.session, a.repo, detect_host(os.environ, a.host), a.take)
     elif a.command == "knowledge":
         cmd_knowledge(run, a.session, a.repo, a.rest)
+    elif a.command == "criteria":
+        cmd_criteria(run, a.session, a.rest[0])
+    elif a.command == "done":
+        cmd_done(run, a.session, a.rest[0].strip())
     elif a.command == "advance":
-        cmd_advance(run, a.session, a.phase, a.repo, reasons, a.to)
+        cmd_advance(run, a.session, a.rest[0], a.repo, reasons, a.to)
     elif a.command == "reopen":
-        cmd_reopen(run, a.session, a.phase)
+        cmd_reopen(run, a.session, a.rest[0])
     elif a.command == "finish":
         cmd_finish(run, a.session, reasons, a.repo)
     elif a.command == "check":

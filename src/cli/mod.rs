@@ -4,6 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const HIDDEN: &str = "bench-";
+const SKILLS_MAY_NEED: u32 = 1;
 const VERSION: &str = match option_env!("JIG_VERSION") {
     Some(version) => version,
     None => "built from source",
@@ -49,7 +50,18 @@ fn asks_for_help(arg: Option<&String>) -> bool {
     arg.is_some_and(|a| a == "--help" || a == "-h")
 }
 
+fn meets(needs: &str) -> bool {
+    needs
+        .parse()
+        .is_ok_and(|number: u32| number <= SKILLS_MAY_NEED)
+}
+
 fn dispatch(commands: &[Command], cwd: &Path, args: &[String]) -> Result<String, (u8, String)> {
+    if let [flag, needs, rest @ ..] = args {
+        if flag == "--needs" && meets(needs) {
+            return dispatch(commands, cwd, rest);
+        }
+    }
     if asks_for_help(args.first()) {
         return Ok(help(commands));
     }
@@ -123,6 +135,14 @@ mod tests {
         assert_eq!(call(&["echo", "hi"]), Ok("hi".to_string()));
         assert_eq!(call(&["stop"]), Err((7, "too big".to_string())));
         assert_eq!(call(&["bench-x"]), Err((1, "failed".to_string())));
+    }
+
+    #[test]
+    fn a_need_it_meets_runs_the_command_and_one_it_does_not_gets_the_help_an_older_one_gives() {
+        assert_eq!(call(&["--needs", "1", "echo", "hi"]), Ok("hi".to_string()));
+        for needs in ["2", "", "x"] {
+            assert_eq!(call(&["--needs", needs, "echo", "hi"]), call(&["nosuch"]));
+        }
     }
 
     #[test]

@@ -1,0 +1,39 @@
+"""The `jig` program the tests run: this checkout's debug build, from its own folder or installed in a home of theirs."""
+import os
+import re
+import shutil
+import subprocess
+import unittest
+
+CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FOLDER = os.path.join(CORE, "target", "debug")
+BINARY = os.path.join(FOLDER, "jig")
+
+
+def setUpModule():
+    if not shutil.which("cargo"):
+        raise unittest.SkipTest("cargo not installed")
+    subprocess.run(["cargo", "build", "-q", "--manifest-path", os.path.join(CORE, "Cargo.toml")], check=True)
+
+
+def template(reference):
+    """What an implement reference file says to write: its one `markdown` block."""
+    with open(os.path.join(CORE, "skills", "implement", "references", reference)) as f:
+        block, = re.findall(r"^```markdown\n(.*?)^```$", f.read(), re.M | re.S)
+    return block
+
+
+def install_skills(home):
+    """Link the skills into home as install.sh does; returns the folder they are in."""
+    skills = os.path.join(home, ".claude", "skills")
+    os.makedirs(skills)
+    for name in os.listdir(os.path.join(CORE, "skills")):
+        os.symlink(os.path.join(CORE, "skills", name), os.path.join(skills, name))
+    return skills
+
+
+def install(home):
+    """The skills and the program, each where install.sh puts it."""
+    os.makedirs(os.path.join(home, ".jig", "bin"))
+    shutil.copy2(BINARY, os.path.join(home, ".jig", "bin", "jig"))
+    return install_skills(home)

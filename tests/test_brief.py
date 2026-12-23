@@ -1,4 +1,4 @@
-"""Tests for `jig brief`: each stage's brief from the run's saved files, its size limit, and nothing written."""
+"""Tests for `jig brief`: each stage's brief from the run's saved state and files, its size limit, and nothing written."""
 import json
 import os
 import shutil
@@ -123,7 +123,7 @@ class Stages(Repo):
         self.use("D")
         self.write("7-handoff.md", "# t\n\n## Plan\n\n## Done so far\r\nbuilt\r\n")
         shown = self.json("7", "D")
-        self.assertEqual(shown["missing"], ["criteria", "plan", "Read first", "handoff"])
+        self.assertEqual(shown["missing"], ["criteria", "plan", "handoff"])
         self.assertIn("# Done so far\n\nbuilt\n", shown["brief"])
 
     def test_each_section_a_stage_needs_is_named_when_it_is_not_recorded(self):
@@ -132,8 +132,63 @@ class Stages(Repo):
             with self.subTest(stage=stage):
                 self.use(stage)
                 os.remove(os.path.join(self.runs, lost))
-                self.assertEqual([m for m in self.json("7", stage)["missing"] if m not in ("plan", "Read first")], missing)
+                self.assertEqual([m for m in self.json("7", stage)["missing"] if m != "plan"], missing)
                 self.assertIn(", ".join(missing), self.ok("7", stage).split("\n---\n")[0])
+
+
+class Saved(Repo):
+    """The criteria and what is done come from the run's state, so the handoff holds only decisions and questions."""
+    STATE = {"phase": "build", "stage": "B", "sessions": ["s1"], "criteria": "- AC1: `greet` says the name.",
+             "done": ["Domain layer: `make test` passes", "Interface layer"]}
+
+    def save(self, **changes):
+        self.use("B")
+        self.write("7-implement.json", json.dumps(dict(self.STATE, **changes)))
+        self.write("7-verify.md", "## Not tested\n- Names over 1 KB.\n")
+        self.write("7-handoff.md", HANDOFF)
+
+    def test_no_stage_loses_anything_when_the_handoff_holds_only_decisions_and_questions(self):
+        self.save()
+        for stage in "ABCD":
+            with self.subTest(stage=stage):
+                shown = self.json("7", stage)
+                self.assertEqual(shown["missing"], [])
+                for text in ("- AC1: `greet` says the name.", "- Domain layer: `make test` passes\n- Interface layer\n",
+                             "| `greet()` takes a name | AC1 |", "Trim names."):
+                    self.assertIn(text, shown["brief"])
+        self.assertIn("Names over 1 KB.", self.ok("7", "D"))
+        state = os.path.join(self.runs, "7-implement.json")
+        self.assertIn(f'- criteria: 29 bytes, "criteria" in {state}\n', self.ok("7", "B"))
+        self.assertIn(f'- done: 52 bytes, "done" in {state}\n', self.ok("7", "B"))
+
+    def test_an_older_handoffs_own_sections_stay_beside_the_saved_ones(self):
+        self.save()
+        self.write("7-handoff.md", "# t\n\n## Agreed understanding\nolder criteria\n\n## Done so far\nolder work\n")
+        shown = self.json("7", "B")["brief"]
+        for text in ("- AC1: `greet` says", "- Domain layer", "older criteria", "older work"):
+            self.assertEqual(shown.count(text), 1, text)
+
+    def test_nothing_saved_is_named_as_not_recorded(self):
+        for empty in ({"criteria": " \n", "done": []}, {"criteria": None, "done": None}):
+            with self.subTest(empty):
+                self.save(**empty)
+                self.assertEqual(self.json("7", "B")["missing"], ["criteria", "done"])
+
+    def test_a_damaged_record_is_refused_and_named(self):
+        for damage, problem in (({"criteria": ["a"]}, "criteria that aren't text"), ({"done": "a"}, "done that isn't a list of text"),
+                                ({"done": [1]}, "done that isn't a list of text")):
+            with self.subTest(damage):
+                self.save(**damage)
+                self.assertIn(problem, self.refused("7", "B"))
+
+    def test_a_phase_names_its_stage_and_its_own_reference(self):
+        self.save()
+        for phase, stage, reference in (("verify", "C", "references/verify.md"), ("deploy", "C", "SKILL.md"),
+                                        ("build", "B", "references/build.md")):
+            with self.subTest(phase):
+                shown = self.json("7", phase)
+                self.assertEqual((shown["stage"], shown["phase"]), (stage, phase))
+                self.assertIn(os.path.join(self.skills, "implement", reference), [s["path"] for s in shown["sources"]])
 
 
 class Size(Repo):
@@ -230,7 +285,7 @@ class Output(Repo):
 class Refusals(Repo):
     def test_wrong_arguments_are_a_usage_error(self):
         self.use("B")
-        for args in ([], ["7"], ["7", "E"], ["7", "build"], ["7", "B", "C"], ["7", "B", "--jsn"],
+        for args in ([], ["7"], ["7", "E"], ["7", "ship"], ["7", "B", "C"], ["7", "B", "--jsn"],
                      ["7", "B", "--check-handoff"], ["7", "--check-handoff", "--json"]):
             with self.subTest(args=args):
                 self.assertIn("usage: jig brief <ticket>", self.refused(*args, code=2))

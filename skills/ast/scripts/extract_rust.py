@@ -129,14 +129,17 @@ class Names:
                     self.files[o["symbol"]].append(path)
                     self.packages.add(symbol.package)
 
-    def place(self, raw, here, word):
-        """Where `raw` is declared. A library and binary of one package share a crate root symbol: `crate` means the
-        file's own, the crate's name means the library."""
+    def place(self, raw, here, token, declaring):
+        """Where `raw` is declared. A library and binary of one package share symbols, so of several files the one
+        `declaring` reads from the module tree is meant, unless this file declares the name itself."""
         files, symbol = self.files.get(raw, []), parse(raw)
-        own = here in files and not (symbol.name == "crate" and word not in ("crate", "self", "super"))
+        if here in files and symbol.name != "crate":
+            return {"from": here, "package": None}
         if files:
-            return {"from": here if own else files[0], "package": None}
+            meant = declaring(raw, here, token) if len(files) > 1 else None
+            return {"from": meant if meant in files else files[0], "package": None}
         if symbol.sysroot:
+            word = rust_source.written(token)
             return {"from": None, "package": word if word in STANDARD else "std"}
         return {"from": None, "package": None if symbol.package in self.packages else symbol.package}
 
@@ -153,7 +156,7 @@ class File:
         self.at = {}
         for o in document["occurrences"]:
             self.note(o)
-        self.entries = []
+        self.entries, self.declaring = [], None
 
     def note(self, o):
         symbol = parse(o["symbol"])
@@ -175,13 +178,15 @@ class File:
 
     def place(self, token):
         raw, _ = self.resolve(token)
-        return self.names.place(raw, self.path, rust_source.written(token)) if raw else NO_PLACE
+        return self.names.place(raw, self.path, token, self.declaring) if raw else NO_PLACE
 
     def add(self, kind, name, symbol, line, place):
         self.entries.append({"kind": kind, "name": name, "symbol": symbol, "file": self.path, "line": line + 1,
                              "from": place["from"], "package": place["package"]})
 
-    def read(self):
+    def read(self, declaring):
+        """The file's entries. `declaring(raw, path, token)` gives the file that declares a symbol several files share."""
+        self.declaring = declaring
         if self.module not in (None, "crate"):
             self.add("definition", self.module, self.module, 0, {"from": self.path, "package": None})
         for leaf in self.source.leaves:
@@ -243,15 +248,12 @@ def read_file(root, path, document, names):
 
 
 def extract(root, files, manifests):
-    """Every Rust file's entries, per crate or workspace the Files behind them by path, and the Files in none.
-    rust-analyzer reads whole crates, so a refresh always covers them all."""
-    entries, loaded = {}, []
+    """Per crate or workspace its Files by path, and the Files in none. rust-analyzer reads whole crates, so a refresh
+    always covers them all."""
+    loaded = []
     for found in workspaces(root, set(files), manifests):
         names = Names(found)
-        read = {path: read_file(root, path, document, names) for path, document in found.items()}
-        entries.update({path: file.read() for path, file in read.items()})
-        loaded.append(read)
+        loaded.append({path: read_file(root, path, document, names) for path, document in found.items()})
     unloaded = {"occurrences": [], "symbols": {}}
-    unread = {path: read_file(root, path, unloaded, Names({})) for path in files if path not in entries}
-    entries.update({path: file.read() for path, file in unread.items()})
-    return {path: entries[path] for path in files}, loaded, unread
+    read = {path for found in loaded for path in found}
+    return loaded, {path: read_file(root, path, unloaded, Names({})) for path in files if path not in read}

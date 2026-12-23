@@ -10,7 +10,7 @@ one in the release's SHA256SUMS, `gh attestation verify` says this repository's 
 tag at the commit checked out here, and it runs and names that version. Anything else is REJECTED (exit 1) and
 the installed binary stays.
 Nothing to install (no binary for this platform or release, no gh, not a release checkout, a fork) is said in one
-line and exits 0: the rest of Jig works without the binary.
+line and exits 0, as the rest is still installed. The implement and implement-spec skills stop until there is one.
 
 <folder>/jig.sha256 records what was installed, so a second run downloads nothing. With no record, a `jig` that
 is already there is left alone. With one, a file that differs from it counts as damaged, and install replaces it.
@@ -181,6 +181,8 @@ def install(folder, dry):
             print(f"installed {folder.jig} ({name})")
     except Skip as e:
         print(f"binary    {e}{folder.still()}")
+        if not os.path.lexists(folder.jig):
+            print("          The implement and implement-spec skills need it: they stop and say so until it is there.")
         return 0
     except Reject as e:
         print(f"REJECTED  {name}: {e}{folder.still()}")

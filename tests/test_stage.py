@@ -11,17 +11,20 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jig_binary  # noqa: E402
+
+CORE, setUpModule = jig_binary.CORE, jig_binary.setUpModule
 STAGE = os.path.join(CORE, "skills", "implement", "scripts", "stage.py")
 DRIVE = os.path.join(CORE, "skills", "implement-spec", "scripts", "drive.py")
-HANDOFF_TEMPLATE = os.path.join(CORE, "skills", "implement", "references", "handoff.md")
+
 FIXTURES = os.path.join(CORE, "tests", "fixtures", "diagram", "run")
 SETTINGS = {"version": 1, "committed": True, "tracker": {"kind": "github", "tickets": "gh issue view"},
             "checks": "true", "docs": {"glossary": "GLOSSARY.md", "adr": "docs/adr"},
             "runData": "workflow-runs", "verifySkill": "verify-demo"}
 SESSION_VARS = ("JIG_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
 ENV = {name: value for name, value in os.environ.items() if name not in SESSION_VARS}
-ENV["CLAUDECODE"] = "1"
+ENV.update(CLAUDECODE="1", JIG_BIN_DIR=jig_binary.FOLDER)
 
 
 def blocked_on(lock):
@@ -33,23 +36,16 @@ def blocked_on(lock):
 
 GOOD_HANDOFF = """# 7 handoff: next is build
 
-Branch: issue-7 on main   Deployed: not yet
+## Decisions
 
-## Read first
-references/build.md
+- Greet by first name.
 
-## Agreed understanding
-One acceptance criterion.
+## Open questions
 
-## Plan
-| # | What |
-
-## Done so far
-Nothing yet.
-
-## Next
-Build the first layer.
+None.
 """
+CRITERIA = "- AC1: `greet` says the name.\n"
+PLAN = "# 7 plan\n\n## Changes\n\n| Change | Why |\n|---|---|\n| `greet()` takes a name | AC1 |\n"
 
 
 class StageBase(unittest.TestCase):
@@ -65,6 +61,7 @@ class StageBase(unittest.TestCase):
         self.runs = os.path.join(self.root, "workflow-runs", "runs")
         self.home = os.path.join(self.root, "home")
         os.makedirs(self.home)
+        os.symlink(os.path.join(CORE, "skills"), os.path.join(self.home, "skills"))
         self.env = dict(ENV, CLAUDE_HOME=self.home, WORKFLOW_CORE=os.path.join(self.root, "no-core"),
                         KNOWLEDGE_DIR=os.path.join(self.root, "knowledge"),
                         JIG_RUNS_ROOT=os.path.join(self.root, "jig-runs"))
@@ -72,10 +69,24 @@ class StageBase(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def at_build(self):
+        """At the build phase in a session that stays, so no handoff was needed to get there."""
+        self.ok("stay", "7")
+        self.ok("advance", "7", "build")
+
     def begin(self):
-        """Start the run and do the grill's knowledge check, so it may leave the grill."""
+        """Start the run and do what the grill and plan leave behind, so the run may move on."""
         self.ok("start", "7")
         self.ok("knowledge", "7", "src/")
+        self.record()
+
+    def record(self, session="s1"):
+        """Save the plan file, the agreed criteria and some work done, which a later stage's brief needs."""
+        for name, text in (("7-plan.md", PLAN), ("criteria.md", CRITERIA)):
+            with open(os.path.join(self.runs, name), "w") as f:
+                f.write(text)
+        self.ok("criteria", "7", os.path.join(self.runs, "criteria.md"), session=session)
+        self.ok("done", "7", "Domain layer: `make test` passes", session=session)
 
     def stage(self, *args, session="s1"):
         extra = ["--session", session] if session else []
@@ -370,11 +381,6 @@ class ReopenTest(StageBase):
 
 
 class CheckTest(StageBase):
-    def at_build(self):
-        """At the build phase in a session that stays, so no handoff was needed to get there."""
-        self.ok("stay", "7")
-        self.ok("advance", "7", "build")
-
     def test_check_passes_a_good_handoff_and_prints_the_brief(self):
         self.begin()
         self.at_build()
@@ -383,34 +389,16 @@ class CheckTest(StageBase):
         self.assertIn("stage.py start 7", out)
         self.assertIn("7-handoff.md", out)
 
-    def test_check_refuses_a_missing_heading(self):
-        self.begin()
-        self.at_build()
-        self.write_handoff(GOOD_HANDOFF.replace("## Done so far\n", ""))
-        self.assertIn("## Done so far", self.refused("check", "7"))
-
     def test_check_refuses_the_wrong_phase(self):
         self.begin()
         self.at_build()
         self.write_handoff(GOOD_HANDOFF.replace("next is build", "next is verify"))
         self.assertIn("next is build", self.refused("check", "7"))
 
-    def test_check_refuses_a_handoff_over_6_kb(self):
-        self.begin()
-        self.at_build()
-        self.write_handoff(GOOD_HANDOFF + "x" * 6000)
-        self.assertIn("6", self.refused("check", "7"))
-
     def test_check_refuses_a_missing_handoff(self):
         self.begin()
         self.at_build()
         self.assertIn("missing", self.refused("check", "7"))
-
-    def test_check_headings_come_from_the_template(self):
-        with open(HANDOFF_TEMPLATE) as f:
-            template = f.read()
-        for heading in ("## Read first", "## Agreed understanding", "## Plan", "## Done so far", "## Next"):
-            self.assertIn(heading, template)
 
 
 class RetroNeedsPrTest(StageBase):

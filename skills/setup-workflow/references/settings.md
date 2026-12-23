@@ -27,6 +27,7 @@ Each repository has one settings file in its main checkout: `.claude/workflow.js
 | `signedOff` | Optional. A command, given the run key, that exits 0 once the run's ticket is signed off (say, in review on the tracker). `stage.py` runs it before the retro and refuses with its output otherwise. |
 | `implementers` | Optional, default 1. How many implementer subagents `drive.py` lets run at once. |
 | `worktreeSetup` | Optional. The command `drive.py` runs in each new worktree; `$MAIN` is the main checkout. |
+| `worktreeFolder` | Optional. The folder that holds the worktrees `drive.py` and `jig claim` make, such as `~/worktrees`; a relative path starts at the main checkout, and git must ignore a folder inside it. Default `<main checkout>-worktrees`, beside the repository. Keep it out of `.claude/`: the desktop app blocks a session, subagents included, from editing a worktree there that it doesn't own. A run under way keeps the worktrees it has. |
 | `workerAgent` | Optional, default `worker`. The agent a skill starts for one narrow, well-briefed task. `check` fails when no agent of that name is installed. |
 | `ratchet` | Optional. Where the repository's copy of `ratchet.py` is. `check` fails when it differs from the core's copy. |
 | `docs` | Where the glossary and ADRs are. A path outside the repository keeps them out of git. |

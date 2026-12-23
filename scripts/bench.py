@@ -1,135 +1,45 @@
 #!/usr/bin/env python3
-"""Benchmark the Rust driver against today's Python paths and a streamlined one-process Python path.
+"""Benchmark the Rust driver against the commands the skills and hooks run, and against an older checkout's.
 
   bench.py fixtures              rewrite tests/fixtures/bench from the seed
   bench.py --check               check that the paths agree on the same inputs; time nothing
-  bench.py [--samples N] [--cold N] [--out DIR]
+  bench.py [--before REF] [--samples N] [--cold N] [--out DIR]
                                  check first, then time every path; print a table, and with --out
                                  write bench.md and bench.json there
 
-Paths: python-current (drive.py, stage-guard.py as installed), python-streamlined (scripts/bench_py.py,
-one process, reads only) and rust (target/release/jig: status and hidden bench-* commands). It refuses to time
-a path whose output differs from today's. Cold = caches cleared (Python __pycache__, a fresh copy of
-the binary); warm = after three discarded runs. Limits: WSL2 or a laptop is noisy, and the page cache
-is not dropped. There is no timing gate.
+Paths: python-current (drive.py, which hands over to target/release/jig, and stage-guard.py), rust (that jig
+alone) and, with --before, python-before (the same scripts at that Git ref: what a replaced path is held to).
+It refuses to time a path whose output differs from the first path's. Cold = caches cleared (Python __pycache__,
+a fresh copy of the binary); warm = after three discarded runs. Limits: WSL2 or a laptop is noisy, and the page
+cache is not dropped. There is no timing gate.
 """
 import argparse
 import hashlib
 import json
 import os
 import platform
-import random
 import re
 import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
-CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FIXTURES = os.path.join(CORE, "tests", "fixtures", "bench")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from bench_fixtures import CORE, FIXTURES, SESSION, SPECS, dumps, event_text, prepare_claim, setup_repo, \
+    write_fixtures  # noqa: E402
+
 DRIVE = os.path.join(CORE, "skills", "implement-spec", "scripts", "drive.py")
 STAGE_GUARD = os.path.join(CORE, "hooks", "stage-guard.py")
-BENCH_PY = os.path.join(CORE, "scripts", "bench_py.py")
 HOOKS_JSON = os.path.join(CORE, "hooks", "hooks.json")
 BINARY = os.path.join(CORE, "target", "release", "jig")
-SEED = 72
-SPECS = {"bench10": 10, "bench1000": 1000, "benchdone": 3, "benchreviewed": 3}
-STAGE_A_OVER = ("benchdone", "benchreviewed")
-TICKET = "bench"
-SESSION = "bench-session"
-STEPS = ["explore", "tickets", "review", "e2e", "grade", "pr", "cleanup", "retro"]
-TOUCHES = ["src/model", "src/model/field.py", "src/page", "src/form", "src/form/field.py", "docs/a.md", "tests",
-           "README.md", "scripts"]
-SETTINGS = {"version": 1, "committed": True, "tracker": {"kind": "github", "tickets": "gh issue view"},
-            "checks": "true", "docs": {"glossary": "GLOSSARY.md", "adr": "docs/adr"},
-            "runData": ".claude/workflow-runs", "verifySkill": "verify-demo", "implementers": 6}
-EVENTS = {"ls": "ls", "stage": "python3 ~/.claude/skills/implement/scripts/stage.py check 72"}
-
-
-def dumps(value):
-    return json.dumps(value, indent=1) + "\n"
-
-
-def gen_spec(name, size, seed=SEED):
-    """A synthetic run state of `size` tickets: a merged prefix, a few in flight, one blocked, the rest pending."""
-    rng = random.Random(f"{seed}-{name}")
-    tickets = {}
-    for n in range(1, size + 1):
-        tid = str(n)
-        blockers = rng.sample(range(1, n), min(rng.choice([0, 0, 1, 2]), n - 1)) if n > 1 else []
-        tickets[tid] = {"title": f"Ticket {tid}", "blockedBy": [str(b) for b in sorted(blockers)],
-                        "touches": rng.sample(TOUCHES, rng.choice([0, 1, 1, 2])), "status": "pending", "agents": [],
-                        "fixes": 0, "branch": None, "worktree": None, "baseCommit": None, "merged": None,
-                        "report": None}
-    ids = list(tickets)
-    if name in STAGE_A_OVER:
-        for t in tickets.values():
-            t.update(status="merged", merged="a" * 40)
-    else:
-        for tid in ids[:max(1, size // 5)]:
-            tickets[tid].update(status="merged", merged="a" * 40)
-        later = ids[max(1, size // 5):]
-        for status, tid in zip(("running", "pass", "issues", "conflict", "blocked"), later[:5]):
-            tickets[tid].update(status=status)
-            if status != "blocked":
-                tickets[tid].update(branch=f"bench/t{tid}", worktree=f"/work/t{tid}", fixes=1)
-        tickets[later[4]]["blockedWhy"] = "needs a decision"
-    steps = {k: {"state": "pending"} for k in STEPS}
-    if name in STAGE_A_OVER:
-        steps["explore"] = {"state": "skipped", "reason": "small change"}
-        steps["tickets"] = {"state": "done"}
-    if name == "benchreviewed":
-        steps["review"] = {"state": "done"}
-    return {"spec": name, "base": "main", "baseCommit": "0" * 40, "branch": "bench/integration",
-            "worktree": "/work/integration", "tickets": tickets, "work": [], "steps": steps, "sessions": [],
-            "firstMerge": None, "notes": [{"kind": "pr", "text": "draft pr 1"}, {"kind": "open", "text": "one open item"}],
-            "passedTrees": [], "bootstrap": None}
-
-
-def event(command, cwd="@REPO@"):
-    return {"session_id": SESSION, "cwd": cwd, "tool_name": "Bash", "tool_input": {"command": command}}
-
-
-def write_fixtures(dest=FIXTURES):
-    os.makedirs(dest, exist_ok=True)
-    files = {"workflow.json": dumps(SETTINGS),
-             "grades.md": "# Grades\n\n**Current autonomy level: 2.**\n",
-             "implement-active.json": dumps({"sessions": [SESSION], "ended_sessions": [], "phase": "build"}),
-             "implement-over.json": dumps({"sessions": [SESSION], "ended_sessions": [SESSION], "phase": "verify"})}
-    for name, command in EVENTS.items():
-        files[f"event-{name}.json"] = dumps(event(command))
-    for name, size in SPECS.items():
-        files[f"state-{name}.json"] = dumps(gen_spec(name, size))
-    for name, text in files.items():
-        with open(os.path.join(dest, name), "w") as f:
-            f.write(text)
-
-
-def setup_repo(root, implement="active", fixtures=FIXTURES):
-    """A disposable repository holding the fixtures; safe to call again on the same root."""
-    shutil.rmtree(root, ignore_errors=True)
-    runs = os.path.join(root, ".claude", "workflow-runs", "runs")
-    os.makedirs(runs)
-    subprocess.run(["git", "init", "-q", "-b", "main", root], check=True)
-    copies = {"workflow.json": os.path.join(root, ".claude", "workflow.json"),
-              "grades.md": os.path.join(root, ".claude", "workflow-runs", "grades.md"),
-              f"implement-{implement}.json": os.path.join(runs, f"{TICKET}-implement.json")}
-    copies.update({f"state-{name}.json": os.path.join(runs, f"{name}-state.json") for name in SPECS})
-    for name, dest in copies.items():
-        with open(os.path.join(fixtures, name), "rb") as src, open(dest, "wb") as out:
-            out.write(src.read())
-
-
-def event_text(name, root):
-    with open(os.path.join(FIXTURES, f"event-{name}.json")) as f:
-        return f.read().replace("@REPO@", root)
 
 
 def base_env(home):
     env = {k: v for k, v in os.environ.items() if k not in ("JIG_SESSION_ID", "CLAUDE_CODE_SESSION_ID")}
-    env["CLAUDE_HOME"] = home
+    env.update(CLAUDE_HOME=home, JIG_BIN_DIR=os.path.dirname(BINARY))
     return env
 
 
@@ -154,11 +64,13 @@ def changed(before, after):
 
 CASES = [{"name": f"{kind} {spec}", "kind": kind, "spec": spec, "implement": "active"}
          for kind in ("status", "next") for spec in SPECS]
+CASES += [{"name": "brief bench10", "kind": "brief", "spec": "bench10", "implement": "active"},
+          {"name": "claim benchdone", "kind": "claim", "spec": "benchdone", "ticket": "3", "implement": "active"}]
 CASES += [{"name": "pre-tool ls (run active)", "kind": "pre-tool", "event": "ls", "implement": "active"},
           {"name": "pre-tool ls (stage over)", "kind": "pre-tool", "event": "ls", "implement": "over",
            "compare": "decision"},
           {"name": "pre-tool stage.py (stage over)", "kind": "pre-tool", "event": "stage", "implement": "over"}]
-REFERENCE = "python-current"
+
 DEFECTS = {"next benchreviewed": ("drive.py next names review in the stage B brief even once review is done",
                                   "at review (step 7: review-change, triage and fixes)",
                                   "at e2e (step 7: the full end-to-end suite on the integration branch)")}
@@ -171,22 +83,37 @@ LIMITS = ["WSL2 or a laptop is noisy: compare medians, not single runs.",
           "Process counts come from a separate strace run, never from a timed one."]
 
 
+def run_args(case):
+    return [case["spec"], *([case["ticket"]] if "ticket" in case else [])]
+
+
+def python(case, core):
+    def script(path):
+        return os.path.join(core, os.path.relpath(path, CORE))
+    if case["kind"] == "pre-tool":
+        return [[sys.executable, script(STAGE_GUARD)]]
+    command = "worktree" if case["kind"] == "claim" else case["kind"]
+    return [[sys.executable, script(DRIVE), command, *run_args(case)]]
+
+
 def python_current(case):
-    if case["kind"] == "pre-tool":
-        return [[sys.executable, STAGE_GUARD]]
-    return [[sys.executable, DRIVE, case["kind"], case["spec"]]]
-
-
-def python_streamlined(case):
-    if case["kind"] == "pre-tool":
-        return [[sys.executable, BENCH_PY, "pre-tool"]]
-    return [[sys.executable, BENCH_PY, case["kind"], case["spec"]]]
+    return python(case, CORE) if case["kind"] == "pre-tool" or os.path.exists(BINARY) else None
 
 
 def rust(case):
-    if not os.path.exists(BINARY):
-        return None
-    return [[BINARY, f"bench-{case['kind']}".replace("bench-status", "status")] + ([case["spec"]] if case["kind"] != "pre-tool" else [])]
+    args = ["bench-pre-tool"] if case["kind"] == "pre-tool" else [case["kind"], *run_args(case)]
+    return [[BINARY, *args]] if os.path.exists(BINARY) else None
+
+
+def paths_with(before, scratch):
+    """PATHS, led by the scripts as they were at the Git ref <before>, when one is given."""
+    if not before:
+        return PATHS
+    core = os.path.join(scratch, "before")
+    archive = os.path.join(scratch, "before.tar")
+    subprocess.run(["git", "-C", CORE, "archive", "-o", archive, before], check=True)
+    shutil.unpack_archive(archive, core, filter="data")
+    return {"python-before": lambda case: python(case, core), **PATHS}
 
 
 def python_chain(case):
@@ -200,7 +127,7 @@ def python_chain(case):
             if e["event"] == "PreToolUse" and re.fullmatch(e.get("matcher") or ".*", "Bash")]
 
 
-PATHS = {"python-current": python_current, "python-streamlined": python_streamlined, "rust": rust}
+PATHS = {"python-current": python_current, "rust": rust}
 BASELINES = {"python-chain": python_chain}
 
 
@@ -235,7 +162,8 @@ def peak_kb(rss_file):
 
 def launch(argvs, cwd, env, stdin=None, trace_dir=None, rss_dir=None):
     """Run each argv in turn on the same stdin; total wall time, last stdout and exit code. With trace_dir, the
-    process count; with rss_dir, the largest peak RSS of any argv (None without GNU time)."""
+    process count; with rss_dir, the largest peak RSS (None without GNU time). wait() has no timeout: with one it
+    polls up to 50 ms apart, which rounds every time up."""
     result = {"stdout": "", "code": 0, "ns": 0, "rss_kb": None, "processes": None}
     timer = gnu_time() if rss_dir else None
     traced = 0
@@ -252,13 +180,14 @@ def launch(argvs, cwd, env, stdin=None, trace_dir=None, rss_dir=None):
                                  stderr=subprocess.DEVNULL, text=True)
             p.stdin.write(stdin or "")
             p.stdin.close()
-            try:
-                p.wait(timeout=LAUNCH_TIMEOUT)
-            except subprocess.TimeoutExpired:
-                p.kill()
-                p.wait()
-                raise RuntimeError(f"{shlex.join(argv)} ran over {LAUNCH_TIMEOUT} s") from None
-            result["ns"] += time.perf_counter_ns() - start
+            stop = threading.Timer(LAUNCH_TIMEOUT, p.kill)
+            stop.start()
+            p.wait()
+            took = time.perf_counter_ns() - start
+            stop.cancel()
+            if took >= LAUNCH_TIMEOUT * 1e9:
+                raise RuntimeError(f"{shlex.join(argv)} ran over {LAUNCH_TIMEOUT} s")
+            result["ns"] += took
             out.seek(0)
             result["stdout"] = out.read()
         result["code"] = p.returncode
@@ -284,14 +213,18 @@ def same_decision(a, b):
 
 def fresh(case, root, home):
     setup_repo(root, case["implement"])
+    if case["kind"] == "claim":
+        prepare_claim(root, case["spec"], case["ticket"])
     shutil.rmtree(home, ignore_errors=True)
     os.makedirs(home)
 
 
 def check_equivalence(case, root, home, paths):
-    """Run every path once on fresh copies of the case's inputs; the reference's output and exit code are what
-    the others must match, and only the reference may write. Returns {path: {"result", "wrote"}}."""
+    """Run every path once on fresh copies of the case's inputs. The first path is the reference: the others must
+    match its output and exit code. Outside a claim only the Python paths may write, and a claim must write what
+    the reference does. Returns {path: {"result", "wrote"}}."""
     env, stdin = case_env(home), case_input(case, root)
+    reference = next(iter(paths))
     runs = {}
     for name, build in paths.items():
         argvs = build(case)
@@ -302,7 +235,7 @@ def check_equivalence(case, root, home, paths):
         before = snapshot(root, home)
         r = launch(argvs, root, env, stdin)
         runs[name] = dict(r, wrote=changed(before, snapshot(root, home)))
-    ref = runs[REFERENCE]
+    ref = runs[reference]
     defect = DEFECTS.get(case["name"])
     verdicts = {}
     for name, r in runs.items():
@@ -313,16 +246,17 @@ def check_equivalence(case, root, home, paths):
             else r["stdout"] == ref["stdout"]
         fixes = bool(defect) and defect[1] in ref["stdout"] and \
             r["stdout"] == ref["stdout"].replace(defect[1], defect[2])
-        if name != REFERENCE and r["code"] != ref["code"]:
-            result = f"refused: exit {r['code']}, {REFERENCE} exits {ref['code']}"
+        may_write = case["kind"] == "claim" or name == "python-current"
+        if name != reference and r["code"] != ref["code"]:
+            result = f"refused: exit {r['code']}, {reference} exits {ref['code']}"
         elif not same and not fixes:
-            result = "refused: output differs from " + REFERENCE
-        elif name != REFERENCE and r["wrote"]:
-            result = "refused: writes " + ", ".join(r["wrote"])
-        elif name == REFERENCE and r["code"]:
-            result = f"refused: {REFERENCE} itself exits {r['code']}"
+            result = "refused: output differs from " + reference
+        elif name != reference and r["wrote"] != (ref["wrote"] if may_write else []):
+            result = "refused: writes " + (", ".join(r["wrote"]) or "nothing")
+        elif name == reference and r["code"]:
+            result = f"refused: {reference} itself exits {r['code']}"
         elif fixes:
-            result = f"flagged: fixes a known defect in {REFERENCE}: {defect[0]}"
+            result = f"flagged: fixes a known defect in {reference}: {defect[0]}"
         else:
             result = "ok"
         verdicts[name] = {"result": result, "wrote": r["wrote"]}
@@ -346,17 +280,17 @@ def clear_cold(argvs, scratch):
 
 def measure(case, argvs, root, home, samples, cold, scratch):
     env, stdin = case_env(home), case_input(case, root)
-    cold_ns = []
-    for _ in range(cold):
-        cold_ns.append(launch(clear_cold(argvs, scratch), root, env, stdin)["ns"])
+
+    def once(argvs, **dirs):
+        if case["kind"] == "claim":
+            fresh(case, root, home)
+        return launch(argvs, root, env, stdin, **dirs)
+    cold_ns = [once(clear_cold(argvs, scratch))["ns"] for _ in range(cold)]
     for _ in range(WARMUP):
-        launch(argvs, root, env, stdin)
-    warm = [launch(argvs, root, env, stdin) for _ in range(samples)]
-    processes = None
-    if shutil.which("strace"):
-        trace_dir = tempfile.mkdtemp(dir=scratch)
-        processes = launch(argvs, root, env, stdin, trace_dir=trace_dir)["processes"]
-    rss_kb = launch(argvs, root, env, stdin, rss_dir=tempfile.mkdtemp(dir=scratch))["rss_kb"]
+        once(argvs)
+    warm = [once(argvs) for _ in range(samples)]
+    processes = once(argvs, trace_dir=tempfile.mkdtemp(dir=scratch))["processes"] if shutil.which("strace") else None
+    rss_kb = once(argvs, rss_dir=tempfile.mkdtemp(dir=scratch))["rss_kb"]
     return {"warm": [r["ns"] for r in warm], "cold": cold_ns, "rss_kb": rss_kb, "processes": processes}
 
 
@@ -435,6 +369,7 @@ def main(argv):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("command", nargs="?", choices=["fixtures"])
     p.add_argument("--check", action="store_true", help="check the paths agree; time nothing")
+    p.add_argument("--before", metavar="REF", help="also run the scripts as they were at this Git ref")
     p.add_argument("--samples", type=int, default=30, help="warm samples per path and case (default 30)")
     p.add_argument("--cold", type=int, default=5, help="cold samples per path and case (default 5)")
     p.add_argument("--out", help="folder for bench.md and bench.json")
@@ -448,8 +383,9 @@ def main(argv):
     root, home = os.path.join(scratch, "repo"), os.path.join(scratch, "home")
     rows, refused = [], False
     try:
+        paths = paths_with(args.before, scratch)
         for case in CASES:
-            verdicts = check_equivalence(case, root, home, PATHS)
+            verdicts = check_equivalence(case, root, home, paths)
             for name, v in verdicts.items():
                 print(f"{case['name']} | {name}: {v['result']}")
                 refused = refused or v["result"].startswith("refused")
@@ -458,7 +394,7 @@ def main(argv):
                 accepted = v["result"] == "ok" or v["result"].startswith("flagged")
                 if accepted and not args.check:
                     fresh(case, root, home)
-                    row.update(measure(case, PATHS[name](case), root, home, args.samples, args.cold, scratch),
+                    row.update(measure(case, paths[name](case), root, home, args.samples, args.cold, scratch),
                                result="timed" if v["result"] == "ok" else "timed; " + v["result"])
                 rows.append(row)
             for name, build in BASELINES.items():

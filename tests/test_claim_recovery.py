@@ -61,7 +61,7 @@ class Recovery(test_claim.ClaimRepo):
 
     def everything(self):
         files = {}
-        for folder, names, found in os.walk(self.root):
+        for folder, names, found in os.walk(os.path.dirname(self.root)):
             if ".git" in names:
                 names.remove(".git")
             files[folder] = None
@@ -130,6 +130,15 @@ class Recovery(test_claim.ClaimRepo):
         self.setup_command(test_drive.SETTINGS["worktreeSetup"])
         self.recovered()
 
+    def test_a_failed_setup_that_left_files_is_finished_once_they_are_cleared(self):
+        self.start()
+        self.setup_command("touch half-done; exit 3")
+        self.refused("1")
+        self.setup_command(test_drive.SETTINGS["worktreeSetup"])
+        self.assertIn("half-done", self.refused("1"))
+        os.remove(os.path.join(self.path(), "half-done"))
+        self.recovered()
+
     def test_a_retry_waits_for_the_git_its_crashed_claim_left_running(self):
         self.start()
         self.crash(f"{KILL}\nsleep 1")
@@ -186,7 +195,7 @@ class Recovery(test_claim.ClaimRepo):
     def test_the_branch_checked_out_elsewhere_stops_the_retry(self):
         self.start()
         self.crash(DIE)
-        other = os.path.join(self.root, ".claude", "worktrees", "other")
+        other = os.path.join(self.worktrees, "other")
         git("worktree", "add", "-q", "-b", "claude/s1-1", other, "claude/s1", cwd=self.root)
         self.stopped("claude/s1-1", other)
 
@@ -217,7 +226,7 @@ class Recovery(test_claim.ClaimRepo):
 
     def test_unrelated_branches_worktrees_and_files_survive_a_crash_and_its_retry(self):
         self.start()
-        other = os.path.join(self.root, ".claude", "worktrees", "mine")
+        other = os.path.join(self.worktrees, "mine")
         git("worktree", "add", "-q", "-b", "mine", other, "main", cwd=self.root)
         self.write("half-done.txt", "work", base=other)
         self.write("notes.txt", "work")

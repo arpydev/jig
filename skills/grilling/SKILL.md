@@ -17,7 +17,7 @@ Before the first question, run `python3 ~/.claude/skills/setup-workflow/scripts/
 
 Gather facts so the questions are about decisions, not things you could look up:
 
-- The ticket, if there is one: summary, description, every AC, comments. Fetch it once through the project's scripts where they exist, and its parent. The agreed version goes into the handoff file, and later stages work from that, re-fetching only to check for changes.
+- The ticket, if there is one: summary, description, every AC, comments. Fetch it once through the project's scripts where they exist, and its parent. In an `implement` run the agreed version is saved with `stage.py criteria`, and later stages work from that, re-fetching only to check for changes.
 - Parent epic, blockers and linked tickets. Fetch a blocker when it changes what "done" means, e.g. a table or schedule the ticket reads. Check whether the blocker's code is merged, in an open PR, or nowhere.
 - The code the ticket touches, and existing config flags.
 - Any pack context loaded at session start, and the repo's `AGENTS.md` / `CLAUDE.md` for standing rules.
