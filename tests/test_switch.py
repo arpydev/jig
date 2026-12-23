@@ -20,6 +20,7 @@ import test_drive  # noqa: E402
 
 setUpModule, git = jig_binary.setUpModule, test_drive.git
 FIXTURES = os.path.join(jig_binary.CORE, "tests", "fixtures", "switch")
+CRITERIA, DONE = "stage.py criteria 7 <file>", "stage.py done 7"
 
 
 class Switch(test_claim.ClaimRepo):
@@ -157,9 +158,12 @@ class TicketRun(Switch):
         self.assertEqual(r.returncode, code, r.stdout + r.stderr)
         return r.stdout + r.stderr
 
-    def hand_over(self, session, phase, *extra):
+    def write_handoff(self, phase):
         self.write("data/runs/7-handoff.md", f"# 7 handoff: next is {phase}\n\n## Decisions\n\n- Trim in the form.\n\n"
                                              "## Open questions\n\nNone.\n")
+
+    def hand_over(self, session, phase, *extra):
+        self.write_handoff(phase)
         self.stage(session, "advance", "7", phase, *extra)
 
     def finish(self):
@@ -175,9 +179,66 @@ class TicketRun(Switch):
         self.stage("reviewer", "advance", "7", "retro", "--no-pr", "a test")
         self.assertIn("finished", self.stage("reviewer", "finish", "7"))
 
-    def test_one_started_before_the_switch_loses_nothing_and_finishes_after_it(self):
-        for name in ("7-implement.json", "7-handoff.md", "7.md"):
+    def started_before(self, phase="build", stage="B", **left):
+        """The run as the old stage.py left it for the session at <phase>, all it settled only in its handoff."""
+        for name in ("7-handoff.md", "7.md"):
             self.write(f"data/runs/{name}", self.recorded(f"ticket/{name}"))
+        state = json.loads(self.recorded("ticket/7-implement.json"))
+        self.write("data/runs/7-implement.json", json.dumps(dict(state, phase=phase, stage=stage, **left)))
+
+    def run_files(self):
+        return {name: self.saved(self.runs, name) for name in os.listdir(self.runs)}
+
+    def reopen_refused(self, phase, *named, not_named=()):
+        """Reopening at <phase> is refused naming <named>, and leaves every file of the run as it was."""
+        before = self.run_files()
+        refused = self.stage("builder", "reopen", "7", phase, code=1)
+        for text in named:
+            self.assertIn(text, refused)
+        for text in not_named:
+            self.assertNotIn(text, refused)
+        self.assertEqual(self.run_files(), before)
+
+    def save_criteria(self, session):
+        self.stage(session, "criteria", "7", self.write("data/c.md", "- Names are trimmed on save.\n"))
+
+    def save_plan(self):
+        self.write("data/runs/7-plan.md", "# 7 plan\n\n## Changes\n\n| # | What |\n|---|---|\n| 1 | Trim in the form |\n")
+
+    def test_reopening_one_started_before_the_switch_asks_for_what_its_old_handoff_held(self):
+        self.started_before()
+        self.stage("builder", "start", "7")
+        self.reopen_refused("plan", CRITERIA, "7-plan.md", DONE)
+        self.write_handoff("plan")
+        self.reopen_refused("plan", CRITERIA, "7-plan.md", not_named=[DONE])
+        self.save_criteria("builder")
+        self.reopen_refused("plan", "7-plan.md", not_named=[CRITERIA])
+        self.save_plan()
+        self.stage("builder", "reopen", "7", "plan")
+        brief = self.stage("replanner", "start", "7")
+        for text in ("- Names are trimmed on save.", "| 1 | Trim in the form |"):
+            self.assertIn(text, brief)
+
+    def test_reopening_after_the_build_asks_for_the_work_done_too(self):
+        for phase, stage in (("verify", "C"), ("review", "D")):
+            for target in ("grill", "plan", "build"):
+                with self.subTest(phase=phase, target=target):
+                    self.started_before(phase, stage)
+                    self.write_handoff(target)
+                    self.reopen_refused(target, CRITERIA, "7-plan.md", DONE)
+
+    def test_the_work_done_is_asked_for_after_the_run_looped_back_to_the_build(self):
+        self.started_before(phases_of={"planner": ["grill", "plan"], "verifier": ["verify", "build"]})
+        self.stage("builder", "start", "7")
+        self.write_handoff("plan")
+        self.reopen_refused("plan", CRITERIA, DONE)
+        self.save_criteria("builder")
+        self.stage("builder", "done", "7", "Form layer: tests pass")
+        self.save_plan()
+        self.stage("builder", "reopen", "7", "plan")
+
+    def test_one_started_before_the_switch_loses_nothing_and_finishes_after_it(self):
+        self.started_before()
         brief = self.stage("builder", "start", "7")
         for text in ("- Names are trimmed on save.", "| 1 | Trim in the form |", "Read the callers: nothing else saves a name.",
                      "Open: is a name of only spaces an error?"):
@@ -185,16 +246,16 @@ class TicketRun(Switch):
         refused = self.stage("builder", "advance", "7", "deploy", code=1)
         for text in ("stage.py criteria 7 <file>", "7-plan.md", "stage.py done 7", "a section 'Plan'"):
             self.assertIn(text, refused)
-        self.write("data/runs/7-plan.md", "# 7 plan\n\n## Changes\n\n| # | What |\n|---|---|\n| 1 | Trim in the form |\n")
-        self.stage("builder", "criteria", "7", self.write("data/c.md", "- Names are trimmed on save.\n"))
+        self.save_plan()
+        self.save_criteria("builder")
         self.finish()
 
     def test_one_started_after_the_switch_finishes(self):
         self.stage("planner", "start", "7")
         self.stage("planner", "knowledge", "7", "src/")
-        self.stage("planner", "criteria", "7", self.write("data/c.md", "- Names are trimmed on save.\n"))
+        self.save_criteria("planner")
         self.stage("planner", "advance", "7", "plan")
-        self.write("data/runs/7-plan.md", "# 7 plan\n\n## Changes\n\n| # | What |\n|---|---|\n| 1 | Trim in the form |\n")
+        self.save_plan()
         self.hand_over("planner", "build")
         self.stage("builder", "start", "7")
         self.finish()
