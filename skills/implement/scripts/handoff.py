@@ -18,6 +18,8 @@ sys.path.insert(0, HERE)
 from worktree import fail  # noqa: E402
 
 HANDOFF_TEMPLATE = os.path.join(REFERENCES, "handoff.md")
+PHASES = ["grill", "plan", "build", "deploy", "verify", "review", "retro"]
+STAGE_OF = {"grill": "A", "plan": "A", "build": "B", "deploy": "C", "verify": "C", "review": "D", "retro": "D"}
 
 
 def record(run, session, key, value, says):
@@ -44,20 +46,27 @@ def cmd_done(run, session, text):
     record(run, session, "done", lambda old: [*(old or []), text], f"added to what is done: {text}")
 
 
-def unrecorded(run, phase):
-    """What an earlier stage has settled by now and the handoff alone holds, or nothing does; or why <phase> has no
-    brief. A run from before #128 has them in its last handoff, which the next one overwrites."""
+def furthest_stage(state):
+    """The latest stage any session of the run has been in; a run that went back is past what it settled there."""
+    ran = [phase for phases in state.get("phases_of", {}).values() for phase in phases]
+    return max(STAGE_OF[phase] for phase in [state["phase"], *ran])
+
+
+def unrecorded(run, state, phase):
+    """What the run has settled by now and no file but the handoff holds; or why <phase> has no brief. A run from
+    before #128 has them in its last handoff, which the next one overwrites, so what that one still holds counts too."""
     r = jig.call(run.repo, None, "brief", run.spec, phase, "--json", *run.size)
     if r.returncode:
         return [r.stderr.strip()]
     shown = json.loads(r.stdout)
-    kept = {s["part"] for s in shown["sources"] if os.path.basename(s["path"]) != os.path.basename(run.handoff)}
+    found = {s["part"]: os.path.basename(s["path"]) == os.path.basename(run.handoff) for s in shown["sources"]}
+    reached = max(shown["stage"], furthest_stage(state))
     settled = {"criteria": ("A", f"the agreed criteria aren't saved: run `stage.py criteria {run.spec} <file>`"),
                "plan": ("A", f"the plan's Changes table isn't in {run.file('plan.md')}: write it from the template in "
                              f"{os.path.join(REFERENCES, 'plan.md')}"),
                "done": ("B", f"nothing is saved as done: run `stage.py done {run.spec} \"<layer or criterion, and "
                              "what passed>\"`")}
-    return [says for part, (settled_in, says) in settled.items() if part not in kept and shown["stage"] > settled_in]
+    return [says for part, (settled_in, says) in settled.items() if found.get(part, reached > settled_in)]
 
 
 def handoff_file_problems(run):
@@ -67,10 +76,10 @@ def handoff_file_problems(run):
     return re.findall(r"^- (.+)$", r.stderr, flags=re.M) or [r.stderr.strip()]
 
 
-def handoff_problems(run, phase, since=None):
+def handoff_problems(run, state, phase, since=None):
     """What stops the run from handing over to <phase>; empty when it is ready.
     <since> is the handoff's time at the last stage end: a handoff no newer is the old one."""
-    problems = handoff_file_problems(run) + unrecorded(run, phase)
+    problems = handoff_file_problems(run) + unrecorded(run, state, phase)
     if not os.path.exists(run.handoff):
         return problems
     with open(run.handoff, encoding="utf-8", errors="ignore") as f:
@@ -85,12 +94,13 @@ def handoff_problems(run, phase, since=None):
 def require_handoff(run, state, phase, why):
     """Refuse to end the session until the handoff for <phase> is written, then note its time.
     The write happens before the session locks, so a session that can't write it isn't stuck."""
-    problems = handoff_problems(run, phase, state.get("handoff_time"))
+    problems = handoff_problems(run, state, phase, state.get("handoff_time"))
     if problems:
         fail(f"{why}, so write the handoff before this session ends:\n"
-             f"1. Overwrite {run.handoff} from the template in {HANDOFF_TEMPLATE}; the first line says "
-             f"'next is {phase}', and it holds only decisions and open questions.\n"
-             f"2. Save what else is listed below, then rerun this command.\n"
+             f"1. Save the criteria, plan and work done where the list below says they aren't: in an older run the "
+             f"last handoff may hold the only copy.\n"
+             f"2. Overwrite {run.handoff} from the template in {HANDOFF_TEMPLATE}; the first line says "
+             f"'next is {phase}', and it holds only decisions and open questions. Then rerun this command.\n"
              f"If writing it is blocked, this session can't write the run data: tell the developer, and see "
              f"runData in setup-workflow's references/settings.md.\nNot ready yet:\n- " + "\n- ".join(problems))
     state["handoff_time"] = os.path.getmtime(run.handoff)

@@ -210,8 +210,8 @@ def transition(action, operation, ticket, rest):
     owner = state.get("owner", {})
     if owner.get("host") != "codex" or owner.get("worktree") != action["cwd"]:
         return UNSUPPORTED
-    if operation == "done":
-        return None if len(rest) == 3 and rest[1:] == identity else UNSUPPORTED
+    if operation in ("criteria", "done"):
+        return None if len(rest) == 3 and rest[1:] == identity and not rest[0].startswith("--") else UNSUPPORTED
     if operation != "advance":
         return UNSUPPORTED
     phase = state.get("phase")

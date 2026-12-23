@@ -82,15 +82,13 @@ sys.path.insert(0, os.path.join(SKILLS, "implement-spec", "scripts"))
 import jig  # noqa: E402
 sys.path.insert(0, HERE)
 from worktree import adopt, check_run_data, current_place, fail, git_out  # noqa: E402
-from handoff import cmd_criteria, cmd_done, handoff_problems, require_handoff  # noqa: E402
+from handoff import PHASES, STAGE_OF, cmd_criteria, cmd_done, handoff_problems, require_handoff  # noqa: E402
 from log import log_lock  # noqa: E402
 
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
 DRIVE = os.path.join(SKILLS, "implement-spec", "scripts", "drive.py")
 KNOWLEDGE = os.path.join(SKILLS, "knowledge-map", "scripts", "knowledge.py")
 SCRIPT = os.path.abspath(__file__)
-PHASES = ["grill", "plan", "build", "deploy", "verify", "review", "retro"]
-STAGE_OF = {"grill": "A", "plan": "A", "build": "B", "deploy": "C", "verify": "C", "review": "D", "retro": "D"}
 READ = {
     "grill": "the grilling skill (call the Skill tool with `grilling`)",
     "plan": os.path.join(SKILL, "references", "plan.md"),
@@ -318,7 +316,7 @@ def cmd_start(run, session, repo, host, take):
     with log_lock(run.log_path):
         note_session(run, session)
     phase = state["phase"]
-    resumed = phase != "grill" or os.path.exists(run.handoff)
+    resumed = phase != "grill" or "criteria" in state or os.path.exists(run.handoff)
     print(f"{run.spec}: {phase} phase (stage {state['stage']}). "
           + (f"Its brief is below; the friction log is {run.log_path}." if resumed else f"Read now: {READ[phase]}"))
     print(f"Owner: {state['owner']['host']}; {place_text(state)}.")
@@ -585,7 +583,7 @@ def handover(run, phase, state):
 
 def cmd_check(run):
     state = run.load()
-    problems = handoff_problems(run, state["phase"])
+    problems = handoff_problems(run, state, state["phase"])
     if problems:
         fail("handoff not ready:\n- " + "\n- ".join(problems))
     print(f"Handoff OK ({os.path.getsize(run.handoff)} bytes). Brief for the fresh session:\n{brief(run, state['phase'], state)}{session_args(state, state['phase'])}")

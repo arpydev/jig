@@ -77,6 +77,24 @@ class RecordTest(StageBase):
         self.write_handoff(GOOD_HANDOFF.replace("next is build", "next is grill"))
         self.ok("reopen", "7", "grill")
 
+    def test_reopening_from_the_build_needs_no_work_done(self):
+        self.begun()
+        self.ok("criteria", "7", self.write("c.md", CRITERIA))
+        self.write("7-plan.md", PLAN)
+        self.handover("build")
+        self.ok("start", "7", session="s2")
+        self.write_handoff(GOOD_HANDOFF.replace("next is build", "next is plan"))
+        self.ok("reopen", "7", "plan", session="s2")
+        self.assertEqual((self.state()["phase"], self.state()["criteria"]), ("plan", CRITERIA.strip()))
+
+    def test_a_second_session_in_the_grill_is_shown_the_saved_criteria(self):
+        self.begun()
+        self.assertIn("Read now: the grilling skill", self.ok("start", "7", session="s2"))
+        self.ok("criteria", "7", self.write("c.md", CRITERIA))
+        out = self.ok("start", "7", session="s3")
+        self.assertIn(CRITERIA.strip(), out)
+        self.assertIn("Its brief is below", out)
+
     def test_start_prints_all_the_next_stage_needs(self):
         self.begin()
         self.handover("build")
@@ -95,6 +113,23 @@ class RecordTest(StageBase):
         self.assertEqual(self.stage("start", "7", session="s2").returncode, 3)
         self.assertIn("| more | why |", self.ok("start", "7", "--oversized", session="s2"))
         self.assertIn("goes with", self.refused("stay", "7", "--oversized", session="s2"))
+
+
+class RunGuardTest(StageBase):
+    """The run-guard hook and `start` agree on the marker that says a session has joined a run."""
+
+    def edit(self):
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Edit", "session_id": "s1", "cwd": self.root,
+                   "tool_input": {"file_path": os.path.join(self.root, "a.ts")}}
+        hook = os.path.join(jig_binary.CORE, "hooks", "run-guard.py")
+        out = subprocess.run([sys.executable, "-I", hook], input=json.dumps(payload), capture_output=True, text=True,
+                             check=True, env=dict(self.env, WORKFLOW_CORE=jig_binary.CORE)).stdout
+        return json.loads(out)["hookSpecificOutput"]["permissionDecision"] if out.strip() else None
+
+    def test_an_edit_goes_through_once_start_joined_the_session(self):
+        self.assertEqual(self.edit(), "deny")
+        self.ok("start", "7")
+        self.assertIsNone(self.edit())
 
 
 class TemplateTest(StageBase):
