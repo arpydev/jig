@@ -1,8 +1,8 @@
 """Build a checkout's Rust module graph from the files extract_rust.py loaded.
 
 SCIP gives a package's library and binaries the same symbols, so the modules come from each crate's `mod` tree,
-and a symbol that several crates declare is read as its path is written: `crate` is the file's own crate, the
-package's name is the library.
+and a symbol that several crates declare is read as Rust resolves the name written there: through the module's own
+imports and items, then its globs, and through re-exports, to the crate that declares it.
 """
 import bisect
 import os
@@ -85,20 +85,27 @@ def last_name(leaf):
     return leaf.path[-2] if leaf.glob and len(leaf.path) > 1 else leaf.path[-1]
 
 
+def own_name(leaf):
+    """The token that names what a `use` leaf without a glob brings in: for `a::{self}`, a."""
+    return leaf.path[-2] if len(leaf.path) > 1 and leaf.path[-1].text == "self" else leaf.path[-1]
+
+
 class Text:
-    """One file's tokens by position, and the names it imports from another crate."""
+    """One file's tokens by position, the path each name in a `use` ends, and the names it imports from another crate."""
 
     def __init__(self, file):
         self.file, self.source = file, file.source
         self.tokens = file.source.tokens
         self.spots = [(t.line, t.start) for t in self.tokens]
         self.names, self.parameters = {item.at for item in self.source.items}, rust_source.type_parameters(self.source)
-        self.globs, self.outside, self.outside_names = set(), set(), set()
+        self.globs, self.leaf_paths, self.outside_names = set(), {}, set()
         for leaf in self.source.leaves:
             if leaf.glob:
                 self.globs.add(self.index(last_name(leaf)))
+            self.leaf_paths.update({self.index(t): leaf.path[:n] for n, t in enumerate(leaf.path, 1)})
+            if leaf.alias:
+                self.leaf_paths[self.index(leaf.alias)] = leaf.path
             if reads_as_outside(file, leaf.path[0]):
-                self.outside.update(self.index(t) for t in (*leaf.path, leaf.alias) if t)
                 self.outside_names.add(rust_source.written(leaf.alias or leaf.path[-1]))
 
     def index(self, token):
@@ -114,9 +121,17 @@ class Text:
             at -= 2
         return at
 
+    def path(self, at):
+        """The path's tokens up to the one at `at`; empty after a value or a type, as in `thing.run` and `Vec::<u8>::new`."""
+        start = self.path_start(at)
+        before = rust_source.text_at(self.tokens, start - 2) + rust_source.text_at(self.tokens, start - 1)
+        if before == ">::" or before.endswith("."):
+            return []
+        return self.leaf_paths.get(at) or self.tokens[start:at + 1:2]
+
     def is_outside(self, at):
-        first = self.tokens[self.path_start(at)]
-        return at in self.outside or rust_source.written(first) in self.outside_names or reads_as_outside(self.file, first)
+        first = self.leaf_paths.get(at, [self.tokens[self.path_start(at)]])[0]
+        return rust_source.written(first) in self.outside_names or reads_as_outside(self.file, first)
 
     def names_module(self, at):
         """Whether a module's name is what is used here, not a step in a longer path, its declaration or a visibility."""
@@ -156,11 +171,16 @@ def either(conditions):
     return f"any({', '.join(known)})" if len(known) > 1 else known[0]
 
 
+def add_new(found, more):
+    """Add what `found` lacks, so modules that glob each other don't multiply their answers."""
+    found.extend(meant for meant in more if meant not in found)
+
+
 class Graph:
     def __init__(self, loaded, unread):
         self.modules, self.unresolved, self.sites = [], [], defaultdict(lambda: defaultdict(list))
         self.by_symbol, self.by_path, self.declared = defaultdict(list), defaultdict(list), defaultdict(set)
-        self.unread = unread
+        self.inside, self.unread = defaultdict(list), unread
         self.texts = {path: Text(file) for files in [*loaded, unread] for path, file in files.items()}
         roots = [(path, file) for files in loaded for path, file in files.items() if file.module == "crate"]
         ids = crate_ids(roots)
@@ -174,15 +194,32 @@ class Graph:
             for path, file in files.items():
                 if path in ids:
                     crate = Crate(ids[path], space, os.path.basename(path) == "lib.rs")
-                    self.add(Module(crate.id, crate, file.body, path, 0, self.length(path), 1, None, None,
-                                    os.path.dirname(path), True), bodies)
+                    root = Module(crate.id, crate, file.body, path, 0, self.length(path), 1, None, None,
+                                  os.path.dirname(path), True)
+                    self.add(root, root, root, bodies)
         self.packages = {parse(file.body).package for _, file in roots}
+        self.imports = defaultdict(list)
+        for path, text in self.texts.items():
+            self.fill_scopes(path, text)
+
+    def fill_scopes(self, path, text):
+        """Note, for each module in a file, its `use` leaves and the items it declares, each with its symbol."""
+        for leaf in text.source.leaves:
+            for module in self.around(path, text.index(leaf.path[0])):
+                self.imports[module.id].append(leaf)
+        for item in text.source.items:
+            raw, symbol = text.file.resolve(item.name)
+            for module in self.around(path, item.at) if symbol and item.keyword != "mod" else ():
+                if module_symbol(raw) == module.symbol and symbol.name == rust_source.written(item.name):
+                    self.inside[module.id, symbol.name].append((module, raw))
 
     def length(self, path):
         return len(self.texts[path].tokens)
 
-    def add(self, module, bodies):
+    def add(self, module, parent, root, bodies):
         self.modules.append(module)
+        for name, meant in zip(OWN, (root, module, parent)):
+            self.inside[module.id, name].append((meant, meant.symbol))
         self.by_symbol[module.symbol].append(module)
         self.by_path[module.path].append(module)
         text, at, children = self.texts[module.path], module.start, []
@@ -193,7 +230,7 @@ class Graph:
                 at = rust_source.closing(text.tokens, item.at + 1) if child.inline and child.symbol else item.at
         children = list(self.placed(module, children, bodies))
         for child, name in zip(children, child_names(children, module.path)):
-            self.add_child(module, text, child, name, bodies)
+            self.add_child(module, root, child, name, bodies)
 
     def child(self, parent, text, item, bodies):
         """What `item` declares, with the files it can mean and the one of them the tool read as its body."""
@@ -218,34 +255,81 @@ class Graph:
             else:
                 self.unresolved.append(self.gap(parent, child.name, child.item.name.line + 1, child.cfg))
 
-    def add_child(self, parent, text, child, name, bodies):
+    def add_child(self, parent, root, child, name, bodies):
+        text = self.texts[parent.path]
         start, line = child.item.at + 1, child.item.name.line + 1
         span = (start, rust_source.closing(text.tokens, start), line) if child.inline else (0, self.length(child.path), 1)
-        self.add(Module(f"{parent.id}::{name}", parent.crate, child.symbol, child.path, *span,
-                        {"file": parent.path, "line": line}, child.cfg, child_folder(parent, child), child.built), bodies)
+        module = Module(f"{parent.id}::{name}", parent.crate, child.symbol, child.path, *span,
+                        {"file": parent.path, "line": line}, child.cfg, child_folder(parent, child), child.built)
+        self.inside[parent.id, child.name].append((module, module.symbol))
+        self.add(module, parent, root, bodies)
 
     def gap(self, module, name, line, cfg):
         return {"module": module.id, "name": name, "file": module.path, "line": line, "cfg": cfg}
 
     def around(self, path, at):
         """The innermost module at a token, once for each crate that holds the file, or each module that is the whole file."""
-        found = [m for m in self.by_path[path] if m.start <= at < m.end]
+        found = [m for m in self.by_path.get(path, ()) if m.start <= at < m.end]
         return [m for m in found if not any(o.crate == m.crate and o.start > m.start for o in found)]
 
-    def target(self, raw, module, outside):
-        """The module that declares `raw`, read from `module`; None when the checkout has none."""
+    def lookup(self, module, name, seen):
+        """What `name` can mean in `module`, in Rust's order: imports, what it declares, then globs. Each is a module with
+        its own symbol, or the module that declares an item with the item's. `seen` keeps answers and ends cycles."""
+        key = module.id, name
+        if name in OWN or key in seen:
+            return seen.get(key, self.inside[key])
+        found = seen[key] = []
+        for leaf in self.imports[module.id]:
+            if not leaf.glob and rust_source.written(leaf.alias or own_name(leaf)) == name:
+                add_new(found, self.walk(module, leaf.path, seen))
+        add_new(found, self.inside[key])
+        for leaf in self.imports[module.id]:
+            for place, symbol in self.walk(module, leaf.path[:-1], seen) if leaf.glob else ():
+                if symbol == place.symbol or f"{symbol}{name}#" in self.declared:
+                    add_new(found, self.step(place, symbol, name, seen))
+        return found
+
+    def step(self, place, symbol, name, seen):
+        """What `name` can mean after one of `lookup`'s answers: past a type, as in `Thing::new`, the type is meant."""
+        if symbol == place.symbol:
+            return self.lookup(place, name, seen)
+        return [(place, symbol)] if symbol.endswith("#") else []
+
+    def walk(self, module, path, seen):
+        """What a path's tokens, written in `module`, can mean, as `lookup` gives it."""
+        if not path:
+            return []
+        raw, _ = self.texts[module.path].file.resolve(path[0])
+        found = list(self.lookup(module, rust_source.written(path[0]), seen))
+        if reads_as_outside(self.texts[module.path].file, path[0]):
+            found += [(m, raw) for m in self.by_symbol[raw] if m.crate.library and m.crate.space == module.crate.space]
+        for token in path[1:]:
+            found = [meant for place, symbol in found for meant in self.step(place, symbol, rust_source.written(token), seen)]
+        return found
+
+    def crate_meant(self, raw, module, at):
+        """The crate whose `raw` the token at `at` in `module` means, None for the library. A method after a value is read
+        as the one of the type or trait its name means here; a name that leads nowhere, as its path is written."""
+        text = self.texts[module.path]
+        path = text.path(at)
+        found = self.walk(module, path, {}) if path else self.lookup(module, parse(raw).name.split(".")[0], {})
+        crates = [m.crate for m, _ in found if m.symbol == module_symbol(raw)] or [m.crate for m, _ in found]
+        return crates[0] if crates else None if text.is_outside(at) else module.crate
+
+    def target(self, raw, module, at):
+        """The module that declares `raw`, as the token at `at` in `module` means it; None when the checkout has none."""
         found = self.by_symbol.get(module_symbol(raw), [])
         found = [m for m in found if m.path in self.declared.get(raw, ())] or found
+        crate = self.crate_meant(raw, module, at) if len(found) > 1 else None
         return max(found, default=None, key=lambda m: (
-            m.crate.space == module.crate.space, m.crate.library if outside else m.crate == module.crate, m.crate.library, m.built))
+            m.crate.space == module.crate.space, m.crate == crate, m.crate.library, m.built))
 
     def declaring(self, raw, path, token):
         """The file of the module that declares `raw`, as `token` in the file at `path` means it. A file several crates
         hold is read as the library's. None when the module tree doesn't lead there."""
-        text = self.texts[path]
-        at = text.index(token)
+        at = self.texts[path].index(token)
         module = min(self.around(path, at), default=None, key=lambda m: (not m.crate.library, m.id))
-        target = module and self.target(raw, module, text.is_outside(at))
+        target = module and self.target(raw, module, at)
         return target and target.path
 
     def read(self, path):
@@ -264,7 +348,7 @@ class Graph:
     def use(self, text, path, at, o):
         line, cfg = o["line"] + 1, rust_source.condition(text.source, at)
         for module in self.around(path, at):
-            target = self.target(o["symbol"], module, text.is_outside(at))
+            target = self.target(o["symbol"], module, at)
             if target and target != module:
                 self.sites[module.id, target.id][line].append(cfg)
             elif not target and parse(o["symbol"]).package in self.packages:
