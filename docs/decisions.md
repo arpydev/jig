@@ -126,9 +126,10 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 | Reply lost on each host, then asked again | same session resumed, no duplicate |
 | Codex session launches Claude (2026-12-23, `workspace-write`, network on, run data writable) | works |
 | Codex session launches Codex (2026-12-23, same sandbox) | fails: the inner Codex can't write to its own home, and the launch is reported as failed |
+| Codex session launches Codex, with the command approved outside the sandbox (2026-12-23) | works |
 | `jig grill` in a terminal, each host | opens the host and reaches its folder-trust question |
 | The grill conversation, and reopening it, each host, in a folder already trusted (2026-12-23) | works |
-| The grill straight after answering the folder-trust question | unverified: only the developer answers it |
+| The grill straight after answering the folder-trust question, each host (2026-12-23) | works: the first question appears |
 
 **Why:** the reply is the part that gets lost, so the ID has to exist before anything can fail.
 
@@ -269,6 +270,24 @@ In both cases:
 This rule is for Jig's own repository. Jig's retros load it through this project's step additions, so other projects never see it.
 
 **Why:** a lookup and a rule can come out of the same friction, and in the wrong place a report starts opening gates or two languages decide the same thing.
+
+### Which Python moves to Rust (#132)
+
+The Python that no other ticket covers, sorted by the rule above:
+
+| Python | Decision | Reason |
+|---|---|---|
+| `rust_source.py` and `scip.py`, in `skills/ast/scripts/` | Stay | They answer lookups. Moving them would stop the Rust code index on a machine without `jig`, and add the `syn` and `scip` crates to a package with one dependency. No fault is known; look again if the parser misreads real code |
+| `hooks/policy.py`, `hooks/claude_events.py` | Move, with the guards | `policy.py` decides what is allowed, and `src/policy/` already copies one of its rules. `claude_events.py` translates Claude's events, so it goes to `src/hosts/` |
+| `hooks/resolve.py` | Stays for now | The drivers, the setup scripts and the Codex guard import it. It goes with the last of them |
+| The guards on tool calls | Move, after 2.0 and #133 | They decide what is allowed, and six Python starts cost about 105 ms on each Bash call. Until a release has a macOS binary, a guard on a Mac would rest on a `jig` built by hand |
+| `hooks/tidy.py`, `hooks/jobs.py`, `hooks/update-check.py` | Stay | Chores and reminders, not rules |
+
+The guards move in two steps: the run and stage guards first, then the rest. The first step also changes `stage.py`, which asks `policy.py` whose stage is over, and the Codex guard, which runs the Python guards. `claude_events.py` stays in Python until the second, because the other guards read their events through it.
+
+Not decided: `context-guard.py` and `brevity-guard.py`, which remind and never judge a call.
+
+**Why:** a rule kept in two languages has to be changed twice, while a lookup decides nothing.
 
 ### One rule finds the settings, the session and the Claude home (#66)
 
