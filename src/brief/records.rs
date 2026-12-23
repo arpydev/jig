@@ -1,5 +1,6 @@
 use super::sections::Document;
 use crate::repo::skill_file;
+use serde_json::Value;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -17,6 +18,26 @@ pub struct Piece {
     pub heading: Option<String>,
     pub section: Option<String>,
     pub text: String,
+}
+
+fn saved(key: &str, path: &Path, text: &str) -> Option<Piece> {
+    let text = text.trim_matches('\n').trim_end();
+    (!text.is_empty()).then(|| Piece {
+        path: path.to_path_buf(),
+        heading: None,
+        section: Some(key.to_string()),
+        text: text.to_string(),
+    })
+}
+
+pub fn saved_text(state: &Value, key: &str, path: &Path) -> Option<Piece> {
+    saved(key, path, state[key].as_str()?)
+}
+
+pub fn saved_list(state: &Value, key: &str, path: &Path) -> Option<Piece> {
+    let items = state[key].as_array()?.iter().filter_map(Value::as_str);
+    let lines: Vec<String> = items.map(|item| format!("- {item}")).collect();
+    saved(key, path, &lines.join("\n"))
 }
 
 pub struct Record {

@@ -114,18 +114,10 @@ pub fn stage_a_over(tickets: &Map<String, Value>) -> bool {
         .all(|(id, t)| ["merged", "blocked"].contains(&status(t)) || stuck.contains(id))
 }
 
-fn next_step(state: &Value) -> Option<&'static str> {
-    STEPS
-        .iter()
-        .filter(|(k, _)| *k != "explore")
-        .find(|(k, _)| {
-            state["steps"][*k]
-                .get("state")
-                .and_then(Value::as_str)
-                .unwrap_or("pending")
-                == "pending"
-        })
-        .map(|(k, _)| *k)
+fn next_step(state: &Value, after: &str) -> Option<&'static str> {
+    let left = STEPS.iter().skip_while(|(k, _)| *k != after).skip(1);
+    left.map(|(k, _)| *k)
+        .find(|k| state["steps"][*k]["state"].as_str().unwrap_or("pending") == "pending")
 }
 
 pub fn refusal(state: &Value, id: &str, implementers: usize) -> Option<String> {
@@ -156,7 +148,7 @@ pub enum Next {
 pub fn next_actions(state: &Value, implementers: usize) -> Vec<Next> {
     let all = tickets(state);
     let (chosen, _) = frontier(&all, Some(free_slots(&all, implementers)));
-    let step = next_step(state).filter(|_| chosen.is_empty() && stage_a_over(&all));
+    let step = next_step(state, "explore").filter(|_| chosen.is_empty() && stage_a_over(&all));
     let active = all.iter().filter_map(|(id, t)| {
         let action = match status(t) {
             "issues" => Next::Fix,
@@ -169,6 +161,10 @@ pub fn next_actions(state: &Value, implementers: usize) -> Vec<Next> {
     });
     let starts = chosen.into_iter().map(Next::Start);
     starts.chain(active).chain(step.map(Next::Step)).collect()
+}
+
+pub fn brief_next(spec: &str, state: &Value) -> String {
+    brief(spec, next_step(state, "explore").unwrap_or("retro"))
 }
 
 pub fn brief(spec: &str, step: &str) -> String {
@@ -234,7 +230,7 @@ fn stage_a_over_lines(
     };
     format!(
         "stage A over: every ticket is merged{tail}.\nStart a fresh session for stage B with this brief:\n  {}\n",
-        brief(spec, next_step(state).unwrap_or("retro"))
+        brief(spec, next_step(state, "tickets").unwrap_or("retro"))
     )
 }
 

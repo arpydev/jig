@@ -1,3 +1,5 @@
+mod agents;
+mod session;
 mod store;
 mod worktree;
 
@@ -26,6 +28,7 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
 
 fn claim(settings: &Settings, run: &str, id: &str) -> Result<String, String> {
     let mut held = Locked::open(&settings.runs()?, run)?;
+    held.join()?;
     let ticket = held.state["tickets"]
         .get(id)
         .ok_or_else(|| format!("no ticket {id} in run {run}"))?;
@@ -171,5 +174,5 @@ fn finish(held: &mut Locked, id: &str, target: &Target) -> Result<(), String> {
     if let Some(fields) = ticket.as_object_mut() {
         fields.shift_remove("claim");
     }
-    held.save()
+    held.save_with_agents()
 }

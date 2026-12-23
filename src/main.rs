@@ -16,6 +16,7 @@ mod status;
 
 const COMMANDS: &[cli::Command] = &[
     status::COMMAND,
+    status::NEXT,
     hosts::GRILL,
     hosts::LAUNCH,
     init::COMMAND,
@@ -23,7 +24,6 @@ const COMMANDS: &[cli::Command] = &[
     pack::COMMAND,
     claim::COMMAND,
     brief::COMMAND,
-    bench::NEXT_COMMAND,
     bench::PRE_TOOL_COMMAND,
 ];
 

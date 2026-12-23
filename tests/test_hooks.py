@@ -1088,18 +1088,6 @@ class RunGuard(unittest.TestCase):
         self.join()
         self.assertIsNone(self.decision("Skill", {"skill": "grilling"}))
 
-    def test_stage_start_writes_the_marker(self):
-        settings = {"version": 1, "committed": True, "tracker": {"kind": "github", "tickets": "gh issue view"},
-                    "checks": "true", "docs": {"glossary": "GLOSSARY.md", "adr": "docs/adr"},
-                    "runData": "workflow-runs", "verifySkill": "verify-demo"}
-        with open(os.path.join(self.repo, ".claude", "workflow.json"), "w") as f:
-            json.dump(settings, f)
-        stage = os.path.join(CORE, "skills", "implement", "scripts", "stage.py")
-        subprocess.run([sys.executable, "-I", stage, "start", "7", "--repo", self.repo, "--session", "t", "--host", "claude"],
-                       check=True, capture_output=True, env=self.env)
-        self.assertTrue(self.marker()["run"].endswith("7-implement.json"))
-        self.assertIsNone(self.decision("Edit", {"file_path": os.path.join(self.repo, "a.ts")}))
-
     def test_fails_open(self):
         os.makedirs(os.path.join(self.home, "run-sessions"))
         with open(os.path.join(self.repo, ".claude", "workflow.json"), "w") as f:

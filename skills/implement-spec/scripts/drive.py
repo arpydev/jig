@@ -17,9 +17,10 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
                                              --accept-base-failure starts on a failing base when the
                                              developer agrees (logged to decisions.md and the
                                              overrides log); no tree counts as passed until checks pass
-  drive.py next <spec>                       the tickets to start now, or what the run waits on
-  drive.py worktree <spec> <ticket>          cut the ticket's branch and worktree from the
-                                             integration tip and run the worktreeSetup command
+  drive.py next <spec>                       `jig next`: the tickets to start now, or what the run waits on
+  drive.py worktree <spec> <ticket>          `jig claim`: cut the ticket's branch and worktree from the
+                                             integration tip and run the worktreeSetup command, or
+                                             finish a claim that was interrupted
   drive.py started <spec> <ticket> --agent <id>
   drive.py started <spec> --work <label> --agent <id>
                                              record an agent (the grader finds its transcript)
@@ -49,8 +50,8 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
   drive.py skip <spec> <step> --reason <why> mark a step skipped; the reason is required
   drive.py note <spec> <kind> <text>         keep what the next session needs (kind: pr, agreed,
                                              open or ships); `status` prints it
-  drive.py status <spec>                     where the run stands: the handoff for a new session
-  drive.py brief <spec>                      the brief that starts a fresh session at the next
+  drive.py status <spec>                     `jig status`: where the run stands, the handoff for a new session
+  drive.py brief <spec>                      `jig brief`: the brief that starts a fresh session at the next
                                              pending step (a hand-over, never a fork)
   drive.py cleanup <spec> [--branches]       remove the run's worktrees once grading is done; with
                                              --branches, also delete merged ticket branches, and the
@@ -63,6 +64,9 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
                                              the plan; on a match, write the PR's diagram section.
                                              Both draw an HTML page beside the graph; "Show the
                                              developer: <page>" means it is due to them
+
+The `jig` program decides which tickets start and what status and briefs say; those four commands join the session
+to the run and hand over to it. Without it, they and `start` stop and say how to install it.
 
 A tickets file is a JSON list of {"id", "title", "blockedBy": [ids], "touches": [paths]}.
 "touches" is the ticket's "Likely to touch" list; tickets whose paths overlap run one after the
@@ -90,9 +94,9 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 SKILLS = os.path.dirname(os.path.dirname(HERE))
 sys.path[:0] = [HERE, os.path.join(SKILLS, "retro", "scripts")]
+import jig  # noqa: E402
 import log as run_log  # noqa: E402
 import resolve  # noqa: E402
-import schedule  # noqa: E402
 from log import log_lock  # noqa: E402
 
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
@@ -100,16 +104,7 @@ LEDGER = os.path.join(SKILLS, "grade-run", "scripts", "ledger.py")
 DIAGRAM = os.path.join(SKILLS, "diagram", "scripts")
 CODE_KINDS = ("python-cli", "call-tree")
 PR_BODY = os.path.join(os.path.dirname(HERE), "references", "pr-body.md")
-STEPS = {
-    "explore": "2: exploration subagent (optional)",
-    "tickets": "4-6: implement and merge every ticket",
-    "review": "7: review-change, triage and fixes",
-    "e2e": "7: the full end-to-end suite on the integration branch",
-    "grade": "7b: grade every ticket",
-    "pr": "8: PR ready for review, or tickets resolved",
-    "cleanup": "9: remove the worktrees",
-    "retro": "10: the retro",
-}
+STEPS = ("explore", "tickets", "review", "e2e", "grade", "pr", "cleanup", "retro")
 RESULTS = ("PASS", "ISSUES", "BLOCKED")
 MAX_FIXES = 2
 TAIL = 40
@@ -159,12 +154,13 @@ def git(*args, cwd, check=True):
     return r
 
 
+
 class Run:
     def __init__(self, repo, spec, session=None):
         if not re.fullmatch(r"[A-Za-z0-9._-]+", spec):
             fail(f"'{spec}' is not a run name: use letters, digits, dot, dash or underscore")
         self.spec, self.repo, self.session = spec, repo, session
-        self.main = os.path.dirname(os.path.dirname(self.setting_cmd("path")))
+        self.main = (os.path.isdir(repo) and resolve.main_checkout(repo)) or fail(f"not a git repository: {repo}")
         self.runs = os.path.join(resolve.run_data(self.main, {"runData": self.setting("runData")}) or self.main, "runs")
         self.state_path = self.file("state.json")
         self.state = None
@@ -180,9 +176,6 @@ class Run:
     def setting(self, key, default=None):
         v = self.setting_cmd("get", key, required=default is None)
         return default if v is None else v
-
-    def implementers(self):
-        return int(self.setting("implementers", "1"))
 
     def file(self, name):
         return os.path.join(self.runs, f"{self.spec}-{name}")
@@ -288,19 +281,9 @@ def read_tickets(path):
 
 
 SHARED_FOLDERS = ("tests", "docs")
+INDEX_FILES = ("README.md", "GLOSSARY.md")
 NOTE_KINDS = {"pr": "Draft PR", "agreed": "Agreed with the developer", "open": "Open items",
               "ships": "Ships with"}
-
-
-def brief(spec, step="review"):
-    return (f"Continue implement-spec for run {spec} at {step} (step {STEPS[step]}). Run "
-            f"`python3 {resolve.script('implement-spec', 'drive.py')} status {spec}` and follow it.")
-
-
-def next_step(state):
-    """The first pending step; the optional explore step never holds a hand-over back."""
-    return next((k for k in STEPS if k != "explore" and state["steps"].get(k, {}).get("state", "pending") == "pending"),
-                "retro")
 
 
 # ---------- commands ----------
@@ -367,21 +350,21 @@ def ticket_warnings(tickets, root):
         out += [f"ticket {tid} touches the whole {p} folder, so it runs after every other ticket that does: "
                 f"list the specific files instead" for p in t["touches"] if p in SHARED_FOLDERS]
         out += [f"ticket {tid} touches {p}, a shared index file: it doesn't hold tickets apart, and a conflict "
-                f"there goes to a merger" for p in t["touches"] if p in schedule.INDEX_FILES]
+                f"there goes to a merger" for p in t["touches"] if p in INDEX_FILES]
     return out
 
 
 def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
     if boot and accept:
         fail("--bootstrap and --accept-base-failure don't go together: bootstrap already skips the base check")
+    jig.require(run.repo)
     if os.path.exists(run.state_path):
         fail(f"run {run.spec} already started; `drive.py status {run.spec}` shows where it stands")
     tickets = read_tickets(tickets_file)
     if boot and boot not in tickets:
         fail(f"--bootstrap {boot}: no such ticket in {tickets_file}")
     if boot and tickets[boot]["blockedBy"]:
-        fail(f"--bootstrap {boot}: the bootstrap ticket runs first, so it can't be blocked "
-             f"(it is blocked by {', '.join(tickets[boot]['blockedBy'])})")
+        fail(f"--bootstrap {boot}: it runs first, so it can't be blocked (by {', '.join(tickets[boot]['blockedBy'])})")
     branch = branch or f"claude/{run.spec}"
     base_commit = git("rev-parse", base, cwd=run.main).stdout.strip()
     if git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", cwd=run.main, check=False).returncode:
@@ -432,44 +415,17 @@ def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
 
 
 def cmd_next(run):
-    s = run.load()
-    chosen, stuck = schedule.to_start(s["tickets"], run.implementers()), schedule.stuck(s["tickets"])
-    for tid in chosen:
-        print(f"start {tid}: {s['tickets'][tid]['title']}  (`drive.py worktree {run.spec} {tid}`)")
-    for tid in sorted(stuck):
-        print(f"blocked by a blocked ticket: {tid}")
-    for tid, t in s["tickets"].items():
-        if t["status"] == "issues":
-            print(f"fix agent needed: {tid} ({t['fixes']} of {MAX_FIXES} fixes used), worktree {t['worktree']}")
-        elif t["status"] == "pass":
-            print(f"ready to merge: {tid}  (`drive.py merge {run.spec} {tid}`)")
-        elif t["status"] == "conflict":
-            print(f"merger needed: {tid} conflicts with the integration branch; resolve it in {t['worktree']} "
-                  f"by merging {s['branch']} into {t['branch']}, then merge again")
-        elif t["status"] == "running":
-            print(f"running: {tid}")
-    if not chosen and schedule.stage_a_over(s["tickets"]):
-        blocked = [tid for tid, t in s["tickets"].items() if t["status"] == "blocked"] + sorted(stuck)
-        print(f"stage A over: every ticket is merged{' or blocked (' + ', '.join(blocked) + ')' if blocked else ''}.")
-        print(f"Start a fresh session for stage B with this brief:\n  {brief(run.spec)}")
+    run.load()
+    jig.hand_over(run.repo, run.session, "next", run.spec)
+
+
+def cmd_brief(run):
+    run.load()
+    jig.hand_over(run.repo, run.session, "brief", run.spec)
 
 
 def cmd_worktree(run, tid):
-    s, t = run.load(), run.ticket(tid)
-    why = schedule.refusal(s["tickets"], tid, run.implementers())
-    if why:
-        fail(why)
-    tip = git("rev-parse", s["branch"], cwd=run.main).stdout.strip()
-    branch = f"{s['branch']}-{re.sub(r'[^A-Za-z0-9._-]', '-', tid)}"
-    wt = resolve.run_worktree(run.main, run.setting("worktreeFolder", ""), run.spec, tid)
-    git("worktree", "add", "-b", branch, wt, tip, cwd=run.main)
-    if not awaiting_bootstrap(s, tid):
-        setup_worktree(run, wt)
-    t.update(status="running", branch=branch, worktree=wt, baseCommit=tip)
-    t.pop("claim", None)
-    run.save()
-    print(f"{tid}: worktree {wt} on {branch} at {tip[:7]}. Start its implementer there, then "
-          f"`drive.py started {run.spec} {tid} --agent <id>`")
+    jig.hand_over(run.repo, run.session, "claim", run.spec, tid)
 
 
 def cmd_started(run, tid, work, agent):
@@ -530,8 +486,9 @@ def cmd_red(run, tid, command):
           " (non-test code had already changed, so it doesn't count as test-first)"))
 
 
+
 def cmd_report(run, tid, path):
-    s = run.load()
+    run.load()
     t = run.ticket(tid)
     result = last_line(path)
     n = t["fixes"]
@@ -552,9 +509,12 @@ def cmd_report(run, tid, path):
                "BLOCKED": "the implementer reported BLOCKED"}[result]
         t["status"] = "blocked"
         t["blockedWhy"] = why
-        stuck = schedule.stuck(s["tickets"])
-        print(f"{tid}: BLOCKED ({why}). Tell the developer; carry on with the other tickets."
-              + (f" Also stuck behind it: {', '.join(sorted(stuck))}" if stuck else ""))
+        print(f"{tid}: BLOCKED ({why}). Tell the developer; carry on with the other tickets.")
+        run.save()
+        shown = jig.ask(run.repo, run.session, "status", run.spec, "--json")
+        stuck = [t["id"] for t in shown["tickets"] if t["behindBlocked"]]
+        if stuck:
+            print(f"Also stuck behind it: {', '.join(stuck)}")
     run.save()
 
 
@@ -865,28 +825,9 @@ def friction_rows(run):
 
 
 def cmd_status(run):
-    s = run.load()
+    run.load()
     run.save()
-    level = run.level()
-    print(f"Run {run.spec}: integration branch {s['branch']} (worktree {s['worktree']}), autonomy level {level}")
-    print("\nTickets:")
-    stuck = schedule.stuck(s["tickets"])
-    for tid, t in s["tickets"].items():
-        extra = t.get("blockedWhy") or ("behind a blocked ticket" if tid in stuck else "")
-        print(f"  {tid} {t['status']}{': ' + extra if extra else ''} - {t['title']}")
-    print("\nSteps (a skipped step keeps its reason for the grader):")
-    for k, label in STEPS.items():
-        st = s["steps"].get(k, {"state": "pending"})
-        print(f"  [{st['state']}] {k}, step {label}" + (f": {st['reason']}" if st.get("reason") else ""))
-    notes = s.get("notes", [])
-    for kind, label in NOTE_KINDS.items():
-        texts = [n["text"] for n in notes if n["kind"] == kind]
-        if texts:
-            print(f"\n{label}:")
-            print("\n".join(f"  - {x}" for x in texts))
-    print(f"\nRecords: {run.file('agents.md')}, {run.file('decisions.md')}, friction log {run.spec}.md")
-    if schedule.stage_a_over(s["tickets"]) and s["steps"]["review"]["state"] == "pending":
-        print(f"\nStage A is over. If this session built the tickets, start a fresh one:\n  {brief(run.spec)}")
+    jig.hand_over(run.repo, run.session, "status", run.spec)
 
 
 def cmd_note(run, kind, text):
@@ -1036,7 +977,7 @@ def main(argv):
         print(f"ok: {len(tickets)} tickets")
         return
     run = Run(repo, args.spec, session)
-    if args.cmd in ("next", "brief", "keep", "gate", "decide"):
+    if args.cmd in ("next", "worktree", "brief", "keep", "gate", "decide"):
         return dispatch(run, args)
     os.makedirs(run.runs, exist_ok=True)
     with open(run.file("state.lock"), "a") as lock:
@@ -1050,7 +991,7 @@ def dispatch(run, args):
     elif args.cmd == "next":
         cmd_next(run)
     elif args.cmd == "brief":
-        print(brief(run.spec, next_step(run.load())))
+        cmd_brief(run)
     elif args.cmd == "worktree":
         cmd_worktree(run, args.ticket)
     elif args.cmd == "started":

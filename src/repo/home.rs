@@ -26,14 +26,26 @@ pub fn quote(path: &str) -> String {
     format!("'{}'", path.replace('\'', r#"'"'"'"#))
 }
 
-fn script_in(claude_home: Option<PathBuf>, user_home: &Path, relative: &str) -> String {
+fn shown(claude_home: Option<PathBuf>, user_home: &Path) -> String {
     match claude_home.filter(|home| !same_folder(home, &user_home.join(".claude"))) {
         Some(home) => {
             let home = absolute(&home).unwrap_or(home);
-            quote(&home.join(relative).to_string_lossy())
+            home.to_string_lossy().into_owned()
         }
-        None => format!("~/.claude/{relative}"),
+        None => "~/.claude".to_string(),
     }
+}
+
+fn script_in(claude_home: Option<PathBuf>, user_home: &Path, relative: &str) -> String {
+    let path = format!("{}/{relative}", shown(claude_home, user_home));
+    if path.starts_with("~/") {
+        return path;
+    }
+    quote(&path)
+}
+
+pub fn shown_home() -> String {
+    shown(folder("CLAUDE_HOME"), &folder("HOME").unwrap_or_default())
 }
 
 fn folder(key: &str) -> Option<PathBuf> {

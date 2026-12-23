@@ -1,4 +1,4 @@
-"""Tests for `jig claim`: the Python scheduler's choices, and one lock with drive.py.
+"""Tests for `jig claim`: which tickets it starts, who it says joined the run, and one lock with drive.py.
 
 Every run here is in a temporary repository. test_claim_recovery.py covers interrupted claims.
 """
@@ -13,10 +13,10 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_drive  # noqa: E402
 import test_schedule  # noqa: E402
-import test_status  # noqa: E402
+import jig_binary  # noqa: E402
 
-BINARY, setUpModule = test_status.BINARY, test_status.setUpModule
-schedule, git = test_schedule.schedule, test_drive.git
+BINARY, setUpModule = jig_binary.BINARY, jig_binary.setUpModule
+git = test_drive.git
 TWO = [{"id": "1", "title": "a", "touches": ["a"]}, {"id": "2", "title": "b", "touches": ["b"]}]
 LIMIT = "ticket {} can't start yet: implementer limit reached\n"
 
@@ -30,7 +30,7 @@ class ClaimRepo(test_drive.RunRepo):
                 "--base", "main")
 
     def popen(self, *args, env=None):
-        call = subprocess.Popen(args, cwd=self.root, env=env or test_drive.ENV, stdin=subprocess.DEVNULL,
+        call = subprocess.Popen(args, cwd=self.root, env=env or self.env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.addCleanup(call.kill)
         return call
@@ -88,7 +88,7 @@ class ClaimRepo(test_drive.RunRepo):
 
 
 class Choices(ClaimRepo):
-    def test_every_scheduler_case_is_claimed_or_refused_as_python_does(self):
+    def test_every_scheduler_case_is_claimed_or_refused(self):
         self.start()
         with open(test_schedule.CASES) as f:
             cases = json.load(f)
@@ -104,21 +104,16 @@ class Choices(ClaimRepo):
                     tickets = {t: dict(blank, **v) for t, v in case["tickets"].items()}
                     self.write(f".claude/workflow-runs/runs/{run}-state.json",
                                json.dumps(dict(base, branch=f"int-{run}", tickets=tickets)))
-                    why = schedule.refusal(tickets, tid, case["implementers"])
-                    self.assertEqual(bool(why), tid in case["refused"])
+                    why = test_schedule.refusal(tid, case["refused"].get(tid))
                     r = self.claim(tid, run)
                     self.assertEqual((r.returncode, r.stderr), (1, why + "\n") if why else (0, ""))
 
-    def test_a_claim_prints_and_saves_what_drive_worktree_does(self):
+    def test_a_claim_prints_where_the_ticket_is_and_sets_it_up(self):
         self.start()
-        self.ok("worktree", "s1", "1")
         out = self.claimed("2")
         tip = self.tip()
         self.assertEqual(out, f"2: worktree {self.path('2')} on claude/s1-2 at {tip[:7]}. Start its implementer "
                               f"there, then `drive.py started s1 2 --agent <id>`\n")
-        by_python, by_rust = self.ticket("1"), self.ticket("2")
-        mine = {"title": "b", "touches": ["b"], "branch": "claude/s1-2", "worktree": self.path("2")}
-        self.assertEqual(by_rust, dict(by_python, **mine))
         self.assertEqual(self.tip("HEAD", self.path("2")), tip)
         with open(os.path.join(self.path("2"), "setup-ran")) as f:
             self.assertEqual(f.read().strip(), self.root)
@@ -159,6 +154,74 @@ class Choices(ClaimRepo):
         self.edit_state(lambda s: s.update(branch="gone"))
         self.assertIn("gone", self.refused("1"))
         self.assertNotIn("claim", self.ticket())
+
+
+class Joining(ClaimRepo):
+    def setUp(self):
+        super().setUp()
+        self.env.update(CLAUDE_HOME=os.path.join(self.tmp.name, "claude home"), CLAUDE_CODE_SESSION_ID="claimer")
+        self.marker = os.path.join(self.env["CLAUDE_HOME"], "run-sessions", "claimer.json")
+
+    def marked(self):
+        with open(self.marker) as f:
+            return json.load(f)
+
+    def agents(self):
+        with open(os.path.join(self.runs, "s1-agents.md")) as f:
+            return f.read()
+
+    def test_the_agents_file_is_the_one_drive_writes_from_the_same_state(self):
+        self.start()
+        self.claimed("1")
+        self.ok("started", "s1", "1", "--agent", "a1")
+        self.ok("started", "s1", "1", "--agent", "a2")
+        self.ok("started", "s1", "--work", "Review fixes", "--agent", "a3")
+        self.claimed("2")
+        by_jig = self.agents()
+        self.assertIn("| 1 a | claude/s1-1 | a1, a2 |", by_jig)
+        os.remove(os.path.join(self.runs, "s1-agents.md"))
+        self.ok("done", "s1", "explore")
+        self.assertEqual(self.agents(), by_jig)
+
+    def test_without_a_session_nothing_is_marked_and_the_agents_file_says_so(self):
+        del self.env["CLAUDE_CODE_SESSION_ID"]
+        self.start()
+        self.claimed("1")
+        self.assertFalse(os.path.exists(self.marker))
+        self.assertIn("Orchestrating sessions: not recorded.", self.agents())
+
+    def test_a_session_joins_once_and_its_marker_keeps_what_else_it_holds(self):
+        self.start()
+        with open(self.marker, "w") as f:
+            json.dump({"adhoc": True, "run": "another"}, f)
+        self.claimed("1")
+        self.claimed("2")
+        self.assertEqual(self.state()["sessions"], ["claimer"])
+        self.assertEqual(self.marked(), {"adhoc": True, "run": os.path.join(self.runs, "s1-state.json")})
+
+    def test_a_damaged_marker_is_replaced(self):
+        self.start()
+        for text in ("{", "[]", ""):
+            with self.subTest(text):
+                with open(self.marker, "w") as f:
+                    f.write(text)
+                self.refused("9")
+                self.assertEqual(self.marked(), {"run": os.path.join(self.runs, "s1-state.json")})
+
+    def test_a_refused_claim_still_joins_the_session_as_the_driver_did(self):
+        self.start(implementers=0)
+        os.remove(self.marker)
+        self.refused("1")
+        self.assertEqual(self.marked(), {"run": os.path.join(self.runs, "s1-state.json")})
+
+    def test_jigs_own_session_id_comes_first_and_a_bad_one_stops_the_claim(self):
+        self.start()
+        self.env["JIG_SESSION_ID"] = "../up"
+        self.assertIn("JIG_SESSION_ID is '../up', not a session id", self.refused("1"))
+        self.assertEqual(self.ticket()["status"], "pending")
+        self.env["JIG_SESSION_ID"] = "neutral"
+        self.claimed("1")
+        self.assertEqual(self.state()["sessions"], ["claimer", "neutral"])
 
 
 class Together(ClaimRepo):

@@ -65,6 +65,7 @@ class TicketRuns(test_stage.StageBase):
                 for session in joined:
                     self.ok("start", "7", session=session)
                 self.ok("knowledge", "7", "src/")
+                self.record()
                 self.handover("build")
                 self.assertEqual((self.next_action(), self.show("--json")["approvals"]), (["start-session"], []))
                 self.ok("start", "7", session="s2")

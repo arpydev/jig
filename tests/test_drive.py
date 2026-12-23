@@ -10,7 +10,8 @@ import tempfile
 import time
 import unittest
 
-CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from jig_binary import CORE, FOLDER, setUpModule  # noqa: E402, F401
 DRIVE = os.path.join(CORE, "skills", "implement-spec", "scripts", "drive.py")
 FIXTURES = os.path.join(CORE, "tests", "fixtures", "diagram", "run")
 SETTINGS = {"version": 1, "committed": True, "tracker": {"kind": "github", "tickets": "gh issue view"},
@@ -23,8 +24,8 @@ TICKETS = [
     {"id": "3", "title": "Form again", "blockedBy": [], "touches": ["src/form/field.py"]},
     {"id": "4", "title": "Page", "blockedBy": ["1"], "touches": ["src/page"]},
 ]
-ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
-ENV = {name: value for name, value in ENV.items() if name not in ("JIG_SESSION_ID", "CLAUDE_CODE_SESSION_ID")}
+ENV = {name: value for name, value in os.environ.items() if name not in ("JIG_SESSION_ID", "CLAUDE_CODE_SESSION_ID")}
+ENV.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t", JIG_BIN_DIR=FOLDER)
 
 
 def git(*args, cwd):
@@ -36,13 +37,12 @@ class RunRepo(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        self.env = dict(ENV)
         self.root = os.path.join(os.path.realpath(self.tmp.name), "repo")
         self.worktrees = self.root + "-worktrees"
         git("init", "-q", "-b", "main", self.root, cwd=self.tmp.name)
-        self.write(".claude/workflow.json", json.dumps(SETTINGS))
-        self.write(".gitignore", ".claude/workflow-runs/\nsetup-ran\n")
-        git("add", ".", cwd=self.root)
-        git("commit", "-q", "-m", "init", cwd=self.root)
+        self.write(".claude/workflow.json", json.dumps(SETTINGS), commit=True)
+        self.write(".gitignore", ".claude/workflow-runs/\nsetup-ran\n", commit=True)
         self.tickets = self.write("tickets.json", json.dumps(TICKETS), commit=False)
         self.runs = os.path.join(self.root, ".claude", "workflow-runs", "runs")
 
@@ -60,7 +60,7 @@ class RunRepo(unittest.TestCase):
         return p
 
     def drive(self, *args):
-        return subprocess.run([sys.executable, DRIVE, *args, "--repo", self.root], capture_output=True, text=True, env=ENV)
+        return subprocess.run([sys.executable, DRIVE, *args, "--repo", self.root], capture_output=True, text=True, env=self.env)
 
     def ok(self, *args):
         r = self.drive(*args)
@@ -180,7 +180,7 @@ class DriveTest(RunRepo):
         self.assertEqual(self.state()["tickets"]["1"]["status"], "pass")
         self.ok("merge", "s1", "1", "--approved")
         log = git("log", "--format=%s", "claude/s1", cwd=self.root).splitlines()
-        self.assertEqual(log, ["Model (#1)", "init"])
+        self.assertEqual(log, ["Model (#1)", "change .gitignore", "change .claude/workflow.json"])
         t = self.state()["tickets"]["1"]
         self.assertEqual(t["merged"], git("rev-parse", "claude/s1", cwd=self.root))
         self.assertIn("start 4", self.ok("next", "s1"))

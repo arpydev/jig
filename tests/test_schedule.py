@@ -1,4 +1,4 @@
-"""Tests for ticket scheduling: the rules in schedule.py, and the driver commands that use them."""
+"""Tests for ticket scheduling through the driver's commands, which hand over to `jig`."""
 import json
 import os
 import subprocess
@@ -9,10 +9,8 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_drive  # noqa: E402
 
+setUpModule = test_drive.setUpModule
 SKILL = os.path.join(test_drive.CORE, "skills", "implement-spec")
-sys.path.insert(0, os.path.join(SKILL, "scripts"))
-import schedule  # noqa: E402
-
 CASES = os.path.join(test_drive.CORE, "tests", "fixtures", "schedule", "cases.json")
 ALL_STATES = [
     {"id": "10", "title": "Ten", "touches": ["ten"]},
@@ -39,31 +37,9 @@ HELD = "ticket {} can't start yet: a blocker isn't merged or its areas overlap a
 REFUSALS = {"limit": LIMIT.strip(), "held": HELD.strip()}
 
 
-def ticket(status, *blockers):
-    return {"status": status, "blockedBy": list(blockers), "touches": ["a"]}
-
-
-class ScheduleTest(unittest.TestCase):
-    def test_every_case_starts_and_refuses_the_same_tickets(self):
-        with open(CASES) as f:
-            cases = json.load(f)
-        for case in cases:
-            tickets, implementers = case["tickets"], case["implementers"]
-            with self.subTest(case["name"]):
-                self.assertEqual(schedule.to_start(tickets, implementers), case["start"])
-                self.assertEqual(sorted(schedule.stuck(tickets)), case["stuck"])
-                refused = {tid: schedule.refusal(tickets, tid, implementers) for tid in tickets}
-                self.assertEqual({tid: why for tid, why in refused.items() if why},
-                                 {tid: REFUSALS.get(why, f"ticket {{}} is {why}, not pending").format(tid)
-                                  for tid, why in case["refused"].items()})
-
-    def test_stage_a_is_over_once_the_rest_is_merged_blocked_or_stuck(self):
-        over = {"1": ticket("merged"), "2": ticket("blocked"), "3": ticket("pending", "2")}
-        self.assertTrue(schedule.stage_a_over(over))
-        for status in ("pending", "running", "issues", "pass", "conflict"):
-            self.assertFalse(schedule.stage_a_over(dict(over, **{"4": ticket(status)})), status)
-
-
+def refusal(tid, why):
+    """What a refused ticket is told, for a cases.json reason; None when it may start."""
+    return why and REFUSALS.get(why, f"ticket {{}} is {why}, not pending").format(tid)
 class ScheduleCliTest(test_drive.RunRepo):
     def start(self, tickets, **settings):
         self.write(".claude/workflow.json", json.dumps(dict(test_drive.SETTINGS, **settings)), commit=True)
@@ -74,9 +50,24 @@ class ScheduleCliTest(test_drive.RunRepo):
         state = self.state()
         for tid, status in STATUSES.items():
             state["tickets"][tid].update(status=status, fixes=1, worktree=f"/w/{tid}", branch=f"b{tid}")
+        self.save(state)
+
+    def save(self, state):
         with open(os.path.join(self.runs, "s1-state.json"), "w") as f:
             json.dump(state, f)
 
+    def test_stage_a_is_over_once_the_rest_is_merged_blocked_or_stuck(self):
+        self.start(ALL_STATES[:4], implementers=9)
+        state = self.state()
+        tickets = state["tickets"]
+        tickets["10"]["status"], tickets["9"]["status"], tickets["1"]["blockedBy"] = "merged", "blocked", ["9"]
+        for status in ("pending", "running", "issues", "pass", "conflict", "merged", "blocked"):
+            with self.subTest(status):
+                tickets["2"]["status"] = status
+                self.save(state)
+                out = self.ok("next", "s1")
+                self.assertEqual("stage A over" in out, status in ("merged", "blocked"))
+                self.assertEqual("run s1 at review (step 7" in out, status in ("merged", "blocked"))
     def refused(self, tid):
         r = self.drive("worktree", "s1", tid)
         self.assertEqual((r.returncode, r.stdout), (1, ""))

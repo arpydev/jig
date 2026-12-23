@@ -3,7 +3,7 @@ Brief for 7, stage A (grill phase): 329 of 12000 bytes
 Sources:
 - run: {runs}/7-implement.json
 - reference: 55 bytes, "grill" row in {skills}/implement/SKILL.md
-Not recorded: criteria, plan, done, Read first, handoff
+Not recorded: criteria, plan, done, handoff
 
 ---
 

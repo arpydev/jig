@@ -1,0 +1,31 @@
+Run bench10: integration branch bench/integration (worktree /work/integration), autonomy level 2
+
+Tickets:
+  1 merged - Ticket 1
+  2 merged - Ticket 2
+  3 running - Ticket 3
+  4 pass - Ticket 4
+  5 issues - Ticket 5
+  6 conflict - Ticket 6
+  7 blocked: needs a decision - Ticket 7
+  8 pending - Ticket 8
+  9 pending - Ticket 9
+  10 pending - Ticket 10
+
+Steps (a skipped step keeps its reason for the grader):
+  [pending] explore, step 2: exploration subagent (optional)
+  [pending] tickets, step 4-6: implement and merge every ticket
+  [pending] review, step 7: review-change, triage and fixes
+  [pending] e2e, step 7: the full end-to-end suite on the integration branch
+  [pending] grade, step 7b: grade every ticket
+  [pending] pr, step 8: PR ready for review, or tickets resolved
+  [pending] cleanup, step 9: remove the worktrees
+  [pending] retro, step 10: the retro
+
+Draft PR:
+  - draft pr 1
+
+Open items:
+  - one open item
+
+Records: {runs}/bench10-agents.md, {runs}/bench10-decisions.md, friction log bench10.md

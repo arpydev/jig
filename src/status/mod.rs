@@ -5,6 +5,7 @@ mod ticket;
 use crate::cli::{Command, Failure, Outcome};
 use crate::repo::Settings;
 use crate::runs::{self, Kind};
+use crate::schedule;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -15,6 +16,13 @@ pub const COMMAND: Command = Command {
     args: "<run> [--json]",
     about: "Shows a run without joining it or writing anything.",
     run: command,
+};
+
+pub const NEXT: Command = Command {
+    name: "next",
+    args: "<run>",
+    about: "Shows what a spec run can start now, or what it waits on, writing nothing.",
+    run: next,
 };
 
 pub struct Status {
@@ -78,6 +86,15 @@ fn command(cwd: &Path, args: &[String]) -> Outcome {
     } else {
         format!("{:#}\n", status.json())
     })
+}
+
+fn next(cwd: &Path, args: &[String]) -> Outcome {
+    let [run] = args else {
+        return Err(Failure::Usage);
+    };
+    let settings = Settings::load(cwd)?;
+    let state = runs::spec(&settings.runs()?, run)?;
+    Ok(schedule::next_output(run, &state, settings.implementers()))
 }
 
 #[cfg(test)]

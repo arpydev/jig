@@ -6,9 +6,11 @@ import subprocess
 import tempfile
 import unittest
 
+import jig_binary
 from test_guide import CORE, guide_text
 
-HOST_VARS = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "JIG_SESSION_ID", "CODEX_THREAD_ID", "CLAUDE_HOME")
+setUpModule = jig_binary.setUpModule
+HOST_VARS = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "JIG_SESSION_ID", "CODEX_THREAD_ID", "CLAUDE_HOME", "JIG_BIN_DIR")
 
 
 class CleanAccount(unittest.TestCase):
@@ -40,6 +42,7 @@ class CleanAccount(unittest.TestCase):
                     self.env["CLAUDE_HOME"] = home
                     steps = steps.replace("~/.claude", '"$CLAUDE_HOME"').replace("start 7", "start 8")
                 self.sh("./install.sh --owner no && python3 scripts/doctor.py", cwd=CORE)
+                self.sh("mkdir -p ~/.jig/bin && cp target/debug/jig ~/.jig/bin/jig", cwd=CORE)
                 out = self.sh(steps)
                 self.assertRegex(out, r"(?s)\Aok\n.*[78]: grill phase")
                 markers = os.listdir(os.path.join(home or os.path.join(self.top, ".claude"), "run-sessions"))

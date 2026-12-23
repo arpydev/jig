@@ -208,7 +208,11 @@ def transition(action, operation, ticket, rest):
         return None if rest == identity else UNSUPPORTED
     state = action["_runs"].get(ticket, {})
     owner = state.get("owner", {})
-    if operation != "advance" or owner.get("host") != "codex" or owner.get("worktree") != action["cwd"]:
+    if owner.get("host") != "codex" or owner.get("worktree") != action["cwd"]:
+        return UNSUPPORTED
+    if operation == "done":
+        return None if len(rest) == 3 and rest[1:] == identity else UNSUPPORTED
+    if operation != "advance":
         return UNSUPPORTED
     phase = state.get("phase")
     target, flags, host = rest[0], rest[1:-1], rest[-1]

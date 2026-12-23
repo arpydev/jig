@@ -1,4 +1,4 @@
-"""Tests for scripts/bench.py: the seeded fixtures, what today's Python paths write, and the three-way comparison."""
+"""Tests for scripts/bench.py: the seeded fixtures, what today's Python paths write, and the comparison."""
 import contextlib
 import importlib.util
 import io
@@ -70,8 +70,7 @@ class Inventory(Scratch):
         self.assertEqual(self.run_current("next", "bench10"), ["home:run-sessions/bench-session.json"])
 
 
-class Streamlined(Scratch):
-    """scripts/bench_py.py prints what today's paths print, from one process, and writes nothing."""
+class StageGuard(Scratch):
 
     def run_path(self, argv, implement="active", stdin=None):
         bench.setup_repo(self.root, implement)
@@ -83,40 +82,13 @@ class Streamlined(Scratch):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout, bench.changed(before, bench.snapshot(self.root, self.home))
 
-    def test_status_and_next_print_what_drive_prints_for_every_spec(self):
-        for spec in bench.SPECS:
-            for command in ("status", "next"):
-                with self.subTest(spec=spec, command=command):
-                    current, _ = self.run_path([bench.DRIVE, command, spec])
-                    streamlined, wrote = self.run_path([bench.BENCH_PY, command, spec])
-                    self.assertEqual(streamlined, current)
-                    self.assertEqual(wrote, [])
-
-    def test_status_reads_the_level_from_the_ledger_in_process(self):
-        out, _ = self.run_path([bench.BENCH_PY, "status", "bench10"])
-        self.assertIn("autonomy level 2", out.splitlines()[0])
-
-    def test_pre_tool_prints_what_stage_guard_prints_for_each_case(self):
-        for implement, name in (("active", "ls"), ("over", "ls"), ("over", "stage")):
-            with self.subTest(implement=implement, event=name):
-                event = bench.event_text(name, self.root)
-                current, _ = self.run_path([bench.STAGE_GUARD], implement, event)
-                streamlined, wrote = self.run_path([bench.BENCH_PY, "pre-tool"], implement, event)
-                self.assertEqual(streamlined, current)
-                self.assertEqual(wrote, [])
 
     def test_stage_over_ls_is_a_deny_so_the_deny_case_is_really_exercised(self):
-        out, _ = self.run_path([bench.BENCH_PY, "pre-tool"], "over", bench.event_text("ls", self.root))
+        out, _ = self.run_path([bench.STAGE_GUARD], "over", bench.event_text("ls", self.root))
         decision = json.loads(out)["hookSpecificOutput"]
         self.assertEqual(decision["permissionDecision"], "deny")
         self.assertTrue(decision["permissionDecisionReason"].startswith("stage-guard: this session's stage is over"))
 
-    def test_unknown_spec_fails_like_drive(self):
-        bench.setup_repo(self.root)
-        r = subprocess.run([sys.executable, bench.BENCH_PY, "status", "nosuch"], cwd=self.root,
-                           env=bench.base_env(self.home), capture_output=True, text=True)
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("no run nosuch", r.stderr)
 
 
 STATUS_CASE = {"name": "status bench10", "kind": "status", "spec": "bench10", "implement": "active"}
@@ -158,6 +130,24 @@ class Harness(Scratch):
         self.assertEqual(code, 1)
         self.assertRegex(out, r"writer: refused: writes .*bench10-state.json")
 
+    def test_a_claim_must_write_what_the_reference_does(self):
+        case, = (c for c in bench.CASES if c["kind"] == "claim")
+        silent = "print('x')"
+        paths = {"python-current": fake_path("open('claimed', 'w').write('1'); print('x')"), "silent": fake_path(silent),
+                 "same": fake_path("open('claimed', 'w').write('2'); print('x')")}
+        with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [case]):
+            code, out = self.run_main(["--check"])
+        self.assertEqual(code, 1)
+        self.assertIn("silent: refused: writes nothing", out)
+        self.assertIn("same: ok", out)
+
+    def test_before_runs_the_scripts_of_that_ref_first_and_holds_the_others_to_them(self):
+        case = {"name": "pre-tool ls (run active)", "kind": "pre-tool", "event": "ls", "implement": "active"}
+        with mock.patch.object(bench, "CASES", [case]), mock.patch.object(bench, "PATHS", CURRENT):
+            code, out = self.run_main(["--check", "--before", "HEAD"])
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"(?s)python-before: ok.*python-current: ok")
+
     def test_a_path_with_the_same_output_but_another_exit_code_is_refused(self):
         case = {"name": "pre-tool ls (run active)", "kind": "pre-tool", "event": "ls", "implement": "active"}
         paths = dict(CURRENT, failing=fake_path("import sys; sys.exit(2)"))
@@ -181,10 +171,10 @@ class Harness(Scratch):
         self.assertFalse(bench.same_decision(ref, ""))
 
     def test_a_path_that_differs_only_by_fixing_a_flagged_defect_is_flagged_and_timed(self):
-        rewrite = ("import subprocess, sys; out = subprocess.run([sys.executable, %r, 'status', 'bench10'], "
+        rewrite = ("import subprocess, sys; out = subprocess.run([%r, 'status', 'bench10'], "
                    "capture_output=True, text=True).stdout; print(out.replace('bench10', %r), end='')")
-        paths = dict(CURRENT, fixer=fake_path(rewrite % (bench.BENCH_PY, "BENCH10")),
-                     other=fake_path(rewrite % (bench.BENCH_PY, "elsewhere")))
+        paths = dict(CURRENT, fixer=fake_path(rewrite % (bench.BINARY, "BENCH10")),
+                     other=fake_path(rewrite % (bench.BINARY, "elsewhere")))
         defects = {"status bench10": ("drive.py names the spec in lower case", "bench10", "BENCH10")}
         with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [STATUS_CASE]), \
                 mock.patch.object(bench, "DEFECTS", defects):
@@ -209,17 +199,23 @@ class Harness(Scratch):
         self.assertEqual(code, 0, out)
         self.assertIn("reader: ok", out)
 
+    def test_times_are_not_rounded_up_to_a_poll(self):
+        def took(seconds):
+            argv = [sys.executable, "-c", f"import time; time.sleep({seconds})"]
+            return bench.median([bench.launch([argv], self.tmp, dict(os.environ))["ns"] for _ in range(5)]) / 1e6
+        self.assertAlmostEqual(took(0.14) - took(0.12), 20, delta=10)
+
     def test_a_path_that_hangs_is_stopped_and_named(self):
         with mock.patch.object(bench, "LAUNCH_TIMEOUT", 0.2):
             with self.assertRaisesRegex(RuntimeError, "ran over 0.2 s"):
                 bench.launch([[sys.executable, "-c", "import time; time.sleep(30)"]], self.tmp, dict(os.environ))
 
     def test_a_matching_read_only_path_passes_the_check(self):
-        paths = dict(CURRENT, streamlined=bench.PATHS["python-streamlined"])
+        paths = dict(CURRENT, reader=bench.PATHS["rust"])
         with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [STATUS_CASE]):
             code, out = self.run_main(["--check"])
         self.assertEqual(code, 0, out)
-        self.assertIn("streamlined: ok", out)
+        self.assertIn("reader: ok", out)
 
     def test_launch_reports_output_exit_code_and_time(self):
         r = bench.launch([[sys.executable, "-c", "import sys; sys.stdout.write('hi'); sys.exit(3)"]], self.tmp,
@@ -363,28 +359,22 @@ class CheckScript(Scratch):
 
 class OffTheProductionPath(unittest.TestCase):
     def test_install_and_hooks_never_mention_the_rust_binary(self):
-        pattern = re.compile(r"target/|cargo|release/jig|bin/jig|bench-(status|next|pre-tool)|bench_py")
+        pattern = re.compile(r"target/|cargo|release/jig|bin/jig|bench-pre-tool")
         for name in ("install.sh", os.path.join("hooks", "hooks.json")):
             with open(os.path.join(CORE, name)) as f:
                 self.assertIsNone(pattern.search(f.read()), name)
 
 
 @unittest.skipUnless(shutil.which("cargo"), "cargo not installed")
-class ThreeWay(Scratch):
-    """The real three paths, end to end: what the ticket's acceptance criteria ask for."""
+class RealPaths(Scratch):
+    """The real paths, end to end."""
 
-    def test_check_finds_all_three_paths_agree_on_every_case(self):
+    def test_check_finds_the_paths_agree_on_every_case(self):
         r = subprocess.run([sys.executable, bench.__file__, "--check"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         for case in bench.CASES:
             for path in bench.PATHS:
-                flagged = case["name"] in bench.DEFECTS and path == "rust"
-                self.assertIn(f"{case['name']} | {path}: {'flagged' if flagged else 'ok'}", r.stdout)
-
-    def test_rust_names_the_step_that_is_really_next_where_drive_next_always_says_review(self):
-        r = subprocess.run([sys.executable, bench.__file__, "--check"], capture_output=True, text=True)
-        self.assertIn("next benchreviewed | python-current: ok", r.stdout)
-        self.assertIn("next benchreviewed | rust: flagged: fixes a known defect in python-current", r.stdout)
+                self.assertIn(f"{case['name']} | {path}: ok", r.stdout)
 
     def test_one_sample_times_every_path_and_writes_the_report(self):
         r = subprocess.run([sys.executable, bench.__file__, "--samples", "1", "--cold", "1", "--out", self.tmp],

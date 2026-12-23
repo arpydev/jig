@@ -1,3 +1,4 @@
+use super::{agents, session};
 use crate::runs;
 use serde_json::Value;
 use std::fs::{self, File};
@@ -7,14 +8,15 @@ use std::path::{Path, PathBuf};
 pub struct Locked {
     pub state: Value,
     pub lock: File,
-    path: PathBuf,
+    folder: PathBuf,
+    run: String,
 }
 
-fn write(path: &Path, state: &Value) -> io::Result<()> {
+pub fn replace(path: &Path, text: &str) -> io::Result<()> {
     let mut name = path.as_os_str().to_owned();
     name.push(".tmp");
     let mut file = File::create(&name)?;
-    file.write_all(serde_json::to_string_pretty(state)?.as_bytes())?;
+    file.write_all(text.as_bytes())?;
     file.sync_all()?;
     fs::rename(&name, path)
 }
@@ -32,12 +34,31 @@ impl Locked {
         Ok(Locked {
             state: runs::spec(folder, run)?,
             lock,
-            path: folder.join(format!("{run}-state.json")),
+            folder: folder.to_path_buf(),
+            run: run.to_string(),
         })
     }
 
+    fn file(&self, name: &str) -> PathBuf {
+        self.folder.join(format!("{}-{name}", self.run))
+    }
+
+    pub fn join(&mut self) -> Result<(), String> {
+        let state_file = self.file("state.json");
+        session::join(&mut self.state, &state_file)
+    }
+
+    fn write(&self, name: &str, text: &str) -> Result<(), String> {
+        let path = self.file(name);
+        replace(&path, text).map_err(|e| format!("can't save {}: {e}", path.display()))
+    }
+
     pub fn save(&self) -> Result<(), String> {
-        write(&self.path, &self.state)
-            .map_err(|e| format!("can't save {}: {e}", self.path.display()))
+        self.write("state.json", &format!("{:#}", self.state))
+    }
+
+    pub fn save_with_agents(&self) -> Result<(), String> {
+        self.write("agents.md", &agents::file(&self.run, &self.state))?;
+        self.save()
     }
 }

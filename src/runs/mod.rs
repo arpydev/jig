@@ -91,7 +91,19 @@ fn ticket_problem(state: &Value) -> Option<String> {
     if !state["phase"].as_str().is_some_and(|p| PHASES.contains(&p)) {
         return Some("has no phase this jig knows".to_string());
     }
-    (!state["sessions"].is_array()).then(|| "has no sessions list".to_string())
+    if !state["sessions"].is_array() {
+        return Some("has no sessions list".to_string());
+    }
+    let missing_or =
+        |key: &str, fits: fn(&Value) -> bool| state[key].is_null() || fits(&state[key]);
+    if !missing_or("criteria", Value::is_string) {
+        return Some("has criteria that aren't text".to_string());
+    }
+    let lines = |value: &Value| {
+        let items = value.as_array();
+        items.is_some_and(|items| items.iter().all(Value::is_string))
+    };
+    (!missing_or("done", lines)).then(|| "has a done that isn't a list of text".to_string())
 }
 
 pub fn in_run_name(c: char) -> bool {

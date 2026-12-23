@@ -11,7 +11,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jig_binary  # noqa: E402
+
+CORE, setUpModule = jig_binary.CORE, jig_binary.setUpModule
 HOOKS = os.path.join(CORE, "hooks")
 SKILLS = os.path.join(CORE, "skills")
 STAGE = os.path.join(SKILLS, "implement", "scripts", "stage.py")
@@ -38,6 +41,7 @@ class Project(unittest.TestCase):
                          "runData": os.path.join(self.top, "run data"), "verifySkill": "verify-shop"}
         self.env = {k: v for k, v in os.environ.items() if k not in SESSION_VARS}
         self.env.update(HOME=self.top, CLAUDE_HOME=self.home, CLAUDECODE="1", TMPDIR=os.path.join(self.top, "tmp"),
+                        JIG_BIN_DIR=jig_binary.FOLDER,
                         WORKFLOW_CORE=os.path.join(self.top, "no core"), JIG_RUNS_ROOT=os.path.join(self.top, "none"),
                         GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
         os.makedirs(self.env["TMPDIR"])
@@ -357,10 +361,8 @@ class ClaudeHome(Project):
     def test_the_ticket_brief_runs_as_printed_from_a_custom_home(self):
         installed = os.path.join(self.home, "skills", "implement", "scripts", "stage.py")
         self.ok(installed, "start", "7", "--session", "s1")
-        with open(os.path.join(SKILLS, "implement", "references", "handoff.md")) as f:
-            headings = [line for line in f if line.startswith("## ")]
         with open(os.path.join(self.runs, "7-handoff.md"), "w") as f:
-            f.write("# 7 handoff: next is grill\n\n" + "\n".join(headings))
+            f.write("# 7 handoff: next is grill\n\n## Decisions\n\n## Open questions\n")
         command = self.generated(self.ok(installed, "check", "7"), "stage.py")
         self.assertIn(self.home, command)
         self.assertIn("grill phase", self.sh(command, JIG_SESSION_ID="s2"))

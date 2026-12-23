@@ -9,6 +9,7 @@ import threading
 import time
 import unittest
 
+import jig_binary
 import test_codex_guard
 from test_codex_guard import SCRIPT
 
@@ -68,11 +69,13 @@ class CodexLimits(test_codex_guard.GuardBase):
         self.git("worktree", "add", "-q", "../linked", "-b", "topic")
         linked = self.root / "linked"
         env = {key: value for key, value in self.env.items() if key != "CLAUDECODE"}
+        env["JIG_BIN_DIR"] = jig_binary.FOLDER
 
         def stage(*args):
             return subprocess.run(["python3", STAGE, *args, "--session", "parent"], cwd=linked, env=env,
                                   capture_output=True, text=True)
 
+        jig_binary.setUpModule()
         started = stage("start", "ex")
         self.assertEqual(started.returncode, 0, started.stderr)
         state = self.runs / "ex-implement.json"
@@ -178,6 +181,17 @@ class CodexLimits(test_codex_guard.GuardBase):
         self.state(phase="build")
         for skip in ("review --session parent --to claude", "review --session parent --to codex"):
             self.assertIn("Unsupported workflow transition", self.denied(f"python3 {STAGE} advance ex {skip}"))
+
+    def test_only_the_owner_saves_what_is_done_from_its_worktree(self):
+        done = f"python3 {STAGE} done ex 'Domain layer - make test passes' {SESSION}"
+        self.state(phase="build")
+        self.assertEqual(self.call(done), {})
+        for refused in (f"python3 {STAGE} done ex {SESSION}", f"python3 {STAGE} done ex a b {SESSION}",
+                        f"python3 {STAGE} done ex a --session other", f"python3 {STAGE} criteria ex a.md {SESSION}"):
+            self.assertIn("Unsupported workflow transition", self.denied(refused))
+        for owner in ({"worktree": str(self.root / "linked")}, {"host": "claude"}):
+            self.state(phase="build", owner=owner)
+            self.assertIn("Unsupported workflow transition", self.denied(done))
 
     def test_a_worker_transcript_is_not_the_developer_session(self):
         for marker in ("agent_id", "agent_nickname"):

@@ -267,6 +267,7 @@ class Skipped(Released):
     def assert_skipped(self, words):
         out = self.sh("install.sh")
         self.assertRegex(out, rf"binary    .*{words}")
+        self.assertIn("The implement and implement-spec skills need it", out)
         self.assertFalse(os.path.lexists(self.jig))
         self.assert_rest_installed()
         return out
