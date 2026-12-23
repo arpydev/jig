@@ -61,6 +61,17 @@ echo "Release $next (last: ${last:-none})"
 echo
 echo "$notes"
 echo
+
+needs_jig="$(g grep -lF -e '"--needs"' HEAD -- skills | sed 's/^HEAD://' || true)"
+if [ -n "$needs_jig" ]; then
+  verdict="is refused"
+  [ "$dry" = 0 ] || verdict="would be refused"
+  echo "$next $verdict: these skills stop without the jig program, and releases don't carry it yet:" >&2
+  printf '%s\n' "$needs_jig" | sed 's/^/  /' >&2
+  echo "update.sh moves users to the newest tag, so tagging it would break those skills for them." >&2
+  echo "arpydev/jig#80 lifts this, by attaching the binaries to the release." >&2
+  [ "$dry" = 1 ] || exit 1
+fi
 [ "$dry" = 1 ] && exit 0
 
 if [ "$yes" = 0 ]; then

@@ -50,7 +50,7 @@ The Rust `schedule` module owns ticket eligibility, implementer slots and when s
 
 - `jig --needs <n>` runs a command only if the program is new enough. Both sides hold the number, and it goes up when the skills start to rely on something a released `jig` doesn't do. A program that is too old answers it with the usage text and exit 2, which is what one from before the flag does.
 - Python still writes the session marker and the agents file for the commands it keeps, so both languages render them until those commands move too. A test compares the two.
-- The skills reach a release only with, or after, one that carries the binary.
+- `release.sh` refuses to cut a release while a skill needs `jig`, until #80 attaches the binaries. A release made on GitHub's website skips that check: its tag is already out before any workflow runs.
 
 **Why:** a fallback would be a second scheduler, used only on the machines nobody tests.
 
