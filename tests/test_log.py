@@ -195,6 +195,16 @@ Skill: <the workflow skill running>
         self.assertIn("  - PreToolUse:Bash hook error: denied", result.stdout)
         self.assertIn("friction log rows: 1.", result.stdout)
 
+    def test_gaps_counts_only_the_friction_table(self):
+        self.start()
+        self.cli("add", "52", "Plan", "Tool failed", "Retry")
+        with self.log.open("a") as log:
+            log.write("| A lesson | A skill | A change |\n\n## Cost\n\n"
+                      "| Session | Turns |\n|---|---|\n| s1 | 4 |\n| s2 | 5 |\n")
+        transcript = self.repo / "session.jsonl"
+        transcript.write_text("")
+        self.assertIn("friction log rows: 1.", self.cli("gaps", "52", str(transcript)).stdout)
+
     def test_invalid_table_is_left_untouched(self):
         self.log.parent.mkdir(parents=True)
         for original in ("# No log", "## Friction log\n", "## Friction log\nNotes\n## Cost\n"):

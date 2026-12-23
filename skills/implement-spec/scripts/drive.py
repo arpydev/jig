@@ -68,11 +68,12 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
 The `jig` program decides which tickets start and what status and briefs say; those four commands join the session
 to the run and hand over to it. Without it, they and `start` stop and say how to install it.
 
-A tickets file is a JSON list of {"id", "title", "blockedBy": [ids], "touches": [paths]}.
+A tickets file is a JSON list of {"id", "title", "blockedBy": [ids], "touches": [paths], "criteria": count}.
 "touches" is the ticket's "Likely to touch" list; tickets whose paths overlap run one after the
 other, and a ticket with no paths runs alone. README.md and GLOSSARY.md don't count as an overlap:
 a conflict there goes to a merger. `tickets --check` warns about empty touches, a bare `tests` or
-`docs` folder, and the index files.
+`docs` folder, the index files, and more than six acceptance criteria ("criteria" is optional: how many the
+ticket lists).
 
 Files, all in <runData>/runs/: <spec>-state.json (the state), <spec>-agents.md (written from the
 state), <spec>-decisions.md (the decision log), <spec>-checks-<where>.log (full check output),
@@ -97,6 +98,7 @@ sys.path[:0] = [HERE, os.path.join(SKILLS, "retro", "scripts")]
 import jig  # noqa: E402
 import log as run_log  # noqa: E402
 import resolve  # noqa: E402
+import ticket_file  # noqa: E402
 from log import log_lock  # noqa: E402
 
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
@@ -238,49 +240,13 @@ class Run:
 
 # ---------- tickets ----------
 
-def read_tickets(path):
-    with open(path) as f:
-        try:
-            raw = json.load(f)
-        except json.JSONDecodeError as e:
-            fail(f"{path} is not valid JSON: {e}")
-    if not isinstance(raw, list) or not raw:
-        fail("a tickets file is a non-empty JSON list")
-    problems, tickets = [], {}
-    for t in raw:
-        tid = str(t.get("id", "")).strip()
-        if not tid or not str(t.get("title", "")).strip():
-            problems.append(f"every ticket needs an id and a title: {t}")
-            continue
-        if tid in tickets:
-            problems.append(f"ticket {tid} is listed twice")
-            continue
-        tickets[tid] = {"title": t["title"], "blockedBy": [str(b) for b in t.get("blockedBy", [])],
-                        "touches": [os.path.normpath(p) for p in t.get("touches", [])]}
-    for tid, t in tickets.items():
-        problems += [f"ticket {tid} is blocked by unknown ticket {b}" for b in t["blockedBy"] if b not in tickets]
-    if not problems:
-        seen, done = set(), set()
-
-        def visit(tid, path):
-            if tid in done:
-                return
-            if tid in seen:
-                problems.append(f"blocking cycle: {' -> '.join(path + [tid])}")
-                return
-            seen.add(tid)
-            for b in tickets[tid]["blockedBy"]:
-                visit(b, path + [tid])
-            done.add(tid)
-        for tid in tickets:
-            visit(tid, [])
-    if problems:
-        fail("tickets file not ready:\n- " + "\n- ".join(dict.fromkeys(problems)))
-    return tickets
+def tickets_or_fail(read, *args):
+    try:
+        return read(*args)
+    except ValueError as e:
+        fail(str(e))
 
 
-SHARED_FOLDERS = ("tests", "docs")
-INDEX_FILES = ("README.md", "GLOSSARY.md")
 NOTE_KINDS = {"pr": "Draft PR", "agreed": "Agreed with the developer", "open": "Open items",
               "ships": "Ships with"}
 
@@ -346,27 +312,13 @@ def start_friction_log(run, sessions):
         run_log.start(path, run.spec, os.path.basename(run.main), ", ".join(sessions), "implement-spec")
 
 
-def ticket_warnings(tickets, root):
-    out = []
-    for tid, t in tickets.items():
-        if not t["touches"]:
-            out.append(f"ticket {tid} has no touches, so it runs alone: map its areas to folders")
-        out += [f"ticket {tid} touches {p}, which isn't a path in the repository: map the area to a folder"
-                for p in t["touches"] if not os.path.exists(os.path.join(root, p))]
-        out += [f"ticket {tid} touches the whole {p} folder, so it runs after every other ticket that does: "
-                f"list the specific files instead" for p in t["touches"] if p in SHARED_FOLDERS]
-        out += [f"ticket {tid} touches {p}, a shared index file: it doesn't hold tickets apart, and a conflict "
-                f"there goes to a merger" for p in t["touches"] if p in INDEX_FILES]
-    return out
-
-
 def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
     if boot and accept:
         fail("--bootstrap and --accept-base-failure don't go together: bootstrap already skips the base check")
     jig.require(run.repo)
     if os.path.exists(run.state_path):
         fail(f"run {run.spec} already started; `drive.py status {run.spec}` shows where it stands")
-    tickets = read_tickets(tickets_file)
+    tickets = tickets_or_fail(ticket_file.read, tickets_file)
     if boot and boot not in tickets:
         fail(f"--bootstrap {boot}: no such ticket in {tickets_file}")
     if boot and tickets[boot]["blockedBy"]:
@@ -970,9 +922,9 @@ def main(argv):
     c.add_argument("--reason", required=True)
     args = p.parse_args(argv, argparse.Namespace(after_dashes=argv[4:] if argv[3:4] == ["--"] else []))
     if args.cmd == "tickets":
-        tickets = read_tickets(args.check)
         root = git("rev-parse", "--show-toplevel", cwd=repo, check=False).stdout.strip() or repo
-        for w in ticket_warnings(tickets, root):
+        tickets, warnings = tickets_or_fail(ticket_file.check, args.check, root)
+        for w in warnings:
             print(f"warning: {w}")
         print(f"ok: {len(tickets)} tickets")
         return

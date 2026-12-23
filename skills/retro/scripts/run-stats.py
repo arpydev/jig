@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Run the retro's reports for one run, oldest session first.
 
-Usage: python3 -I run-stats.py <runData> <run> <session id or .jsonl>[=<phase>] [...]
+Usage: python3 -I run-stats.py <runData> <run> [<session id or .jsonl>[=<phase>] ...]
 
+With no sessions, it takes them from `sessions` in <runData>/runs/<run>-state.json, which a spec run keeps.
 A `=<phase>` label reaches only cost.py, which uses it for a run with no state file.
 """
 
+import json
 from pathlib import Path
 import sys
 
@@ -13,6 +15,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cost  # noqa: E402
 import lookups  # noqa: E402
 import timing  # noqa: E402
+
+
+def sessions_of(run_data, run):
+    path = run_data / "runs" / f"{run}-state.json"
+    try:
+        sessions = json.loads(path.read_text(encoding="utf-8"))["sessions"]
+    except (OSError, ValueError, KeyError, TypeError):
+        sessions = None
+    if not sessions:
+        sys.exit(f"No sessions to read in {path}: pass the session ids or transcript paths")
+    return sessions
 
 
 def without_phase(session):
@@ -76,13 +89,14 @@ def report_pruning(run_data, run):
 
 
 def main(argv):
-    if len(argv) < 3:
-        sys.exit("Usage: run-stats.py <runData> <run> <session id or .jsonl> [...]")
+    if len(argv) < 2:
+        sys.exit("Usage: run-stats.py <runData> <run> [<session id or .jsonl> ...]")
     for arg in argv:
         if arg.startswith("--"):
             sys.exit(f"Unexpected option: {arg}")
-    run_stats(argv)
-    report_pruning(Path(argv[0]).expanduser(), argv[1])
+    run_data = Path(argv[0]).expanduser()
+    run_stats(argv if argv[2:] else [*argv, *sessions_of(run_data, argv[1])])
+    report_pruning(run_data, argv[1])
 
 
 if __name__ == "__main__":

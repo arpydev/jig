@@ -50,7 +50,7 @@ Before the retro itself, for runs that changed code:
 
 When both run, start them together, since neither needs the other's result. Their findings join the retro candidates below. The grader's "what would most have improved this run" line is a candidate like any friction entry.
 
-For every run, including runs without code changes, collect the stats once. This can run alongside the grader. Pass all sessions from the friction log's `Sessions:` line, oldest first, and save the output for the steps below.
+For every run, including runs without code changes, collect the stats once. This can run alongside the grader. For a spec run, leave the sessions out: the command reads them from the run's state file. For any other run, pass all sessions from the friction log's `Sessions:` line, oldest first. Save the output for the steps below.
 
 ```sh
 python3 -I ~/.claude/skills/retro/scripts/run-stats.py <runData> <run> <session ids or transcript paths…> > <scratchpad>/<run>-stats.txt

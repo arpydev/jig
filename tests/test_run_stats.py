@@ -163,8 +163,29 @@ class RunStatsTest(unittest.TestCase):
                 self.assertFalse((self.project / "other").exists())
                 self.assertIn("Unexpected option", failed.stderr)
 
-    def test_requires_a_session(self):
-        failed = self.cli("run-stats.py", "data", "example", check=False)
+    def test_without_sessions_they_come_from_the_run_state(self):
+        (self.project / "data/runs/example-state.json").write_text(
+            json.dumps({"sessions": ["first", "second"]})
+        )
+        found = self.cli("run-stats.py", "data", "example").stdout
+        self.assertIn("| first | unlabelled |", found)
+        self.assertIn("| second | unlabelled |", found)
+
+    def test_without_sessions_or_a_usable_state_it_stops(self):
+        state = self.project / "data/runs/example-state.json"
+        for content in (None, "{}", '{"sessions": []}', "[]", "not json"):
+            with self.subTest(content=content):
+                if content is not None:
+                    state.write_text(content)
+                failed = self.cli("run-stats.py", "data", "example", check=False)
+                self.assertEqual(failed.returncode, 1)
+                self.assertIn("example-state.json", failed.stderr)
+                self.assertIn("pass the session ids", failed.stderr)
+                self.assertNotIn("Traceback", failed.stderr)
+                self.assertEqual(failed.stdout, "")
+
+    def test_requires_a_run(self):
+        failed = self.cli("run-stats.py", "data", check=False)
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn("Usage: run-stats.py", failed.stderr)
 

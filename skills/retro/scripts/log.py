@@ -64,11 +64,8 @@ Skill: {skill}
     return True
 
 
-def add(path, args):
-    if not path.exists():
-        raise ValueError(f"missing log, run log.py start {args.run} first")
-    with path.open(encoding="utf-8", newline="") as log:
-        lines = log.readlines()
+def friction_table(path, lines):
+    """(first row, line after the last row) of the friction table, as indexes into the log's lines."""
     header = HEADER.splitlines()
     for offset, line in enumerate(lines):
         if line.strip() == header[0]:
@@ -77,9 +74,19 @@ def add(path, args):
                 break
     else:
         raise ValueError(f"missing or invalid friction table in {path}")
-    newline = "\r\n" if line.endswith("\r\n") else "\n"
-    while index < len(lines) and lines[index].startswith("|"):
-        index += 1
+    end = index
+    while end < len(lines) and lines[end].startswith("|"):
+        end += 1
+    return index, end
+
+
+def add(path, args):
+    if not path.exists():
+        raise ValueError(f"missing log, run log.py start {args.run} first")
+    with path.open(encoding="utf-8", newline="") as log:
+        lines = log.readlines()
+    first, index = friction_table(path, lines)
+    newline = "\r\n" if lines[first - 2].endswith("\r\n") else "\n"
     if not lines[index - 1].endswith("\n"):
         lines[index - 1] += newline
     fields = (args.step, args.type, args.what, args.cost)
@@ -121,8 +128,8 @@ def gaps(path, transcripts):
     """Lines for each errored tool result in the transcripts, then how many rows the friction log holds."""
     rows = 0
     if Path(path).is_file():
-        rows = sum(1 for row in Path(path).read_text(encoding="utf-8").splitlines()
-                   if row.startswith("| ") and not row.startswith(("| Step", "| Lesson")))
+        first, end = friction_table(path, Path(path).read_text(encoding="utf-8").splitlines())
+        rows = end - first
     out = [f"{len(found)} errored tool result(s) in {name}" for name, found in
            ((Path(t).name, stalls(t)) for t in transcripts)]
     out += [f"  - {s}" for t in transcripts for s in stalls(t)]
