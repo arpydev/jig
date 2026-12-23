@@ -16,6 +16,11 @@ CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 spec = importlib.util.spec_from_file_location("bench", os.path.join(CORE, "scripts", "bench.py"))
 bench = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bench)
+needs_jig = unittest.skipUnless(shutil.which("cargo"), "cargo not installed")
+
+
+def setUpModule():
+    bench.build_rust()
 
 
 class Scratch(unittest.TestCase):
@@ -47,6 +52,7 @@ class Fixtures(Scratch):
         self.assertTrue({"merged", "pending", "running", "pass", "issues", "conflict", "blocked"} <= statuses, statuses)
 
 
+@needs_jig
 class Inventory(Scratch):
     """What today's Python paths write when they only read: pinned, so the contradiction stays visible."""
 
@@ -71,24 +77,15 @@ class Inventory(Scratch):
 
 
 class StageGuard(Scratch):
-
-    def run_path(self, argv, implement="active", stdin=None):
-        bench.setup_repo(self.root, implement)
-        shutil.rmtree(self.home)
-        os.makedirs(self.home)
-        before = bench.snapshot(self.root, self.home)
-        env = dict(bench.base_env(self.home), CLAUDE_CODE_SESSION_ID="bench-session")
-        r = subprocess.run([sys.executable, *argv], cwd=self.root, env=env, input=stdin, capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        return r.stdout, bench.changed(before, bench.snapshot(self.root, self.home))
-
-
     def test_stage_over_ls_is_a_deny_so_the_deny_case_is_really_exercised(self):
-        out, _ = self.run_path([bench.STAGE_GUARD], "over", bench.event_text("ls", self.root))
-        decision = json.loads(out)["hookSpecificOutput"]
+        bench.setup_repo(self.root, "over")
+        env = dict(bench.base_env(self.home), CLAUDE_CODE_SESSION_ID="bench-session")
+        r = subprocess.run([sys.executable, bench.STAGE_GUARD], cwd=self.root, env=env,
+                           input=bench.event_text("ls", self.root), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        decision = json.loads(r.stdout)["hookSpecificOutput"]
         self.assertEqual(decision["permissionDecision"], "deny")
         self.assertTrue(decision["permissionDecisionReason"].startswith("stage-guard: this session's stage is over"))
-
 
 
 STATUS_CASE = {"name": "status bench10", "kind": "status", "spec": "bench10", "implement": "active"}
@@ -108,6 +105,7 @@ class Harness(Scratch):
             bench.main(argv)
         return exit_.exception.code, out.getvalue()
 
+    @needs_jig
     def test_a_path_whose_output_differs_is_refused_and_never_timed(self):
         paths = dict(CURRENT, fake=fake_path("print('x')"))
         with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [STATUS_CASE]):
@@ -123,6 +121,7 @@ class Harness(Scratch):
         self.assertEqual(rows["fake"]["warm"], [])
         self.assertEqual(len(rows["python-current"]["warm"]), 1)
 
+    @needs_jig
     def test_a_path_that_writes_is_refused_even_when_its_output_matches(self):
         paths = dict(CURRENT, writer=bench.PATHS["python-current"])
         with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [STATUS_CASE]):
@@ -170,6 +169,7 @@ class Harness(Scratch):
         self.assertFalse(bench.same_decision(ref, deny(reason, "allow")))
         self.assertFalse(bench.same_decision(ref, ""))
 
+    @needs_jig
     def test_a_path_that_differs_only_by_fixing_a_flagged_defect_is_flagged_and_timed(self):
         rewrite = ("import subprocess, sys; out = subprocess.run([%r, 'status', 'bench10'], "
                    "capture_output=True, text=True).stdout; print(out.replace('bench10', %r), end='')")
@@ -199,17 +199,16 @@ class Harness(Scratch):
         self.assertEqual(code, 0, out)
         self.assertIn("reader: ok", out)
 
-    def test_times_are_not_rounded_up_to_a_poll(self):
-        def took(seconds):
-            argv = [sys.executable, "-c", f"import time; time.sleep({seconds})"]
-            return bench.median([bench.launch([argv], self.tmp, dict(os.environ))["ns"] for _ in range(5)]) / 1e6
-        self.assertAlmostEqual(took(0.14) - took(0.12), 20, delta=10)
+    def test_a_run_is_waited_for_without_polling_which_would_round_its_time_up(self):
+        with mock.patch("time.sleep", side_effect=AssertionError("launch polls")):
+            bench.launch([[sys.executable, "-c", "import time; time.sleep(0.2)"]], self.tmp, dict(os.environ))
 
     def test_a_path_that_hangs_is_stopped_and_named(self):
         with mock.patch.object(bench, "LAUNCH_TIMEOUT", 0.2):
             with self.assertRaisesRegex(RuntimeError, "ran over 0.2 s"):
                 bench.launch([[sys.executable, "-c", "import time; time.sleep(30)"]], self.tmp, dict(os.environ))
 
+    @needs_jig
     def test_a_matching_read_only_path_passes_the_check(self):
         paths = dict(CURRENT, reader=bench.PATHS["rust"])
         with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [STATUS_CASE]):
@@ -365,7 +364,7 @@ class OffTheProductionPath(unittest.TestCase):
                 self.assertIsNone(pattern.search(f.read()), name)
 
 
-@unittest.skipUnless(shutil.which("cargo"), "cargo not installed")
+@needs_jig
 class RealPaths(Scratch):
     """The real paths, end to end."""
 
