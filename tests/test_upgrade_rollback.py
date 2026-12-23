@@ -3,13 +3,36 @@ import json
 import os
 import sys
 import unittest
+from contextlib import contextmanager
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import legacy_install  # noqa: E402
-from legacy_install import NEW, OLD, Legacy, read, write  # noqa: E402
+from legacy_install import NEW, OLD, Legacy, read, run, write  # noqa: E402
 
 setUpModule = legacy_install.release_this_checkout
 NEW_HOOK = "brevity-guard.py"
+OUTSIDER = """import os, runpy, sys
+fchown = os.fchown
+def own_group_only(file, user, group):
+    if group != os.getgid():
+        raise PermissionError(1, "Operation not permitted")
+    fchown(file, user, group)
+os.fchown = own_group_only
+if "--unaware" in sys.argv:
+    sys.argv.remove("--unaware")
+else:
+    os.getgroups = lambda: [os.getgid()]
+if "--die" in sys.argv:
+    sys.argv.remove("--die")
+    replace = os.replace
+    def last(source, target):
+        replace(source, target)
+        if target.endswith("settings.json"):
+            os._exit(137)
+    os.replace = last
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
 
 
 class Rollback(Legacy):
@@ -31,6 +54,88 @@ class Rollback(Legacy):
         self.assertNotEqual(self.git(self.core, "branch", "--show-current"), "mine\n")
         self.upgraded("rollback")
         self.assertEqual(self.git(self.core, "branch", "--show-current"), "mine\n")
+
+    @contextmanager
+    def main_in_another_worktree(self):
+        self.git(self.core, "branch", "-f", "main", "HEAD")
+        self.git(self.core, "checkout", "-q", "main")
+        self.upgraded("apply")
+        other = os.path.join(self.user, "other")
+        self.git(self.core, "worktree", "add", "-q", other, "main")
+        yield
+        self.git(self.core, "worktree", "remove", other)
+
+    def test_a_branch_checked_out_elsewhere_does_not_stop_it(self):
+        back = f"git -C {self.core} checkout main"
+        with self.main_in_another_worktree():
+            out = self.upgraded("rollback")
+            self.assertIn(back, out)
+            self.assertEqual((self.version(), self.git(self.core, "branch", "--show-current")), (OLD, ""))
+            self.assert_guarded()
+        run(["sh", "-c", back], self.env)
+        self.assertEqual(self.git(self.core, "branch", "--show-current"), "main\n")
+
+    def test_a_branch_that_has_moved_since_is_left_and_named(self):
+        self.git(self.core, "checkout", "-q", "-b", "mine")
+        self.upgraded("apply")
+        self.git(self.core, "branch", "-f", "mine", NEW)
+        self.assertIn(f"git -C {self.core} checkout mine", self.upgraded("rollback"))
+        self.assertEqual(self.version(), OLD)
+
+    def test_it_names_no_branch_when_there_is_none_to_return_to(self):
+        self.upgraded("apply")
+        self.assertNotIn("checkout", self.upgraded("rollback"))
+        self.git(self.core, "checkout", "-q", "-b", "mine")
+        self.upgraded("apply")
+        self.git(self.core, "branch", "-q", "-D", "mine")
+        self.assertNotIn("checkout", self.upgraded("rollback"))
+
+    def groups(self):
+        others = [g for g in os.getgroups() if g != os.getgid()]
+        if not others:
+            self.skipTest("this user is in one group only")
+        return others[0]
+
+    def test_a_settings_file_keeps_its_group(self):
+        group, path = self.groups(), self.path("settings.json")
+        os.chown(path, -1, group)
+        os.chmod(path, 0o640)
+        for command in ("apply", "rollback"):
+            self.upgraded(command)
+            info = os.stat(path)
+            self.assertEqual((info.st_gid, info.st_mode & 0o777), (group, 0o640), command)
+
+    def as_outsider(self, *args):
+        """Run a command as someone who isn't in the settings file's group, so can't give it to a new file."""
+        script = os.path.join(self.user, "tools", "outsider.py")
+        write(script, OUTSIDER)
+        return run([sys.executable, script, self.script, *args], self.env, self.user, check=False)
+
+    def test_a_group_it_cannot_set_never_lets_more_people_in(self):
+        group, path = self.groups(), self.path("settings.json")
+        before = self.settings()
+        for old, new in ((0o640, 0o600), (0o604, 0o600), (0o664, 0o644), (0o600, 0o600)):
+            with self.subTest(mode=oct(old)):
+                os.chown(path, -1, group)
+                os.chmod(path, old)
+                r = self.as_outsider("--die", "apply")
+                self.assertEqual(r.returncode, 137, r.stdout + r.stderr)
+                self.assertEqual(os.stat(path).st_mode & 0o777, new)
+                for command in ("apply", "rollback"):
+                    r = self.as_outsider(command)
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                    self.assertEqual(os.stat(path).st_mode & 0o777, new, command)
+                    self.assertNotIn("kept ", r.stdout)
+                self.assertEqual(self.settings(), before)
+
+    def test_a_group_refused_only_on_writing_never_lets_more_people_in(self):
+        path = self.path("settings.json")
+        os.chown(path, -1, self.groups())
+        os.chmod(path, 0o640)
+        for command in ("apply", "rollback"):
+            r = self.as_outsider("--unaware", command)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600, command)
 
     def test_it_keeps_what_the_user_changed_since(self):
         self.upgraded("apply")

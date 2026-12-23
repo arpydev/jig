@@ -156,7 +156,8 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 - The preview is that list, so it can't differ from what `apply` does. A second description of what the installer writes would drift from it.
 - It is Python, standard library only, and taken from the new tag: v1.9.0 users have neither it nor `jig`.
-- A retry goes on only over files that are as they were before or after its own change. Rollback merges, so an edit made since stays.
+- A retry goes on only over files that are as they were before or after its own change. Rollback merges, so an edit made since stays. A hook the upgrade added is the exception: it goes with its file whatever was edited, since a prompt hook with no file blocks every prompt.
+- An active run stops a retry as well as a new upgrade, but never a rollback from part-way, which is the way out.
 - It starts only from v1.9.0, the one release it is tested from. Packs stay at their commit, since a rollback couldn't undo a pull safely.
 - `update.sh` still works from v1.9.0, with no backup.
 

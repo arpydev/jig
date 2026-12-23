@@ -7,14 +7,14 @@ import sys
 import tempfile
 from collections import namedtuple
 
-from upgrade_files import FILES, Stop, bytes_of, git, keep, managed, run, text_of
+from upgrade_files import FILES, Stop, bytes_of, git, keep, managed, mode_in_place_of, run, text_of
 
 Site = namedtuple("Site", "home core packs")
 Site.__doc__ = "One installation: the Claude home, the core as its links spell it, and the packs it lists."
 
 
-def pack_args(site):
-    return [arg for pack in site.packs for arg in ("--pack", pack)]
+def pack_args(packs):
+    return [arg for pack in packs for arg in ("--pack", pack)]
 
 
 def bin_folder():
@@ -72,7 +72,7 @@ class Stage:
         return text.replace(self.root, "")
 
     def install(self, to):
-        r = run(["bash", f"{self.core}/install.sh", "--no-binary", *pack_args(self.site)], **self.env)
+        r = run(["bash", f"{self.core}/install.sh", "--no-binary", *pack_args(self.site.packs)], **self.env)
         clash = [self.real(line) for line in r.stdout.splitlines() if line.startswith("CONFLICT")]
         if clash:
             raise Stop(f"your own files are in the way of {to}. Move each one, then try again:\n  " + "\n  ".join(clash))
@@ -96,7 +96,8 @@ class Stage:
             if new and "link" in new:
                 new = {"link": self.real(new["link"])}
             elif new and path in FILES:
-                new = settled(old, bytes_of(self.real(text_of(contents[new["file"]]))), new["mode"], blobs)
+                mode = mode_in_place_of(os.path.join(self.site.home, path), old["mode"]) if old else new["mode"]
+                new = settled(old, bytes_of(self.real(text_of(contents[new["file"]]))), mode, blobs)
             elif new:
                 new = old
             if new != old:
@@ -105,10 +106,17 @@ class Stage:
 
 
 def settled(old, data, mode, blobs):
-    """A settings file's new state: its old permissions, and no change at all when only the JSON layout differs."""
-    if old and data[:1] in (b"[", b"{") and json.loads(blobs[old["file"]] or "null") == json.loads(data):
+    """A settings file's new state, which is no change at all when only the JSON layout differs."""
+    if old and same(blobs[old["file"]], data):
         return old
-    return {"file": keep(data, blobs), "mode": old["mode"] if old else mode}
+    return {"file": keep(data, blobs), "mode": mode}
+
+
+def same(old, new):
+    try:
+        return old == new or json.loads(old) == json.loads(new)
+    except ValueError:
+        return False
 
 
 def rehearse(site, to, blobs):

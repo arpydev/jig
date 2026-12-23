@@ -62,7 +62,7 @@ A pack is optional. To add one, run both commands with `--pack <pack folder>`.
 
 `install.sh` links the core's skills, agents and hooks, and each pack's, into `~/.claude`. It registers the hooks listed in each `hooks/hooks.json` in `settings.json` (the core's are `context-guard`, `brevity-guard` (which, when Claude's last closing message ran over 150 words outside code blocks, reminds it on the next prompt to keep reports to the checkpoint report's shape), `zsh-guard`, `inline-guard` (which denies a program written inline, such as a heredoc fed to `python3 -`, so files change through the Edit tool and reads run committed scripts), `git-guard` (which, among its git rules, denies a push in a workflow repository until `setup-workflow/scripts/checks.py` has recorded that HEAD's tree passed the repository's `checks`, and asks before a new branch in a repository's main checkout rather than a worktree), `outbound-guard` (whose public-push check denies a push to a public repository that adds a word from a pack's `outbound-denylist.txt` (a line starting with `=` matches only in its exact case, for a name that is also a common word), and whose brevity check denies a pull request body over 150 words outside code blocks or one with a "Generated with Claude" footer), `docs-guard`, `comment-guard` (which denies a Write or Edit that adds a comment line to code, in any repository, using the same parser as the `comments` ratchet rule), a skills-check reminder on every prompt, `tidy` (which at session start says when the repository is off its default branch or holds merged branches and worktrees, for `hooks/tidy.py --apply` to remove), and `update-check`, which at session start links and registers anything added to the core or a pack since the last install, links the session repository's `projectSkills`, and tells you when a newer release is out), adds an import of `preferences.md` to `~/.claude/CLAUDE.md`, and asks once whether you own the core. Answer yes only if you maintain your own copy of Jig: the retro then proposes edits to it, rather than drafting an issue for its maintainer. It is safe to rerun. Anything already in the way is reported as a conflict and left alone. With `--backup`, it is moved to `skills-backup/`, `agents-backup/` or `hooks-backup/` in `~/.claude` and the link is made; nothing is deleted. A skill that both the core and a pack have is linked from the core.
 
-The last step installs the `jig` program in `~/.jig/bin`. The `implement` and `implement-spec` skills need it: it decides which tickets start, and builds each run's status and each session's brief. Without it, or with one that is too old, they stop and say how to install it. A line starting `binary` says why it was not installed. Releases after v1.9.0 carry it for Linux on x86_64 and arm64 only. On macOS the installer says there is none yet and how to build it: install Rust, then run `cargo build --release` and copy `target/release/jig` to `~/.jig/bin/jig`. Do the same on a checkout that is not a release. `--no-binary` leaves that step out.
+The last step installs the `jig` program in `~/.jig/bin`. The `implement` and `implement-spec` skills need it: it decides which tickets start, checks and merges them, and builds each run's status and each session's brief. Without it, or with one that is too old, they stop and say how to install it. A line starting `binary` says why it was not installed. Releases after v1.9.0 carry it for Linux on x86_64 and arm64 only. On macOS the installer says there is none yet and how to build it: install Rust, then run `cargo build --release` and copy `target/release/jig` to `~/.jig/bin/jig`. Do the same on a checkout that is not a release. `--no-binary` leaves that step out.
 
 Start a new Claude Code session afterwards so the skills load.
 
@@ -335,13 +335,13 @@ git -C "$JIG" archive "$NEW" scripts | tar -x -C ~/.jig/upgrade --strip-componen
 echo "Upgrade scripts from $NEW are in ~/.jig/upgrade"
 ```
 
-**2. Preview.** Finish your runs and close other Claude Code sessions first.
+**2. Preview.** Finish your runs and close other Claude Code sessions first. The script stops for an unfinished run in `~/.jig/runs`, or anywhere a session's record in `~/.claude/run-sessions/` points. If a project's `runData` (in its `.claude/workflow.json`) is outside `~/.jig/runs`, look in its `runs/` folder yourself: a run is unfinished if its `-implement.json` file has no `finished` date, or its `-state.json` file has a step still `pending` (other than `explore`).
 
 ```bash
 python3 -I ~/.jig/upgrade/upgrade.py preview
 ```
 
-It lists each link and file it would `add`, `change` or `remove`, each hook registration that changes in `settings.json`, what happens to the `jig` program, and where the backup goes. It ends with `Nothing was changed.` Read it, or show it to the developer, before going on.
+It lists each link and file it would `add`, `change` or `remove`, each hook registration that changes in `settings.json`, what happens to the `jig` program, and where the backup goes. If your clone of Jig is on a branch, a `leave` line says that the upgrade takes it off that branch and onto the release tag. If you own the core, that means you are no longer on `main`: once the upgrade is done, run `git checkout main` in the clone, then `./update.sh`. After that, `rollback` may ask you to check out the release tag first. The preview ends with `Nothing was changed.` Read it, or show it to the developer, before going on.
 
 **3. Apply.**
 
@@ -368,10 +368,15 @@ Expect the new version and `Guards registered and replayed.` Then start a new Cl
 | A run is not finished, or can't be read | Finish the run. If you have given up on it, move the file it names to another folder. |
 | It starts only from v1.9.0 | Check out v1.9.0 and run its `install.sh`, as the message shows. |
 | The core has uncommitted changes, or a file git doesn't track is in the way | Stash or move them. |
-| The v1.9.0 install is incomplete, or the guards fail their check | Run the `install.sh` command it prints. This is how a broken old installer shows up. |
+| The v1.9.0 install is incomplete | Run the `install.sh` command it prints. This is how a broken old installer shows up. |
+| The guards fail their check | Read the `FAIL` lines. If one names `disableAllHooks`, take that setting out of `settings.json`, since no guard runs while it is on. If one names an entry or a link, run the `install.sh` command it prints. Then run the same step again. |
+| The hooks in `settings.json` are in a shape that can't be read | Fix it: each event is a list of groups, and each group's `hooks` is a list. |
+| The saved plan is damaged | `plan.json` in `upgrade-backup/` can't be read, so nothing can be finished or rolled back from it. Move `upgrade-backup/` away and run `doctor.py`. To go back by hand, run `git checkout v1.9.0` in the clone of Jig, then its `install.sh` with a `--pack <folder>` for each pack. |
 | Your own files are in the way | Move each one it names. |
 
-If it stops part-way, or is interrupted, it prints two commands: one finishes the upgrade, the other goes back. If a file changed in between, only going back is allowed, and it keeps your change.
+If it stops part-way, or is interrupted, it prints two commands: one finishes the upgrade, the other goes back. If a file changed in between, only going back is allowed, and it keeps your change. An upgrade that stopped part-way won't be finished while a run is active, but going back is allowed even then, as the way out.
+
+If you can't give a file its old group because you aren't in that group, the new `settings.json` gets your own group, and nobody can read it who couldn't before.
 
 **5. Go back.** Only if you need to:
 
@@ -379,7 +384,7 @@ If it stops part-way, or is interrupted, it prints two commands: one finishes th
 python3 -I ~/.claude/upgrade-backup/upgrade.py rollback
 ```
 
-It puts back v1.9.0 and the files the upgrade changed, then runs v1.9.0's `doctor.py`. What you changed since stays: in a file you edited, only the upgrade's own change comes out. It ends with `Rolled back to v1.9.0`. Start a new session afterwards. Once you are happy with the new version, you can delete `upgrade-backup/`, which holds a copy of your `settings.json`, and `~/.jig/upgrade`.
+It puts back v1.9.0 and the files the upgrade changed, then runs v1.9.0's `doctor.py`. What you changed since stays: in a file you edited, only the upgrade's own change comes out. A hook the upgrade added goes with its file, even if you edited its entry in `settings.json`; if you put your own file in its place, both stay. If the branch your clone was on has moved, or another worktree has it checked out, the clone stays on v1.9.0's commit without it, and the script prints the command to get back on it. It ends with `Rolled back to v1.9.0`. Start a new session afterwards. Once you are happy with the new version, you can delete `upgrade-backup/`, which holds a copy of your `settings.json`, and `~/.jig/upgrade`.
 
 ### Repair
 
@@ -393,7 +398,7 @@ It also removes the `jig` program from `~/.jig/bin` (or `JIG_BIN_DIR`) if `insta
 
 ## Jig 2.0 (unreleased)
 
-Nothing here is in a release, so do not rely on it. The `jig` commands are built and tested in the repository, and releases after v1.9.0 are published with the program attached; v1.9.0 and earlier have none for `install.sh` to install. The `implement` and `implement-spec` skills call it for claims, reports, checks, status and briefs, and stop without it. Each entry's issue will write the real section when it ships, replacing the entry.
+Nothing here is in a release, so do not rely on it. The `jig` commands are built and tested in the repository, and releases after v1.9.0 are published with the program attached; v1.9.0 and earlier have none for `install.sh` to install. The `implement` and `implement-spec` skills call it for claims, reports, checks, merges, status and briefs, and stop without it. Each entry's issue will write the real section when it ships, replacing the entry.
 
 - **`jig status`: read a run from any worktree (#73).** Will show an existing run from any of its worktrees and write nothing.
 - **`jig check`: run a pack's own check, in any language (#76).** A pack will list its checks and a project will pick the ones it uses. The contract and a walkthrough for pack authors are in [pack-checks.md](pack-checks.md).

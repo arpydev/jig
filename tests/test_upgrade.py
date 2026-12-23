@@ -68,7 +68,10 @@ class SafeStart(Legacy):
 
     def test_a_guard_that_fails_its_check_stops_it_before_a_write(self):
         self.change_settings(lambda s: s.update(disableAllHooks=True))
-        self.assertIn("disableAllHooks", self.refused("fail their check", "apply"))
+        out = self.refused("fail their check", "apply")
+        self.assertIn("FAIL      disableAllHooks is set", out)
+        self.assertIn(f"take disableAllHooks out of {self.path('settings.json')}", out)
+        self.assertIn(f"{self.core}/install.sh --pack {self.pack}", out)
 
     def test_settings_that_change_while_it_checks_stop_it_before_a_write(self):
         write(self.path("hooks", "mine.py"), f"""import json, sys
@@ -147,6 +150,18 @@ class Preview(Legacy):
         self.assertEqual(added, {f"python3 -I ~/.claude/hooks/{NEW_HOOK}"})
         self.assertEqual(re.findall(r"^ +([+-]) (.*)", out, re.M),
                          [("+", f"UserPromptSubmit (all): python3 -I ~/.claude/hooks/{NEW_HOOK} (timeout 10)")])
+
+    def test_it_says_a_core_on_a_branch_leaves_it_and_the_way_back_works(self):
+        self.assertNotIn("leave ", self.upgraded("preview"))
+        self.git(self.core, "branch", "-f", "main", OLD)
+        self.git(self.core, "checkout", "-q", "main")
+        write(self.path("workflow-core.json"), '{"owner": true}\n')
+        said = re.search(r"^  leave +main: .*stays on v9\.0\.0.* run (.*)$", self.upgraded("preview"), re.M)
+        self.upgraded("apply")
+        self.assertEqual(self.git(self.core, "branch", "--show-current"), "")
+        run(["sh", "-c", said[1]], self.env)
+        self.assertEqual((self.git(self.core, "branch", "--show-current"), self.version()), ("main\n", NEW))
+        self.assert_guarded()
 
     def test_it_never_prints_other_settings(self):
         self.assertNotIn("local-secret", self.upgraded("preview") + self.upgraded("apply"))

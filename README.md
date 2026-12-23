@@ -42,6 +42,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `scripts/upgrade.py` | What would moving a v1.9.0 install to a newer release change? `apply` does it with a backup and `rollback` undoes it: see [Upgrade from v1.9.0](docs/guide.md#upgrade-from-v190). |
 | `scripts/upgrade_rehearsal.py` | What does the new release's installer change on a copy of the install? Imported by `upgrade.py`, not run directly. |
 | `scripts/upgrade_files.py` | How is a file switched in one step, and Jig's change taken out of a file edited since? Imported by `upgrade.py`, not run directly. |
+| `scripts/upgrade_runs.py` | Which runs are still active, so an upgrade must wait? Imported by `upgrade.py`, not run directly. |
 | `scripts/doctor.py` | Would the installed guards stop a direct tool call? Checks the hook entries and links, then replays guarded calls through them, offline. |
 | `hooks/jobs.py` | What has the developer left unfinished, and which jobs can close or have gone stale? Also the session-start reminder. |
 | `hooks/tidy.py` | Which repositories are off their default branch, and which branches and worktrees are merged or gone and can be removed? `--apply` removes them. Also the session-start reminder. |

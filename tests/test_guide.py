@@ -93,6 +93,24 @@ class Anchors(unittest.TestCase):
         self.assertEqual(missing, [])
         self.assertIn("(#upgrade-from-v190)", section(guide_text(), "Start here"))
 
+    def test_the_upgrade_walkthrough_covers_each_stop_and_what_the_script_cannot_see(self):
+        text = guide_text().split("### Upgrade from v1.9.0\n")[1].split("\n### ")[0]
+        rows = [r.split("|")[1:3] for r in text.splitlines() if r.startswith("| ")]
+        for stop, fix in (("guards fail their check", "disableAllHooks"), ("install is incomplete", "install.sh"),
+                          ("run is not finished", "move the file"), ("settings.json", "Fix it"),
+                          ("saved plan is damaged", "checkout v1.9.0")):
+            matching = [does for says, does in rows if stop in says]
+            self.assertEqual(len(matching), 1, stop)
+            self.assertIn(fix, matching[0], stop)
+        self.assertRegex(text, r"`runData`[^\n]*outside `~/\.jig/runs`")
+        self.assertRegex(text, r"part-way[^\n]*going back[^\n]*run")
+        self.assertRegex(text, r"checkout main[^\n]*update\.sh")
+
+    def test_both_lists_of_what_jig_does_have_merges(self):
+        lists = [line for line in guide_text().splitlines() if "`implement` and `implement-spec` skills" in line]
+        self.assertEqual(len(lists), 2)
+        self.assertEqual([line for line in lists if not re.search(r"\bmerges\b", line)], [])
+
     def test_every_in_page_link_resolves(self):
         text = guide_text()
         have = anchors(text)

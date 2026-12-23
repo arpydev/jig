@@ -100,6 +100,26 @@ class Interrupted(Legacy):
         self.assertNotIn("brevity-guard", read(self.path("settings.json")))
         self.assertEqual(self.version(), OLD)
 
+    def test_a_retry_refuses_a_run_started_since_and_going_back_does_not(self):
+        self.interrupted_after_settings()
+        path = os.path.join(self.runs, "8-implement.json")
+        write(path, json.dumps({"run": "8", "phase": "build"}))
+        out = self.refused("1 run is not finished", "apply")
+        self.assertIn(path, out)
+        self.assertIn(f"{self.backup}/upgrade.py rollback", out)
+        self.assertTrue(self.killed("rollback"))
+        self.upgraded("rollback")
+        self.assertEqual(self.version(), OLD)
+
+    def test_a_rollback_killed_after_any_change_still_takes_out_an_edited_hook(self):
+        self.upgraded("apply")
+        self.change_settings(lambda s: [h.update(timeout=30) for g in s["hooks"]["UserPromptSubmit"]
+                                        for h in g["hooks"] if "brevity-guard" in h["command"]])
+        for _ in self.killed_after_each_change("rollback"):
+            self.assertTrue(self.plan())
+        self.assertNotIn("brevity-guard", read(self.path("settings.json")))
+        self.assert_guarded()
+
     def test_a_retry_refuses_an_edit_in_the_core(self):
         self.interrupted_after_settings()
         write(os.path.join(self.core, "preferences.md"), "mine\n")
