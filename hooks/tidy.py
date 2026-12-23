@@ -4,8 +4,9 @@
 Per repository it lists the main checkout if it is off the default branch, prunable worktrees, and
 worktrees and branches that are clean and either merged into the default branch, have a gone upstream,
 or have a merged or closed PR whose head is the branch's head. It never touches a dirty worktree, a
-branch with an open PR, or an unmerged branch with no PR. The default branch is origin/HEAD, else the
-local main, else master.
+branch with an open PR, an unmerged branch with no PR, or a worktree that was just cut: "merged" needs
+a commit of the branch's own in its reflog. The default branch is origin/HEAD, else the local main,
+else master.
 Where gh can't answer (no gh, a Bitbucket remote), the git signals alone decide.
 
   tidy.py [repo...] [--root DIR]    list; --root scans git repos up to two levels under DIR
@@ -19,6 +20,7 @@ Never blocks: remind exits 0 whatever happens.
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -95,6 +97,15 @@ def clean(path, untracked=True):
     return out == ""
 
 
+OWN_COMMIT = re.compile(r"commit\b|cherry-pick\b|revert\b|am\b|.*: Merge made by")
+
+
+def has_own_commit(repo, branch):
+    """Whether the branch's reflog shows a commit made on it, not only its creation and moves onto other commits."""
+    log = git(repo, "reflog", "show", "--format=%gs", f"refs/heads/{branch}", "--") or ""
+    return any(OWN_COMMIT.match(line) for line in log.split("\n"))
+
+
 class Repo:
     def __init__(self, path, offline=False):
         self.path = path
@@ -107,13 +118,14 @@ class Repo:
             if track == "[gone]":
                 self.gone.add(name)
 
-    def done(self, branch):
-        """Why the branch's work is done, or None while it is live."""
+    def done(self, branch, in_worktree=False):
+        """Why the branch's work is done, or None while it is live or, in a worktree, not started."""
         head = git(self.path, "rev-parse", branch)
         states = self.prs.get(branch, [])
         if any(s == "OPEN" for s, _ in states):
             return None
-        if ok(self.path, "merge-base", "--is-ancestor", branch, self.base):
+        if ok(self.path, "merge-base", "--is-ancestor", branch, self.base) and (
+                not in_worktree or has_own_commit(self.path, branch)):
             return "merged"
         if branch in self.gone:
             return "upstream gone"
@@ -143,7 +155,7 @@ class Repo:
                     branches = [b for b in out.split("\n") if b and not b.startswith("(")]
                     why = f"on branch {branches[0]}" if branches else None
             else:
-                why = self.done(t["branch"])
+                why = self.done(t["branch"], in_worktree=True)
             if why:
                 stale_trees.append((t, why))
         held = {t["branch"] for t in trees if t["branch"] and not t["prunable"]}

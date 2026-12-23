@@ -98,6 +98,62 @@ class ListAndApply(TidyBase):
         self.assertEqual(self.branches(), ["main"])
         self.assertFalse(os.path.exists(wt))
 
+    def fresh_worktree(self, name):
+        path = os.path.join(self.root, "worktrees", name)
+        self.git("worktree", "add", "-q", "-b", name, path, "main")
+        return path
+
+    def assert_kept(self, path, branch):
+        self.assertIn("Nothing to tidy", self.tidy())
+        self.tidy("--apply")
+        self.assertTrue(os.path.isdir(path))
+        self.assertIn(branch, self.branches())
+
+    def test_a_just_cut_worktree_and_its_branch_are_kept(self):
+        self.assert_kept(self.fresh_worktree("fresh"), "fresh")
+
+    def test_a_just_cut_worktree_brought_up_to_date_with_main_is_kept(self):
+        merged, rebased = self.fresh_worktree("merged"), self.fresh_worktree("rebased")
+        self.git("commit", "-q", "--allow-empty", "-m", "main moves on")
+        self.git("push", "-q", "origin", "main")
+        self.git("merge", "-q", "--ff-only", "main", cwd=merged)
+        self.git("rebase", "-q", "main", cwd=rebased)
+        self.assert_kept(merged, "merged")
+        self.assertIn("rebased", self.branches())
+
+    def test_a_just_cut_worktree_is_kept_when_git_keeps_no_reflog(self):
+        self.git("config", "core.logAllRefUpdates", "false")
+        self.assert_kept(self.fresh_worktree("fresh"), "fresh")
+
+    def test_a_worktree_whose_commits_are_merged_is_removed_however_they_were_merged(self):
+        for how in ("fast-forward", "merge commit", "squash"):
+            with self.subTest(how=how):
+                name = how.replace(" ", "-")
+                wt = self.fresh_worktree(name)
+                with open(os.path.join(wt, name), "w") as f:
+                    f.write(how)
+                self.git("add", name, cwd=wt)
+                self.git("commit", "-q", "-m", how, cwd=wt)
+                if how == "squash":
+                    self.git("merge", "-q", "--squash", name)
+                    self.git("commit", "-q", "-m", "squashed")
+                    self.set_prs((name, "MERGED", self.git("rev-parse", name)))
+                else:
+                    self.git("merge", "-q", "--ff-only" if how == "fast-forward" else "--no-ff", name)
+                self.git("push", "-q", "origin", "main")
+                self.assertIn(f"worktree {wt} ({name})", self.tidy())
+                self.tidy("--apply")
+                self.assertFalse(os.path.exists(wt))
+                self.assertNotIn(name, self.branches())
+
+    def test_a_merged_branch_worked_on_elsewhere_is_removed_once_its_pr_says_so(self):
+        head = self.branch("claude/a", merged=True, push=True)
+        self.git("branch", "-D", "claude/a")
+        wt = os.path.join(self.root, "worktrees", "a")
+        self.git("worktree", "add", "-q", "-b", "claude/a", wt, "origin/claude/a")
+        self.set_prs(("claude/a", "MERGED", head))
+        self.assertIn(f"worktree {wt} (claude/a): PR merged", self.tidy())
+
     def test_a_dirty_worktree_and_its_branch_are_kept(self):
         self.branch("claude/b", merged=True)
         wt = self.worktree("b", "claude/b")
