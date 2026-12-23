@@ -1,3 +1,4 @@
+use super::process::Process;
 use super::record::Status;
 use super::{resume_command, Event, Host, Launch, Launcher, Mode, Reader, CANCELLED};
 use crate::cli::{Failure, Outcome};
@@ -60,7 +61,7 @@ impl Launcher {
                 return fail(&launch, saved.err().unwrap_or(problem));
             }
         };
-        launch.pid = Some(child.id());
+        launch.process = Some(Process::of(child.id()));
         if let Err(problem) = self.records.save(&launch) {
             return stop(&mut child, &launch, problem);
         }

@@ -103,6 +103,8 @@ Flagged, not preserved: once review is done, `drive.py next` still names review 
 - **Host adapters.** `src/launch/` defines what a host must do (start, resume, find its saved sessions, read its output) and never names one. `src/hosts/` implements it for each host and hands them to the commands.
 - **Launch record.** `launches/<launch>.json` in the run data is written before the host starts. Claude takes the launch ID as its session ID. Codex picks its own, so its session is found by the first line of the prompt, `Jig launch <id>`.
 - **Lost reply.** Asking again finds the saved launch. It resumes the one session it finds, or gives back a result nobody read. A host that stops without reporting its session is checked for a saved one before the launch counts as failed. If the host is still running, or no single session is found, it stops and says what to check. It never starts a second session or changes host.
+- **Is the host still running?** The record holds the host's process ID with its start time, boot and process namespace, so a reused ID doesn't count. Codex runs each command in its own namespace, so a launch made there can't be checked from outside: Jig stops and says so.
+- **Unreadable records** are named and skipped, so one can't block every launch.
 - **Choosing a host.** `--host`, then the only one installed, then a question. An unattended launch from a session stays on that session's host.
 - **Unattended limits.** Codex runs read-only. Claude denies anything that would ask. Neither gets the starting session's ID, and Jig asks for no credentials: each host uses its own sign-in.
 - **Jig events** carry `version`: `launched`, `session`, `message`, `action`, then one `finished` or `failed`.
@@ -114,11 +116,11 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 | Unattended launch of each host from a shell | works |
 | Claude session launches Claude, and Codex, and gets each result | works |
 | Reply lost on each host, then asked again | same session resumed, no duplicate |
-| Codex session launches either host | unverified: tried once, and its read-only sandbox couldn't save the launch |
+| Codex session launches Claude (2026-12-23, `workspace-write`, network on, run data writable) | works |
+| Codex session launches Codex (2026-12-23, same sandbox) | fails: the inner Codex can't write to its own home, and the launch is reported as failed |
 | `jig grill` in a terminal, each host | opens the host and reaches its folder-trust question |
-| The grill conversation after that question, each host | unverified: never run |
-
-**Unverified, and accepted as such on 2026-12-22:** launching from inside a Codex session, and the grill conversation after the folder-trust question. Neither has been shown to work.
+| The grill conversation, and reopening it, each host, in a folder already trusted (2026-12-23) | works |
+| The grill straight after answering the folder-trust question | unverified: only the developer answers it |
 
 **Why:** the reply is the part that gets lost, so the ID has to exist before anything can fail.
 

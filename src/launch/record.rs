@@ -1,3 +1,4 @@
+use super::process::Process;
 use super::{Ask, Mode};
 use serde_json::{json, Value};
 use std::fs::{self, File};
@@ -30,7 +31,7 @@ pub struct Launch {
     pub started: SystemTime,
     pub status: Status,
     pub session: Option<String>,
-    pub pid: Option<u32>,
+    pub process: Option<Process>,
     pub result: Option<String>,
 }
 
@@ -79,7 +80,7 @@ impl Launch {
             started: SystemTime::now(),
             status: Status::Launched,
             session: None,
-            pid: None,
+            process: None,
             result: None,
         })
     }
@@ -117,7 +118,10 @@ impl Launch {
             "started": started.as_secs(),
             "status": name(&STATUSES, self.status),
             "session": self.session,
-            "pid": self.pid,
+            "pid": self.process.as_ref().map(|process| process.pid),
+            "pidStarted": self.process.as_ref().and_then(|process| process.started.clone()),
+            "pidBoot": self.process.as_ref().and_then(|process| process.boot.clone()),
+            "pidNamespace": self.process.as_ref().and_then(|process| process.namespace.clone()),
             "result": self.result,
         })
     }
@@ -136,9 +140,15 @@ impl Launch {
             started: UNIX_EPOCH + Duration::from_secs(value["started"].as_u64()?),
             status: named(&STATUSES, &value["status"])?,
             session: text(&value["session"]),
-            pid: value["pid"]
+            process: value["pid"]
                 .as_u64()
-                .and_then(|pid| u32::try_from(pid).ok()),
+                .and_then(|pid| u32::try_from(pid).ok())
+                .map(|pid| Process {
+                    pid,
+                    started: text(&value["pidStarted"]),
+                    boot: text(&value["pidBoot"]),
+                    namespace: text(&value["pidNamespace"]),
+                }),
             result: text(&value["result"]),
         })
     }
@@ -191,23 +201,32 @@ impl Records {
         Records::read(&self.path(id))
     }
 
-    pub fn unfinished(&self, ask: &Ask, host: Option<&str>) -> Result<Option<Launch>, String> {
+    fn all(&self) -> Result<Vec<Result<Launch, String>>, String> {
         let entries = match fs::read_dir(&self.0) {
             Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(format!("can't read {}: {e}", self.0.display())),
         };
-        for path in entries.flatten().map(|entry| entry.path()) {
-            if path.extension().is_none_or(|e| e != "json") {
-                continue;
-            }
-            let launch = Records::read(&path)?;
-            let same =
-                launch.ask.same_assignment(ask) && host.is_none_or(|host| host == launch.host);
-            if same && launch.status == Status::Launched {
-                return Ok(Some(launch));
-            }
+        let paths = entries.flatten().map(|entry| entry.path());
+        Ok(paths
+            .filter(|path| path.extension().is_some_and(|e| e == "json"))
+            .map(|path| Records::read(&path))
+            .collect())
+    }
+
+    pub fn report_unreadable(&self) -> Result<(), String> {
+        for problem in self.all()?.into_iter().filter_map(Result::err) {
+            eprintln!("Skipped a launch record: {problem}. If it was for this brief, its session may still be running.");
         }
-        Ok(None)
+        Ok(())
+    }
+
+    pub fn unfinished(&self, ask: &Ask, host: Option<&str>) -> Result<Option<Launch>, String> {
+        let mut launches = self.all()?.into_iter().flatten();
+        Ok(launches.find(|launch| {
+            launch.status == Status::Launched
+                && launch.ask.same_assignment(ask)
+                && host.is_none_or(|host| host == launch.host)
+        }))
     }
 }

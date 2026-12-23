@@ -2,6 +2,7 @@ mod choose;
 mod command;
 mod event;
 mod options;
+mod process;
 mod record;
 mod session;
 
@@ -12,6 +13,7 @@ pub use record::Launch;
 
 use crate::cli::{Failure, Outcome};
 use crate::repo::Settings;
+use process::State;
 use record::{Records, Status};
 use std::io::{stdin, stdout, IsTerminal as _};
 use std::path::PathBuf;
@@ -99,23 +101,20 @@ impl Launcher {
             .into());
         }
         check_terminal(ask.mode)?;
+        self.records.report_unreadable()?;
         let host = match self.records.unfinished(ask, named)? {
             Some(launch) => self.host(&launch.host)?,
             None => self.choose(named, usual)?,
         };
         let lock = self.records.lock()?;
         if let Some(launch) = self.records.unfinished(ask, Some(host.name()))? {
+            if launch.ask.text != ask.text {
+                return Err(self.other_brief(&launch).into());
+            }
             eprintln!(
                 "Launch {} already covers this, so nothing new was started.",
                 launch.id
             );
-            if launch.ask.text != ask.text {
-                return Err(format!(
-                    "its brief is different, and its reply never arrived. Take that first: {}",
-                    resume_command(&launch)
-                )
-                .into());
-            }
             return self.reopen(host, launch, lock);
         }
         let launch = Launch::new(host.name(), ask)?;
@@ -140,13 +139,8 @@ impl Launcher {
         if let Some(result) = launch.result.clone() {
             return self.deliver(host, launch, Event::Finished(result));
         }
-        let still_running = launch.pid.filter(|pid| is_running(*pid));
-        if let Some(pid) = still_running.filter(|_| launch.status == Status::Launched) {
-            return Err(format!(
-                "launch {} is still running on {} (process {pid}): finish there, or stop it and ask again",
-                launch.id, launch.host
-            )
-            .into());
+        if let Some(busy) = self.busy(&launch) {
+            return Err(format!("launch {} {busy}", launch.id).into());
         }
         let session = self.known_session(host, &launch)?;
         choose::check_installed(host)?;
@@ -159,6 +153,36 @@ impl Launcher {
             launch.marker()
         );
         self.run(host, launch, command, again, lock)
+    }
+
+    fn busy(&self, launch: &Launch) -> Option<String> {
+        let process = launch.process.as_ref()?;
+        let host = &launch.host;
+        if launch.status != Status::Launched || launch.result.is_some() {
+            return None;
+        }
+        match process.state() {
+            State::Stopped => None,
+            State::Running => Some(format!(
+                "is still running on {host} (process {}). Finish there, or stop it, then ask again",
+                process.pid
+            )),
+            State::OutOfSight => Some(format!(
+                "was started on {host} in another sandbox, so it may still be running. Check there; once it has stopped, delete {} to start again",
+                self.records.path(&launch.id).display()
+            )),
+        }
+    }
+
+    fn other_brief(&self, launch: &Launch) -> String {
+        let state = self.busy(launch).unwrap_or_else(|| {
+            let resume = resume_command(launch);
+            format!("never delivered its reply. Take that first: {resume}")
+        });
+        format!(
+            "nothing was started: launch {} has the same run, role and worktree but a different brief, and {state}",
+            launch.id
+        )
     }
 
     fn known_session(&self, host: &dyn Host, launch: &Launch) -> Result<String, String> {
@@ -197,14 +221,6 @@ fn resume_command(launch: &Launch) -> String {
         Mode::Unattended => "launch",
     };
     format!("jig {command} --resume {}", launch.id)
-}
-
-fn is_running(pid: u32) -> bool {
-    Command::new("kill")
-        .args(["-0", &pid.to_string()])
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map_or(true, |status| status.success())
 }
 
 #[cfg(test)]
