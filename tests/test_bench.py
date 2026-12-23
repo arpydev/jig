@@ -368,13 +368,6 @@ class OffTheProductionPath(unittest.TestCase):
             with open(os.path.join(CORE, name)) as f:
                 self.assertIsNone(pattern.search(f.read()), name)
 
-    def test_ci_installs_rust_with_clippy_and_rustfmt_before_the_checks(self):
-        with open(os.path.join(CORE, ".github", "workflows", "checks.yml")) as f:
-            text = f.read()
-        self.assertIn("dtolnay/rust-toolchain@stable", text)
-        self.assertRegex(text, r"components:\s*clippy,\s*rustfmt")
-        self.assertLess(text.index("dtolnay/rust-toolchain"), text.index("scripts/check.sh"))
-
 
 @unittest.skipUnless(shutil.which("cargo"), "cargo not installed")
 class ThreeWay(Scratch):

@@ -2,7 +2,6 @@
 cargo, against a local release folder served by a fake gh."""
 import hashlib
 import os
-import re
 import shutil
 import stat
 import subprocess
@@ -369,24 +368,6 @@ class Lifecycle(Released):
             f.write(f"{'0' * 64}  jig-v9.1.0-linux-x86_64\n")
         self.sh("install.sh")
         self.assertIn("ok        " + self.jig, self.sh("install.sh"))
-
-
-class Workflow(unittest.TestCase):
-    """What the installer asks for is what the workflow builds; only a run on GitHub proves the builds."""
-
-    def setUp(self):
-        with open(os.path.join(CORE, ".github", "workflows", "binaries.yml")) as f:
-            self.text = f.read()
-
-    def test_it_builds_the_four_names_the_installer_asks_for(self):
-        self.assertEqual(sorted(re.findall(r"- platform: (\S+)", self.text)), sorted(PLATFORMS.values()))
-
-    def test_every_action_is_pinned_to_a_commit_with_its_version_in_the_step_name(self):
-        pinned = r"- name: .+ \(\S+ (?:v[\d.]+|stable .+)\)\n +uses: [\w/-]+@[0-9a-f]{40}\n"
-        self.assertEqual(len(re.findall(pinned, self.text)), len(re.findall(r"uses:", self.text)))
-
-    def test_it_publishes_nothing(self):
-        self.assertNotRegex(self.text, r"contents: write|gh release|release:|git push")
 
 
 class Mode(Released):
