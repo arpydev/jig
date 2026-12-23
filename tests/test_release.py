@@ -40,6 +40,13 @@ class Release(unittest.TestCase):
     def commit(self, title):
         self.git(self.core, "commit", "-q", "--allow-empty", "-m", title)
 
+    def add_the_script_that_runs_jig(self):
+        path = "skills/implement-spec/scripts/jig.py"
+        os.makedirs(os.path.dirname(os.path.join(self.core, path)))
+        shutil.copy2(os.path.join(CORE, path), os.path.join(self.core, path))
+        self.git(self.core, "add", path)
+        self.commit("Add the script that runs jig")
+
     def release(self, *args):
         return subprocess.run([os.path.join(self.core, "release.sh"), *args], env=self.env,
                               capture_output=True, text=True, stdin=subprocess.DEVNULL)
@@ -150,6 +157,35 @@ class Release(unittest.TestCase):
         self.commit("Add a skill")
         r = self.release("--dry-run")
         self.assertIn("Release v1.1.0", r.stdout)
+
+    def test_refuses_while_a_skill_needs_the_jig_binary(self):
+        self.add_the_script_that_runs_jig()
+        main = self.git(self.origin, "rev-parse", "main")
+        r = self.release("--yes")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("skills/implement-spec/scripts/jig.py", r.stderr)
+        self.assertIn("arpydev/jig#80", r.stderr)
+        self.assertEqual(self.git(self.core, "tag").split(), ["v1.0.0"])
+        self.assertEqual(self.origin_tags(), ["v1.0.0"])
+        self.assertEqual(self.git(self.origin, "rev-parse", "main"), main)
+        self.assertFalse(os.path.exists(self.gh_log))
+
+    def test_dry_run_shows_the_release_and_says_it_would_be_refused(self):
+        self.add_the_script_that_runs_jig()
+        r = self.release("--dry-run")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Release v1.1.0 (last: v1.0.0)", r.stdout)
+        self.assertIn("- Add the script that runs jig", r.stdout)
+        self.assertIn("v1.1.0 would be refused", r.stderr)
+
+    def test_releases_skills_that_do_not_need_the_jig_binary(self):
+        os.makedirs(os.path.join(self.core, "skills", "grilling"))
+        shutil.copy2(os.path.join(CORE, "skills", "grilling", "SKILL.md"), os.path.join(self.core, "skills", "grilling"))
+        self.git(self.core, "add", "skills")
+        self.commit("Add the grilling skill")
+        r = self.release("--yes")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("v1.1.0", self.origin_tags())
 
 
 class WebsiteDeploys(unittest.TestCase):
