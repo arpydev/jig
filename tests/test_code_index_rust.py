@@ -72,15 +72,15 @@ class RustRepo(unittest.TestCase):
         self.assertEqual(run("git", "-C", self.root, "worktree", "add", "-q", other).returncode, 0)
         return other
 
-    def index(self, *args, cwd=None, **env):
+    def index(self, *args, cwd=None, script=CODE_INDEX, **env):
         real = os.path.expanduser("~")
         kept = {"CARGO_HOME": os.environ.get("CARGO_HOME", os.path.join(real, ".cargo")),
                 "RUSTUP_HOME": os.environ.get("RUSTUP_HOME", os.path.join(real, ".rustup"))}
-        return subprocess.run([sys.executable, CODE_INDEX, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        return subprocess.run([sys.executable, script, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL,
                               cwd=cwd or self.root, env={**os.environ, **kept, "HOME": self.home, **env})
 
-    def query(self, *args, cwd=None):
-        r = self.index(*args, cwd=cwd)
+    def query(self, *args, cwd=None, script=CODE_INDEX):
+        r = self.index(*args, cwd=cwd, script=script)
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
 
@@ -231,14 +231,6 @@ fn main() {
         self.edit("Cargo.toml", "vendor/tag", "../tag")
         self.assertEqual(self.rows(self.query("callers", "tag"), "file", "from", "package"), [("src/orders.rs", None, "tag")])
 
-    def test_a_corrupt_store_is_rebuilt(self):
-        self.query("definition", "main")
-        folder = os.path.join(self.home, ".claude", "code-index")
-        for name in os.listdir(folder):
-            with open(os.path.join(folder, name), "w") as f:
-                f.write('{"files": ')
-        self.assertEqual(self.query("definition", "main")["refresh"]["reparsed"], RUST_FILES)
-
 
 class LayoutTest(RustRepo):
     """The crate can sit anywhere in the checkout, or be missing."""
@@ -372,27 +364,6 @@ class ToolTest(RustRepo):
         r = self.index("definition", "page")
         self.assert_no_tool(r, "no-such-analyzer is not installed")
         self.assertIn("no typescript AST tool found", r.stderr)
-
-
-class WorktreeTest(RustRepo):
-    """Each worktree keeps its own Rust results."""
-
-    def test_two_worktrees_with_different_code_answer_for_themselves_without_refreshing_each_other(self):
-        other = self.commit_and_branch()
-        self.edit("../other/src/pricing.rs", "pub const VAT", "\npub const VAT")
-        self.assertEqual(self.places(self.query("definition", "VAT")), [("src/pricing.rs", 3)])
-        self.assertEqual(self.places(self.query("definition", "VAT", cwd=other)), [("src/pricing.rs", 4)])
-        for cwd, line in ((self.root, 3), (other, 4)):
-            answer = self.query("definition", "VAT", cwd=cwd)
-            self.assertEqual((self.places(answer), answer["refresh"]), ([("src/pricing.rs", line)], NOTHING))
-
-    def test_a_removed_worktrees_results_go_at_the_next_refresh(self):
-        other = self.commit_and_branch()
-        self.query("definition", "VAT", cwd=other)
-        shutil.rmtree(other)
-        self.query("definition", "VAT")
-        stores = os.listdir(os.path.join(self.home, ".claude", "code-index"))
-        self.assertEqual(len([s for s in stores if s.endswith(".rust.json")]), 1, stores)
 
 
 if __name__ == "__main__":

@@ -18,10 +18,11 @@ The index lives in ~/.claude/code-index/. TypeScript and JavaScript share one fi
 between its worktrees. Before every answer, each source file's content hash is compared with the stored
 one: changed files are reparsed, and so are the files importing a file whose exports changed and, when
 files were added, the files with an unresolved import. Rust keeps one file per worktree, and any changed
-Rust or Cargo file, or another version of its tool, refreshes all of it. The first query builds the whole
-index. A file query refreshes only that file's language. The parser comes from `ast_tool.py find`. A name
-query answers from the languages whose tool works and says on stderr which it left out and why; when none
-works, or the one language a file or `graph` query needs doesn't, this exits 3 with the reason.
+Rust or Cargo file, or another version of its tool or of these scripts, refreshes all of it. The first
+query builds the whole index. A file query refreshes only that file's language. The parser comes from
+`ast_tool.py find`. A name query answers from the languages whose tool works and says on stderr which it
+left out and why; when none works, or the one language a file or `graph` query needs doesn't, this exits
+3 with the reason.
 """
 import contextlib
 import hashlib
@@ -198,13 +199,19 @@ def rust_sources(root):
     return hashes, manifests, snapshot
 
 
+def extractor():
+    """One hash of this folder's scripts, so an index an older version stored isn't kept."""
+    scripts = sorted(name for name in os.listdir(HERE) if name.endswith(".py"))
+    return hashlib.sha256("".join(digest(HERE, name) for name in scripts).encode()).hexdigest()
+
+
 def refresh_rust(root):
-    """The checkout's own Rust index, all extracted again when any Rust or Cargo file, or the tool, changed."""
+    """The checkout's own Rust index, all extracted again when any Rust or Cargo file, the tool or these scripts changed."""
     path = store_path(root, RUST_STORE)
     index = load(path)
     before, (hashes, manifests, snapshot) = index["files"], rust_sources(root)
     analysis = extract_rust.analysis(root) if hashes else None
-    now = {"root": root, "snapshot": snapshot, "analysis": analysis}
+    now = {"root": root, "snapshot": snapshot, "analysis": analysis, "extractor": extractor()}
     if not hashes and not before:
         return {**now, "graph": rust_graph.EMPTY, "files": {}}, NOT_REFRESHED
     if now == {k: index.get(k) for k in now}:
