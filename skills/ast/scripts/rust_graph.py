@@ -239,6 +239,15 @@ class Graph:
         return max(found, default=None, key=lambda m: (
             m.crate.space == module.crate.space, m.crate.library if outside else m.crate == module.crate, m.crate.library, m.built))
 
+    def declaring(self, raw, path, token):
+        """The file of the module that declares `raw`, as `token` in the file at `path` means it. A file several crates
+        hold is read as the library's. None when the module tree doesn't lead there."""
+        text = self.texts[path]
+        at = text.index(token)
+        module = min(self.around(path, at), default=None, key=lambda m: (not m.crate.library, m.id))
+        target = module and self.target(raw, module, text.is_outside(at))
+        return target and target.path
+
     def read(self, path):
         text = self.texts[path]
         for o in text.file.occurrences:
@@ -263,13 +272,14 @@ class Graph:
 
 
 def build(files, loaded, unread):
-    """The graph of the Rust `files`; `loaded` holds, for each crate or workspace, its Files by path, and `unread` the
-    Files no crate's analysis holds."""
+    """Each of the Rust `files`' entries, and their graph; `loaded` holds, for each crate or workspace, its Files by path,
+    and `unread` the Files no crate's analysis holds."""
     graph = Graph(loaded, unread)
+    entries = {path: graph.texts[path].file.read(graph.declaring) for path in files}
     for path in graph.by_path:
         graph.read(path)
     paths = {m.id: m.path for m in graph.modules}
-    return {
+    return entries, {
         "modules": [{"id": m.id, "file": m.path, "line": m.line, "declared": m.declared, "cfg": m.cfg}
                     for m in sorted(graph.modules, key=lambda m: m.id)],
         "dependencies": [{"from": a, "to": b, "sites": [{"file": paths[a], "line": n, "cfg": either(found[n])} for n in sorted(found)]}

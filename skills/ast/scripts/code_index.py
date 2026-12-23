@@ -210,8 +210,9 @@ def refresh_rust(root):
     if now == {k: index.get(k) for k in now}:
         return index, NOT_REFRESHED
     print(f"code index: reparsing {len(hashes)} of {len(hashes)} rust files", file=sys.stderr)
-    entries, *read = extract_rust.extract(root, sorted(hashes), manifests) if hashes else ({}, [], {})
-    index = {**now, "graph": rust_graph.build(sorted(hashes), *read),
+    read = extract_rust.extract(root, sorted(hashes), manifests) if hashes else ([], {})
+    entries, graph = rust_graph.build(sorted(hashes), *read)
+    index = {**now, "graph": graph,
              "files": {f: {"hash": hashes[f], "entries": found} for f, found in entries.items()}}
     save(path, index)
     drop_removed_worktrees(os.path.dirname(path))

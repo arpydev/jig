@@ -273,6 +273,46 @@ class LayoutTest(RustRepo):
         self.assertRegex(r.stderr, "code index: typescript left out: .*no typescript AST tool found")
 
 
+class TwoRootsTest(RustRepo):
+    """In a package with lib.rs and main.rs, `crate::` is the root of the crate that declares the module."""
+
+    shared = True
+
+    @staticmethod
+    def make_repo(target, tool="rust-analyzer"):
+        RustRepo.make_repo(target, tool)
+        os.makedirs(os.path.join(target.root, "src", "commands"))
+        for name, text in {
+                "src/lib.rs": "mod both;\npub mod orders;\npub mod pricing;\npub use pricing::{price_of, Item as Product};\npub fn greet() {}\n",
+                "src/main.rs": "mod both;\nmod commands;\npub fn greet() {}\nfn main() { commands::run(); }\nmod own { use shop::greet; }\n",
+                "src/both.rs": "use crate::greet;\npub fn run() { greet(); }\n",
+                "src/commands.rs": "use crate::greet;\nuse shop::greet as hello;\nmod deep;\n"
+                                   "pub fn run() {\n    greet();\n    hello();\n    crate::greet();\n    shop::greet();\n    deep::run();\n}\n",
+                "src/commands/deep.rs": "use crate::greet;\npub fn run() { greet(); }\n"}.items():
+            RustRepo.write(target, name, text)
+
+    def test_a_module_only_main_declares_has_its_crate_paths_under_main(self):
+        self.assertEqual(self.rows(self.query("imports", "src/commands.rs"), "name", "from"), [
+            ("greet", "src/main.rs"), ("greet", "src/lib.rs")])
+        calls = {e["line"]: e["from"] for e in self.query("callers", "greet")["results"] if e["file"] == "src/commands.rs"}
+        self.assertEqual(calls, {5: "src/main.rs", 6: "src/lib.rs", 7: "src/main.rs", 8: "src/lib.rs"})
+
+    def test_a_module_nested_below_one_only_main_declares_is_under_main_too(self):
+        self.assertEqual(self.rows(self.query("imports", "src/commands/deep.rs"), "name", "from"), [("greet", "src/main.rs")])
+
+    def test_a_module_lib_declares_has_its_crate_paths_under_lib(self):
+        answer = self.query("imports", "src/orders.rs")
+        self.assertEqual({e["from"] for e in answer["results"] if e["line"] == 7}, {"src/lib.rs"})
+
+    def test_a_module_both_declare_is_under_lib(self):
+        self.assertEqual(self.rows(self.query("imports", "src/both.rs"), "name", "from"), [("greet", "src/lib.rs")])
+        self.assertIn(("src/both.rs", "src/lib.rs"), self.rows(self.query("callers", "greet"), "file", "from"))
+
+    def test_main_tells_its_own_item_from_the_librarys_of_the_same_name(self):
+        self.assertEqual(self.rows(self.query("exports", "src/main.rs"), "name", "from"), [("greet", "src/main.rs")])
+        self.assertEqual(self.rows(self.query("imports", "src/main.rs"), "name", "from"), [("greet", "src/lib.rs")])
+
+
 class ToolTest(RustRepo):
     """A missing or failing rust-analyzer exits with find's "no tool" code and one message, and stores nothing."""
 
