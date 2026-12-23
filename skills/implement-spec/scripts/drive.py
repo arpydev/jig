@@ -37,10 +37,13 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
                                              `checks` and `merge` skip a clean tree (HEAD^{tree})
                                              that already passed in this run, and say so
   drive.py merge <spec> <ticket> [--approved] [--replanned]
-                                             squash-merge a PASS ticket into the integration
-                                             branch and run the checks there. --replanned merges an
-                                             ISSUES ticket whose only issue was the diagram, once a
-                                             re-recorded plan matches its proof (no fresh report)
+                                             `jig merge`: squash-merge a PASS ticket into the
+                                             integration branch and run the checks there, or finish
+                                             a merge that was interrupted. Exits 2 on a conflict and 3
+                                             when it needs the developer's approval, which --approved
+                                             gives for the ticket branch's commit. --replanned merges
+                                             an ISSUES ticket whose only issue was the diagram, once
+                                             a re-recorded plan matches its proof (no fresh report)
   drive.py gate <spec> <checkpoint> --what <text>
                                              go or wait, from the ledger's level; a go at level 1
                                              or above is written to the decision log
@@ -65,8 +68,8 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
                                              Both draw an HTML page beside the graph; "Show the
                                              developer: <page>" means it is due to them
 
-The `jig` program decides which tickets start, what a report and a checks run change, and what status and briefs
-say; those six commands join the session to the run and hand over to it. Without it, they and `start` stop and say
+The `jig` program decides which tickets start, what a report, a checks run and a merge change, and what status and
+briefs say; those seven commands join the session to the run and hand over to it. Without it, they and `start` stop and say
 how to install it.
 
 A tickets file is a JSON list of {"id", "title", "blockedBy": [ids], "touches": [paths], "criteria": count}.
@@ -109,7 +112,6 @@ DIAGRAM = os.path.join(SKILLS, "diagram", "scripts")
 CODE_KINDS = ("python-cli", "call-tree")
 PR_BODY = os.path.join(os.path.dirname(HERE), "references", "pr-body.md")
 STEPS = ("explore", "tickets", "review", "e2e", "grade", "pr", "cleanup", "retro")
-MAX_FIXES = 2
 TAIL = 40
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]*$|_test\.[^/]+$|\.(test|spec)\.[^/]+$")
 SETUP_FILES = re.compile(r"(^|/)(package\.json|pnpm-workspace\.yaml|tsconfig(\.[^/]+)?\.json|"
@@ -278,11 +280,6 @@ def integration_worktree(run, branch, setup):
     return wt, True
 
 
-def awaiting_bootstrap(state, tid):
-    """True while tid is the run's bootstrap ticket and hasn't merged: worktreeSetup waits for it."""
-    return state.get("bootstrap") == tid and state["tickets"][tid]["status"] != "merged"
-
-
 def base_looks_new(run, base, code):
     """No commits beyond the first, or the check command isn't there (the shell's 127)."""
     return code == 127 or git("rev-list", "--count", base, cwd=run.main).stdout.strip() == "1"
@@ -448,25 +445,13 @@ def checks_module():
 
 
 def run_checks(run, cwd, where):
-    """Run the checks; a clean tree that already passed in this run, and hasn't failed since, is skipped
-    (log is then None). Only `start` and `merge` use it: `jig checks` decides the same for `checks`.
+    """Run the checks on the base, before `start` saves a state; `jig` runs every later one.
     Returns (ok, log, tail, exit code)."""
-    checks = checks_module()
-    tree = clean_tree(cwd)
-    passed = run.state.setdefault("passedTrees", []) if run.state else []
-    if tree and tree in passed and not checks.failed(cwd, tree):
-        checks.record(cwd, tree)
-        return True, None, [f"checks skipped: tree {tree[:7]} already passed them in this run"], 0
-    ran, output = checks.for_run(cwd, run.setting("checks"))
+    ran, output = checks_module().for_run(cwd, run.setting("checks"))
     log = run.file(f"checks-{where}.log")
     with open(log, "w", encoding="utf-8") as f:
         f.write(output)
-    code, tail = ran["code"], ran["tail"].splitlines()
-    for t in [t for t, c in ran["trees"] if c and t in passed]:
-        passed.remove(t)
-    if code == 0 and tree and run.state and tree not in passed:
-        passed.append(tree)
-    return code == 0, log, tail, code
+    return ran["code"] == 0, log, ran["tail"].splitlines(), ran["code"]
 
 
 def node(script, *args):
@@ -491,12 +476,14 @@ def merge_graphs(before, after, out):
 
 def compare_graphs(plan, proof):
     r = node("compare.mjs", plan, proof)
-    if r.returncode not in (0, 1):
-        fail(r.stderr.strip(), 2)
-    return r.stdout.strip().splitlines()
+    lines = r.stdout.strip().splitlines()
+    if r.returncode not in (0, 1) or (r.returncode and not lines):
+        fail(f"can't compare the diagrams: {r.stderr.strip()}", 2)
+    return lines
 
 
 def diagram_problem(run, tid):
+    """Why the proof stops the run, or None. stage.py's: `jig` decides the same for a ticket of a spec run."""
     plan, proof, _ = diagram_files(run, tid)
     if not os.path.exists(plan):
         return None
@@ -608,79 +595,6 @@ def gate(run, checkpoint, what):
     if answer == "go":
         run.log(f"passed the {checkpoint} checkpoint without asking: {what}", f"autonomy level {run.level()} allows it")
     return answer
-
-
-def diagram_to_show(run, tid):
-    """The proof diagram's page, else the PR section's Mermaid, for the developer at a merge stop."""
-    _, proof, pr = diagram_files(run, tid)
-    page = re.sub(r"\.json$", ".html", proof)
-    return next((p for p in (page, pr) if os.path.exists(p)), None)
-
-
-def cmd_merge(run, tid, approved, replanned=False):
-    s = run.load()
-    t = run.ticket(tid)
-    replanned = replanned and t["status"] == "issues"
-    if replanned and t.get("replannedAfter") != t["report"]:
-        fail(f"ticket {tid} has no plan diagram re-recorded since its report, so --replanned doesn't apply: "
-             f"start a fix agent")
-    if t["status"] not in ("pass", "conflict") and not replanned:
-        fail(f"ticket {tid} is {t['status']}; only a PASS ticket merges"
-             + (" (or an ISSUES ticket on a re-recorded plan diagram, with --replanned)" if t["status"] == "issues" else ""))
-    problem = diagram_problem(run, tid)
-    if problem:
-        fail(f"{tid} can't merge, at any autonomy level: {problem}")
-    if not approved and gate(run, "merge", f"merge {tid}") != "go":
-        shown = diagram_to_show(run, tid)
-        fail(f"autonomy level {run.level()}: show the developer ticket {tid}, its report ({t['report']}), "
-             + (f"its proof diagram ({shown}) " if shown else "")
-             + f"and `git diff --stat {t['baseCommit'][:7]}...{t['branch']}`, then run "
-             f"`drive.py merge {run.spec} {tid} --approved{' --replanned' if replanned else ''}` on their yes", 3)
-    wt = s["worktree"]
-    if git("status", "--porcelain", cwd=wt).stdout.strip():
-        fail(f"the integration worktree {wt} has uncommitted changes; clean it before merging")
-    r = git("merge", "--squash", t["branch"], cwd=wt, check=False)
-    if r.returncode:
-        files = git("diff", "--name-only", "--diff-filter=U", cwd=wt, check=False).stdout.split()
-        git("reset", "--hard", "HEAD", cwd=wt)
-        t["status"] = "conflict"
-        run.save()
-        fail(f"conflict: merger needed for {tid} in {', '.join(files) or 'unknown files'}. In {t['worktree']}, merge "
-             f"{s['branch']} into {t['branch']} and resolve, then run `drive.py merge {run.spec} {tid}` again", 2)
-    if not git("diff", "--cached", "--quiet", cwd=wt, check=False).returncode:
-        fail(f"{t['branch']} has nothing to merge into {s['branch']}")
-    ref = f"#{tid}" if tid.isdigit() else tid
-    git("commit", "-q", "-m", f"{t['title']} ({ref})", cwd=wt)
-    if awaiting_bootstrap(s, tid):
-        problem = setup_problem(run, wt)
-        if problem:
-            git("reset", "--hard", "HEAD~1", cwd=wt)
-            fail(f"{problem}\n\nworktreeSetup runs in the integration worktree once bootstrap ticket {tid} merges, "
-                 f"so the merge was undone. Fix the ticket or the setting, then merge again.")
-    ok, log, tail, _ = run_checks(run, wt, "integration")
-    if not ok:
-        git("reset", "--hard", "HEAD~1", cwd=wt)
-        t.pop("replannedAfter", None)
-        t["status"] = "issues" if t["fixes"] < MAX_FIXES else "blocked"
-        if t["status"] == "issues":
-            t["fixes"] += 1
-        run.save()
-        fail("\n".join(tail) + f"\n\nchecks failed after merging {tid}, so the merge was undone (full output in {log}). "
-             + (f"Start a fix agent in {t['worktree']}." if t["status"] == "issues" else f"{tid} is now BLOCKED."))
-    t["merged"] = git("rev-parse", "HEAD", cwd=wt).stdout.strip()
-    t["status"] = "merged"
-    t["approvedBy"] = "developer" if approved else "autonomy level"
-    if t.pop("replannedAfter", None) == t["report"]:
-        run.log(f"merged ticket {tid} on its re-recorded plan diagram, without a fresh report",
-                "the ISSUES report's only issue was the diagram, and the developer agreed the new plan")
-    first = s["firstMerge"] is None
-    s["firstMerge"] = s["firstMerge"] or t["merged"]
-    run.save()
-    print(f"{tid}: merged into {s['branch']} as {t['merged'][:7]}; "
-          + ("checks pass." if log else tail[0].replace("checks skipped", "checks skipped,") + "."))
-    if first:
-        print("First merge: if the tracker closes work through PRs, open the draft PR now (skill step 3).")
-    print(f"Next: `drive.py next {run.spec}`")
 
 
 def cmd_step(run, step, state, reason):
@@ -863,18 +777,18 @@ def main(argv):
         print(f"ok: {len(tickets)} tickets")
         return
     run = Run(repo, args.spec, session)
-    if args.cmd in ("next", "worktree", "report", "checks", "brief", "keep", "gate", "decide"):
+    if args.cmd in ("next", "worktree", "report", "checks", "merge", "brief", "keep", "gate", "decide"):
         return dispatch(run, args)
     with holding(run, lock_files(run, args.cmd)):
         dispatch(run, args)
 
 
 def lock_files(run, cmd):
-    """The locks a command holds: the run's, after those of the worktrees it changes, which `jig checks` holds
-    while checks run there. Always in that order, or the two could wait for each other."""
-    places = ["integration"] if cmd in ("merge", "cleanup") else []
+    """The locks a command holds: the run's, after those of the worktrees it changes, which `jig checks`
+    and `jig merge` hold while checks run there. Always in that order, or the two could wait for each other."""
+    places = []
     if cmd == "cleanup":
-        places += [re.sub(r"[^A-Za-z0-9._-]", "-", tid) for tid in run.load()["tickets"]]
+        places = ["integration"] + [re.sub(r"[^A-Za-z0-9._-]", "-", tid) for tid in run.load()["tickets"]]
     return [f"checks-{place}.lock" for place in dict.fromkeys(places)] + ["state.lock"]
 
 
@@ -911,7 +825,8 @@ def dispatch(run, args):
     elif args.cmd == "checks":
         jig.become(run.repo, run.session, "checks", run.spec, *([args.ticket] if args.ticket else []))
     elif args.cmd == "merge":
-        cmd_merge(run, args.ticket, args.approved, args.replanned)
+        flags = [f"--{name}" for name in ("approved", "replanned") if getattr(args, name)]
+        jig.become(run.repo, run.session, "merge", run.spec, args.ticket, *flags)
     elif args.cmd == "gate":
         run.load()
         print(gate(run, args.checkpoint, args.what))

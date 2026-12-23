@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const HIDDEN: &str = "bench-";
-const SKILLS_MAY_NEED: u32 = 2;
+const SKILLS_MAY_NEED: u32 = 3;
 const VERSION: &str = match option_env!("JIG_VERSION") {
     Some(version) => version,
     None => "built from source",
@@ -172,8 +172,8 @@ mod tests {
 
     #[test]
     fn a_need_it_meets_runs_the_command_and_one_it_does_not_gets_the_help_an_older_one_gives() {
-        assert_eq!(call(&["--needs", "2", "echo", "hi"]), Ok("hi".to_string()));
-        for needs in ["3", "", "x"] {
+        assert_eq!(call(&["--needs", "3", "echo", "hi"]), Ok("hi".to_string()));
+        for needs in ["4", "", "x"] {
             assert_eq!(call(&["--needs", needs, "echo", "hi"]), call(&["nosuch"]));
         }
     }

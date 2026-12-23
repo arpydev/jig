@@ -26,6 +26,7 @@ const COMMANDS: &[cli::Command] = &[
     claim::COMMAND,
     transition::REPORT,
     transition::CHECKS,
+    transition::MERGE,
     brief::COMMAND,
     bench::PRE_TOOL_COMMAND,
 ];

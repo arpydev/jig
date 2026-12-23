@@ -40,9 +40,9 @@ class Checks(test_transition_report.Transition):
     def result(self, word, where="1", cwd=None):
         return f"\nchecks {word} in {cwd or self.path()}; full output in {self.log(where)}\n"
 
-    def use(self, command):
+    def use(self, command, worktreeSetup=""):
         """Change the checks command of a run under way; None takes the setting out."""
-        settings = dict(test_drive.SETTINGS, runData="data", worktreeSetup="", checks=command)
+        settings = dict(test_drive.SETTINGS, runData="data", worktreeSetup=worktreeSetup, checks=command)
         if command is None:
             del settings["checks"]
         self.write(".claude/workflow.json", json.dumps(settings))
@@ -207,8 +207,8 @@ class Diagram(Checks):
         self.assertEqual((r.returncode, r.stderr), (2, "can't compare the diagrams: cannot find module\n"))
 
 
-class PartWay(Checks):
-    """A check caught while it runs."""
+class Waiting(Checks):
+    """A run whose checks can be caught while they run."""
 
     def waiting(self, where="s1-1", **settings):
         self.write("release", "")
@@ -222,8 +222,8 @@ class PartWay(Checks):
             if os.path.exists(os.path.join(self.root, name)):
                 os.remove(os.path.join(self.root, name))
 
-    def begin(self, way, *where):
-        call = subprocess.Popen(self.call(way, "checks", "s1", *where), cwd=self.root, env=self.env, text=True,
+    def begin(self, way, *where, command="checks"):
+        call = subprocess.Popen(self.call(way, command, "s1", *where), cwd=self.root, env=self.env, text=True,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 start_new_session=True)
         self.addCleanup(call.kill)
@@ -245,6 +245,8 @@ class PartWay(Checks):
         self.assertEqual(call.wait(timeout=20), -signal.SIGKILL)
         os.remove(os.path.join(self.root, "ready"))
 
+
+class PartWay(Waiting):
     def test_killed_part_way_no_tree_passes_and_the_next_try_runs_them_all(self):
         self.waiting()
         self.write("a", "a", base=self.path(), commit=True)

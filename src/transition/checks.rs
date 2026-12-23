@@ -18,12 +18,22 @@ pub const COMMAND: Command = Command {
     run,
 };
 
-struct Place<'a> {
+pub struct Place<'a> {
     runs: &'a Path,
     run: &'a str,
     name: String,
-    folder: PathBuf,
+    pub folder: PathBuf,
     setup: bool,
+}
+
+pub enum Checked {
+    Skipped(String),
+    Ran {
+        passed: bool,
+        tail: String,
+        log: PathBuf,
+        changed: bool,
+    },
 }
 
 struct Ran {
@@ -40,7 +50,7 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
     };
     let runs = Settings::load(cwd)?.runs()?;
     let place = Place::find(&runs, run, id)?;
-    let (passed, out) = place.check()?;
+    let (passed, out) = place.told(&place.check(&place.turn()?)?);
     let (code, message) = match id.map_or(Ok(None), |id| diagram::problem(&runs, run, id)) {
         Ok(None) if passed => return Ok(out),
         Ok(problem) => (FAILED, problem.unwrap_or_default()),
@@ -76,7 +86,7 @@ fn passed_trees(state: &mut Value) -> &mut Vec<Value> {
 }
 
 impl Place<'_> {
-    fn find<'a>(runs: &'a Path, run: &'a str, id: Option<&str>) -> Result<Place<'a>, String> {
+    pub fn find<'a>(runs: &'a Path, run: &'a str, id: Option<&str>) -> Result<Place<'a>, String> {
         let state = runs::spec(runs, run)?;
         let (name, folder, setup) = match id {
             None => ("integration".to_string(), &state["worktree"], true),
@@ -99,39 +109,58 @@ impl Place<'_> {
         })
     }
 
-    fn check(&self) -> Result<(bool, String), String> {
-        let turn = lock(
+    pub fn turn(&self) -> Result<File, String> {
+        lock(
             self.runs,
             &format!("{}-checks-{}.lock", self.run, self.name),
-        )?;
+        )
+    }
+
+    fn told(&self, checked: &Checked) -> (bool, String) {
         let folder = self.folder.display();
-        if !self.folder.is_dir() {
-            return Err(format!("no worktree at {folder}"));
-        }
-        let tree = self.clean_tree()?;
-        if let Some(tree) = &tree {
-            if self.already_passed(tree)? {
-                return Ok((true, format!("checks skipped: tree {tree:.7} already passed them in this run\n\nchecks passed in {folder}\n")));
+        let (passed, tail, log, changed) = match checked {
+            Checked::Skipped(tree) => {
+                return (true, format!("checks skipped: tree {tree:.7} already passed them in this run\n\nchecks passed in {folder}\n"));
             }
-        }
-        let log = self
-            .runs
-            .join(format!("{}-checks-{}.log", self.run, self.name));
-        let ran = self.run_them(&turn, &log)?;
-        let changed = ran.passed && tree.is_some() && !self.still_at(tree.as_deref())?;
-        self.save(&ran, tree.filter(|_| !changed))?;
-        let word = if ran.passed { "passed" } else { "FAILED" };
+            Checked::Ran {
+                passed,
+                tail,
+                log,
+                changed,
+            } => (*passed, tail, log.display(), *changed),
+        };
+        let word = if passed { "passed" } else { "FAILED" };
         let note = if changed {
             "The worktree changed while they ran, so no tree is saved as passed.\n"
         } else {
             ""
         };
-        let out = format!(
-            "{}\n\nchecks {word} in {folder}; full output in {}\n{note}",
-            ran.tail,
-            log.display()
-        );
-        Ok((ran.passed, out))
+        let out = format!("{tail}\n\nchecks {word} in {folder}; full output in {log}\n{note}");
+        (passed, out)
+    }
+
+    pub fn check(&self, turn: &File) -> Result<Checked, String> {
+        if !self.folder.is_dir() {
+            return Err(format!("no worktree at {}", self.folder.display()));
+        }
+        let tree = self.clean_tree()?;
+        if let Some(tree) = &tree {
+            if self.already_passed(tree)? {
+                return Ok(Checked::Skipped(tree.clone()));
+            }
+        }
+        let log = self
+            .runs
+            .join(format!("{}-checks-{}.log", self.run, self.name));
+        let ran = self.run_them(turn, &log)?;
+        let changed = ran.passed && tree.is_some() && !self.still_at(tree.as_deref())?;
+        self.save(&ran, tree.filter(|_| !changed))?;
+        Ok(Checked::Ran {
+            passed: ran.passed,
+            tail: ran.tail,
+            log,
+            changed,
+        })
     }
 
     fn head_tree(&self) -> Result<String, String> {

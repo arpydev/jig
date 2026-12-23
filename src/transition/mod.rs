@@ -1,12 +1,19 @@
+mod approval;
 mod checks;
 mod diagram;
+mod integration;
+mod merge;
 mod report;
+mod rules;
 
 pub use checks::COMMAND as CHECKS;
+pub use merge::COMMAND as MERGE;
 pub use report::COMMAND as REPORT;
 
 use crate::runs::in_run_name;
 use serde_json::Value;
+
+const MAX_FIXES: u64 = 2;
 
 fn ticket<'a>(state: &'a Value, run: &str, id: &str) -> Result<&'a Value, String> {
     state["tickets"]

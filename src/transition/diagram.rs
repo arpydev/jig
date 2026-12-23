@@ -1,5 +1,5 @@
 use crate::repo::{helper, node};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub fn problem(runs: &Path, run: &str, id: &str) -> Result<Option<String>, String> {
@@ -17,6 +17,13 @@ pub fn problem(runs: &Path, run: &str, id: &str) -> Result<Option<String>, Strin
     Ok(differences(&plan, &proof)?.map(|lines| {
         format!("the proof diagram doesn't match the plan diagram:\n  {lines}\nThen {fix}.")
     }))
+}
+
+pub fn to_show(runs: &Path, run: &str, id: &str) -> Option<PathBuf> {
+    let file = |name: &str| runs.join(format!("{run}-{id}-{name}"));
+    [file("proof.html"), file("pr.md")]
+        .into_iter()
+        .find(|page| page.exists())
 }
 
 fn differences(plan: &Path, proof: &Path) -> Result<Option<String>, String> {

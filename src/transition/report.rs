@@ -1,4 +1,4 @@
-use super::{in_file_name, ticket};
+use super::{in_file_name, ticket, MAX_FIXES};
 use crate::cli::{say, Command, Failure, Outcome};
 use crate::repo::Settings;
 use crate::runs::{replace, Locked};
@@ -9,7 +9,6 @@ use std::io::Write as _;
 use std::path::Path;
 use std::process::{self, Stdio};
 
-const MAX_FIXES: u64 = 2;
 const RESULTS: [&str; 3] = ["PASS", "ISSUES", "BLOCKED"];
 
 pub const COMMAND: Command = Command {
@@ -38,7 +37,7 @@ fn report(settings: &Settings, run: &str, id: &str, file: &Path) -> Result<(), S
     let mut held = Locked::open(&settings.runs()?, run)?;
     held.join()?;
     let found = ticket(&held.state, run, id)?;
-    if let Some(why) = refusal(found, id) {
+    if let Some(why) = refusal(found, run, id) {
         return Err(why);
     }
     let text = read(file)?;
@@ -56,7 +55,12 @@ fn report(settings: &Settings, run: &str, id: &str, file: &Path) -> Result<(), S
     held.save_with_agents()
 }
 
-fn refusal(ticket: &Value, id: &str) -> Option<String> {
+fn refusal(ticket: &Value, run: &str, id: &str) -> Option<String> {
+    if ticket["merging"].is_object() {
+        return Some(format!(
+            "ticket {id} is being merged, so it takes no report: finish that with `drive.py merge {run} {id}`"
+        ));
+    }
     match ticket["status"].as_str() {
         Some("pending") => Some(format!(
             "ticket {id} is pending: claim it before it reports"

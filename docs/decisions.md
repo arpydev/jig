@@ -46,7 +46,7 @@ The Rust `schedule` module owns ticket eligibility, implementer slots and when s
 
 ### The skills stop without `jig` (#128)
 
-`drive.py worktree`, `next`, `report`, `checks`, `status` and `brief`, and `stage.py`'s brief and handoff check, hand over to `jig`. The Python that made those decisions is gone. With no program, or one too old, the command stops before it changes anything and says how to install one. `drive.py` and `stage.py` keep merges and stage steps.
+`drive.py worktree`, `next`, `report`, `checks`, `merge`, `status` and `brief`, and `stage.py`'s brief and handoff check, hand over to `jig`. The Python that made those decisions is gone. With no program, or one too old, the command stops before it changes anything and says how to install one. What stays in Python is listed under [`jig merge`](#a-merge-is-saved-before-it-is-made-140).
 
 - `jig --needs <n>` runs a command only if the program is new enough. Both sides hold the number, and it goes up when the skills start to rely on something a released `jig` doesn't do. A program that is too old answers it with the usage text and exit 2, which is what one from before the flag does.
 - Python still writes the session marker and the agents file for the commands it keeps, so both languages render them until those commands move too. A test compares the two.
@@ -183,17 +183,41 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 ### A report or a checks run can be stopped and tried again (#75)
 
-`jig report` and `jig checks`, in `src/transition`, take a claimed ticket through its report and its checks. `drive.py report` and `checks` turn into them (`exec`), so whatever stops the old command stops the new one. Merges are still Python's, until #140.
+`jig report` and `jig checks`, in `src/transition`, take a claimed ticket through its report and its checks. `drive.py report` and `checks` turn into them (`exec`), so whatever stops the old command stops the new one.
 
 - **A report is counted once.** The result is saved with a `reporting` record before anything is printed: the report's fingerprint and the status and fix count it led to. The record goes once the result is out. A retry that matches all three shows the saved result again; anything else is a new report. The same words reported twice, with nothing interrupted, count twice.
 - A pending or merged ticket takes no report.
 - **A tree is passed only by checks that finished on it.** The tree is taken off the run's `passedTrees` before they start and put back when they pass. It is not put back when a commit or an edit to a tracked file came in the meantime. Nothing else needs to be saved: an interrupted run leaves no pass, and the next one starts again.
-- **The run's lock is not held while checks run,** since they can take minutes and other tickets need the run. The state is read again before the result is saved, so what others saved meanwhile is kept. Each worktree has a lock of its own (`<run>-checks-<ticket or integration>.lock`), held throughout: a second `checks` there waits, then finds the tree passed. `drive.py merge` and `cleanup` take it before the run's lock, always in that order. The helper that runs the checks holds it too, so a retry waits for one that outlived its command.
+- **The run's lock is not held while checks run,** since they can take minutes and other tickets need the run. The state is read again before the result is saved, so what others saved meanwhile is kept. Each worktree has a lock of its own (`<run>-checks-<ticket or integration>.lock`), held throughout: a second `checks` there waits, then finds the tree passed. `jig merge` and `drive.py cleanup` take it before the run's lock, always in that order. The helper that runs the checks holds it too, so a retry waits for one that outlived its command.
 - `checks.py` runs the checks and reports each tree's result, and `compare.mjs` reports how a proof diagram differs. `jig` decides what either means, and a helper that can't answer is never a pass.
-- `drive.py start` and `merge` still run checks and write `passedTrees` themselves, under the run's lock.
+- `drive.py start` checks the base itself, before the run has a state, and saves the first `passedTrees`.
 - `reporting` is optional and older readers ignore it, so the run format stays 1.
 
 **Why:** a report or a checks run is where a session most often dies, and a fix counted twice blocks a ticket that had a try left.
+
+### A merge is saved before it is made (#140)
+
+`jig merge <run> <ticket>`, in `src/transition`, takes a ticket that passed through its approval, its squash commit and the checks on it. `drive.py merge` turns into it (`exec`), with the same exit codes: 2 for a conflict, 3 when the developer has to approve.
+
+- **The merge is worked out before anything moves.** `git merge-tree` gives the merged tree, or the files in conflict, without touching the worktree. It needs Git 2.38. A conflict therefore leaves nothing to reset.
+- **The ticket gets a `merging` record before the worktree changes:** the ticket branch's commit, the integration commit it goes onto, the tree, the message, who approved it, and the merge commit once it exists. The status changes only when the checks have finished. The record then goes.
+- **A rerun accepts only an exact match with that record.** If nothing was made, or the change was only staged, it starts again. If the branch is at that commit, it carries on from the checks. If the ticket's branch has changed since, it undoes the recorded commit and starts again. Anything else stops it and is named: another commit, a rewritten one, another branch, an edit to a tracked file.
+- **Only the commit on record is undone,** when the branch is at it and no tracked file has changed. The undo refuses to write over a file Git doesn't track, ignored or not. An untracked file that isn't in the way stays where it is. If the undo can't be done, the ticket keeps its status and its record, so the next try finishes the job and a failed check counts one fix.
+- **Passing checks don't mean merged until the worktree is looked at again.** A commit or an edit made there while they ran stops the merge. So does a new commit on the ticket's branch, which undoes it.
+- **An approval is saved for a commit.** `approval` holds the commit the developer was asked about and whether they said yes. A rerun on it doesn't ask again. When the branch has changed it asks again, even with `--approved`, because that yes may be the old one. The gate's answer still comes from the grade ledger.
+- **The run's lock is not held while the checks run,** as for `jig checks`; the integration worktree's is, throughout. Meanwhile the ticket still reads as `pass`, so nothing behind it starts, and `next` lists it as ready to merge. Another merge or a `cleanup` waits. A report on that ticket is refused. `jig claim` cuts a new ticket from the commit before the merge, the last one that passed.
+- An interrupted merge that left something holds up every other merge until it is finished.
+- `merging` and `approval` are optional and older readers ignore them, so the run format stays 1. The needed version went from 2 to 3: a `jig` with only #75 answers `merge` with its usage text and exit 2, which would read as a conflict.
+
+**What stays in Python, and how it hands over safely:**
+
+- `drive.py start` makes the integration branch and checks the base. No other command can use the run until it saves the state.
+- `drive.py started`, `red`, `note`, `done`, `skip`, `diagram` and `cleanup` change the state under the run's lock, from the read to the save, and keep fields they don't know. `cleanup` takes each worktree's lock first.
+- `drive.py gate` and `decide` ask the ledger and write the decision log, and change no state. `jig merge` calls them, so the gate and the log each have one owner.
+- `checks.py` and `compare.mjs` report; `jig` decides.
+- `stage.py` owns single-ticket stages, which have a state file of their own.
+
+**Why:** Git and the state file can't change together. The old merge committed, checked and then saved, so a kill in between stranded the ticket, and its undo was a hard reset of whatever was there.
 
 ### A run's worktrees go beside the repository (#129)
 
@@ -213,12 +237,12 @@ Ask what decides the outcome, not which language is handiest. The table says whe
 | Encodes one project's convention | That project's pack, in any language its check can run in | A Node check reports a migration that needs review |
 | Works already, and only its speed is in question | The code there now, until a measurement says otherwise | The Node diagram tools stay |
 
-Claims, scheduling, reports, checks, status and briefs are `jig`'s, so a change to those goes in Rust alone (#128, #75). No hook calls `jig` yet, and merges and stage steps are still Python's, so a rule about those written only in Rust protects nobody:
+Claims, scheduling, reports, checks, merges, status and briefs are `jig`'s, so a change to those goes in Rust alone (#128, #75, #140). No hook calls `jig` yet, and stage steps are still Python's, so a rule about those written only in Rust protects nobody:
 
 - **A new guard or policy goes in Python:** a guard in `hooks/`, listed in `hooks/hooks.json`; a rule about runs or stages in `hooks/policy.py`.
 - **A new fact from a host's event goes in Python:** `hooks/claude_events.py` for Claude, `scripts/codex_events.py` for Codex. Launching a session is already in `src/hosts/`.
-- **A new rule about merges or when a stage ends goes in Python:** `drive.py` or `stage.py`.
-- **Where Rust already has the same rule, change both.** Python stays in charge, and the Rust port stays equal to it. Until merges and stage steps move, that covers the two rules they share with `jig checks`: when a tree's checks are skipped, and when a diagram stops a ticket.
+- **A new rule about when a stage ends goes in Python:** `stage.py`.
+- **Where Rust already has the same rule, change both.** Python stays in charge, and the Rust port stays equal to it. Until stage steps move, that covers the rule `stage.py` shares with `jig checks` and `jig merge`: when a diagram stops a ticket.
 
 In both cases:
 
@@ -329,7 +353,7 @@ On `ISSUES`, a fix agent runs and the checks rerun, at most twice. On `BLOCKED`,
 
 ### One squash merge per ticket
 
-The driver squash-merges each ticket onto the integration branch, runs the checks there and undoes the merge if they fail. A merger agent runs only on a conflict.
+The driver squash-merges each ticket onto the integration branch, runs the checks there and undoes [that one commit](#a-merge-is-saved-before-it-is-made-140) if they fail. A merger agent runs only on a conflict.
 
 **Why:** one commit per ticket keeps the branch readable, and most merges need no agent.
 
