@@ -14,7 +14,7 @@ class RunLogTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.repo = Path(tmp.name) / "demo"
+        self.repo = Path(tmp.name).resolve() / "demo"
         subprocess.run(["git", "init", "-q", self.repo], check=True)
         config = self.repo / ".claude/workflow.json"
         config.parent.mkdir()

@@ -133,6 +133,7 @@ class Preview(Legacy):
         self.assert_same(tree(self.user, caches=True), before)
         self.assertIn("Nothing was changed.", out)
         self.assertIn(f"from {OLD} to {NEW}", out)
+        before = self.installed()
         self.upgraded("apply")
         after, kinds = self.installed(), {}
         for path in {*before, *after}:

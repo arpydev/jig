@@ -192,7 +192,8 @@ def doctor(config, root):
         if actual != expected["hooks"][event]:
             raise ValueError(f"{event} registration missing, duplicated or changed. Run install and review /hooks.")
     command = expected["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as folder:
+        tmp = os.path.realpath(folder)
         transcript = Path(tmp) / "sessions/2026/12/21/rollout-date-doctor.jsonl"
         transcript.parent.mkdir(parents=True)
         meta = dict(id="doctor", source="vscode", thread_source="agent_created_thread")

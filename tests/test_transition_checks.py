@@ -241,7 +241,9 @@ class Waiting(Checks):
         return self.saved(self.root, "ran").count("ran")
 
     def kill(self, call, group):
-        (os.killpg if group else os.kill)(call.pid, signal.SIGKILL)
+        call.kill()
+        if group:
+            os.killpg(call.pid, signal.SIGKILL)
         self.assertEqual(call.wait(timeout=20), -signal.SIGKILL)
         os.remove(os.path.join(self.root, "ready"))
 

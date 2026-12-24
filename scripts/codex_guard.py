@@ -208,7 +208,7 @@ def transition(action, operation, ticket, rest):
         return None if rest == identity else UNSUPPORTED
     state = action["_runs"].get(ticket, {})
     owner = state.get("owner", {})
-    if owner.get("host") != "codex" or owner.get("worktree") != action["cwd"]:
+    if owner.get("host") != "codex" or owner.get("worktree") != os.path.realpath(action["cwd"]):
         return UNSUPPORTED
     if operation in ("criteria", "done"):
         return None if len(rest) == 3 and rest[1:] == identity and not rest[0].startswith("--") else UNSUPPORTED

@@ -112,7 +112,7 @@ def paths_with(before, scratch):
     core = os.path.join(scratch, "before")
     archive = os.path.join(scratch, "before.tar")
     subprocess.run(["git", "-C", CORE, "archive", "-o", archive, before], check=True)
-    shutil.unpack_archive(archive, core, filter="data")
+    shutil.unpack_archive(archive, core)
     return {"python-before": lambda case: python(case, core), **PATHS}
 
 

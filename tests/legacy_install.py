@@ -25,6 +25,7 @@ case "$1 $2" in
 esac
 """
 LEFT_OUT = ("tests/", "website/", "agents/")
+CACHES = ("__pycache__", "com.apple.python")
 upstream = None
 
 
@@ -54,7 +55,7 @@ def tree(root, skip=(), caches=False):
     Python's caches unless asked: running a guard at all leaves those."""
     out = {}
     for folder, folders, files in os.walk(root):
-        folders[:] = [d for d in folders if os.path.join(folder, d) not in skip and (caches or d != "__pycache__")]
+        folders[:] = [d for d in folders if os.path.join(folder, d) not in skip and (caches or d not in CACHES)]
         for path in (os.path.join(folder, name) for name in folders + files):
             info = os.lstat(path)
             if stat.S_ISLNK(info.st_mode):
