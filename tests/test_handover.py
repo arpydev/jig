@@ -98,6 +98,18 @@ class Scheduling(Installed):
         self.assertIn("Also stuck behind it: 4", self.ok("report", "7", "1", self.write("r.md", "BLOCKED\n")))
 
 
+class Joining(Installed):
+    def test_join_signs_a_later_session_into_the_run(self):
+        self.as_session("first")
+        self.start()
+        r = self.drive("join", "s1", "--session", "later")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.state()["sessions"], ["first", "later"])
+        marker = json.loads(self.saved(self.home, ".claude", "run-sessions", "later.json"))
+        self.assertEqual(marker["run"], os.path.join(self.runs, "s1-state.json"))
+        self.assertIn("first, later", self.saved(self.runs, "s1-agents.md"))
+
+
 class Interrupted(Installed):
     with_git = test_claim_recovery.Recovery.with_git
     def test_drive_worktree_finishes_a_claim_a_crash_interrupted(self):
@@ -119,7 +131,7 @@ class Interrupted(Installed):
 
 
 class WithoutTheProgram(Installed):
-    SPEC = (("next", "s1"), ("worktree", "s1", "1"), ("status", "s1"), ("brief", "s1"),
+    SPEC = (("join", "s1"), ("next", "s1"), ("worktree", "s1", "1"), ("status", "s1"), ("brief", "s1"),
             ("report", "s1", "1", "r.md"), ("checks", "s1"), ("checks", "s1", "1"), ("merge", "s1", "1", "--approved"))
 
     def stops(self, call, *args, says):

@@ -68,6 +68,8 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
                                              the plan; on a match, write the PR's diagram section.
                                              Both draw an HTML page beside the graph; "Show the
                                              developer: <page>" means it is due to them
+  drive.py join <spec>                       sign this session into the run, which `jig status`, `next` and
+                                             `brief` don't: they only read
 
 The `jig` program decides which tickets start, what a report, a checks run and a merge change, and what status and briefs
 say; those seven commands join the session to the run and hand over to it. Without it, they and `start` stop and say how.
@@ -359,6 +361,15 @@ def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
         print(f"bootstrap: base checks skipped once; ticket {boot} runs first, and worktreeSetup in the "
               f"integration worktree waits until it merges")
     print(f"{len(tickets)} tickets. Next: `drive.py next {run.spec}`")
+
+
+def cmd_join(run):
+    jig.require(run.repo)
+    if not run.session:
+        fail("join needs a session id: pass --session <id>")
+    run.load()
+    run.save()
+    print(f"session {run.session} is in run {run.spec}")
 
 
 def cmd_next(run):
@@ -693,7 +704,7 @@ def main(argv):
     c.add_argument("--branch")
     c.add_argument("--bootstrap")
     c.add_argument("--accept-base-failure")
-    for name in ("next", "status", "brief"):
+    for name in ("join", "next", "status", "brief"):
         sub.add_parser(name).add_argument("spec")
     c = sub.add_parser("cleanup")
     c.add_argument("spec")
@@ -787,6 +798,8 @@ def holding(run, names):
 def dispatch(run, args):
     if args.cmd == "start":
         cmd_start(run, args.tickets, args.base, args.branch, args.bootstrap, args.accept_base_failure)
+    elif args.cmd == "join":
+        cmd_join(run)
     elif args.cmd == "next":
         cmd_next(run)
     elif args.cmd == "brief":
