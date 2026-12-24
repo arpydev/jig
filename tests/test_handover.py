@@ -112,6 +112,14 @@ class Joining(Installed):
         self.assertEqual(marker["run"], os.path.join(self.runs, "s1-state.json"))
         self.assertIn("first, later", self.saved(self.runs, "s1-agents.md"))
 
+    def test_join_without_a_session_id_is_refused(self):
+        self.as_session("first")
+        self.start()
+        del self.env["JIG_SESSION_ID"]
+        r = self.drive("join", "s1")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("join needs a session id", r.stderr)
+
 
 class Interrupted(Installed):
     with_git = test_claim_recovery.Recovery.with_git
