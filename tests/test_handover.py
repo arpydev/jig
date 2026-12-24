@@ -21,6 +21,9 @@ import test_switch  # noqa: E402
 setUpModule, git, bench = jig_binary.setUpModule, test_drive.git, test_bench.bench
 TOO_OLD = "#!/bin/sh\necho 'usage: jig <command>\n\n  jig status <run> [--json]\n      Shows a run.' >&2\nexit 2\n"
 
+MEETS_4 = ('#!/bin/sh\nif [ "$2" -le 4 ]; then echo old; exit 0; fi\n'
+           "echo 'usage: jig <command>' >&2\nexit 2\n")
+
 
 class Installed(test_switch.Switch):
     def setUp(self):
@@ -161,6 +164,12 @@ class WithoutTheProgram(Installed):
         self.start()
         with open(self.program, "w") as f:
             f.write(TOO_OLD)
+        self.every_command_stops("is too old")
+
+    def test_with_one_that_only_meets_4_they_stop(self):
+        self.start()
+        with open(self.program, "w") as f:
+            f.write(MEETS_4)
         self.every_command_stops("is too old")
 
     def test_with_one_that_does_not_run_they_stop(self):
