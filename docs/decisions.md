@@ -162,6 +162,14 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 **Why:** a checksum only proves the download matches the release page, so whoever can change that page can change both. The attestation ties the file to the workflow, to `main` and to the commit the tag points at. It can't name the tag, which doesn't exist yet when the file is built, so `jig --version` ties it to the release. Registration and replay both pass when a session never sends its events, so one word for all three would claim protection nobody checked.
 
+### Jig slims before 2.0 (#158)
+
+The upgrade from v1.9.0 and the `drive.py` and `stage.py` commands that only called `jig` are gone. Jig has one user, whose machines already run the Rust version.
+
+- The skills call `jig` directly. A second name for a command has to be kept in step with it and tested.
+- Accepted loss: with the opt-in Codex guards on, Codex can't end a stage until #141 and #142.
+- Two working rules, agreed on 24 December: at most 10 deliberate breaks a ticket, and a follow-up is dropped unless it stopped or broke real work or came up twice.
+
 ### A pack check reports, and Jig decides (#76)
 
 `jig check <name>` runs one check from an installed pack and exits 0 only when it passes. The contract is in [pack-checks.md](pack-checks.md). No release carries the command yet and no gate calls it.
