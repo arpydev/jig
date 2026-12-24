@@ -11,6 +11,6 @@ Use Jig for work in this checkout. When a Jig skill is available in Codex, invok
 
 Run Jig scripts from the checkout, mapping `~/.claude/skills/` to `skills/` for core skills. Use `python3 skills/setup-workflow/scripts/settings.py` from the repo root to resolve workflow settings and phase steps. Run the command returned by `get checks` before marking a change verified.
 
-In Codex, run `stage.py` with `--session "$CODEX_THREAD_ID"` until #66 settles session ids, and `jig` (`~/.jig/bin/jig`) with `JIG_SESSION_ID="$CODEX_THREAD_ID"`. A run records its owner host, branch and worktree. At each stage end, commit the work, then name the next host with `jig advance ... --to claude|codex`. Review, the PR and the merge go to Claude: a Codex-owned run hands over at review (#68).
+In Codex, run `stage.py` with `--session "$CODEX_THREAD_ID"` until #66 settles session ids, and `jig` (`~/.jig/bin/jig`) with `JIG_SESSION_ID="$CODEX_THREAD_ID"` and `JIG_SKILLS=<Jig checkout>/skills`, so it runs that checkout's helper scripts. A run records its owner host, branch and worktree. At each stage end, commit the work, then name the next host with `jig advance ... --to claude|codex`. Review, the PR and the merge go to Claude: a Codex-owned run hands over at review (#68).
 
 Honor Jig checkpoints. Do not assume Claude Code hooks ran in Codex. If a required check depends on unavailable tooling, report the gap and leave that check unverified.

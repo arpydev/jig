@@ -26,8 +26,6 @@ cd jig
 python3 scripts/doctor.py
 ```
 
-Already have Jig v1.9.0? [Update](#update) instead.
-
 **What you should see.**
 
 - The dry run prints a `would link …` line for each skill, agent and hook, and changes nothing.
@@ -103,7 +101,7 @@ Open [`/hooks`](https://learn.chatgpt.com/docs/hooks) in a fresh local Codex ses
 
 For a delivery check, opt in a disposable workflow repository. In a fresh session confirm the Jig startup reminder, then request `pwd` and a direct `touch jig-smoke` call. Check the hook log for an allowed read and a Jig denial and confirm the file is absent. A sandbox denial alone proves nothing about the hook. Repeat after changes. If controls are unavailable, stop and hand the run to Claude through the existing stage and project checkpoints. A denial grants no approval.
 
-This preview accepts a limited set of read commands, patches inside the project, Jira issue reads and Jig stage commands. A patch into the project or its run data from any other folder is denied, but shell commands run from outside it are not checked, so start Codex in the project. From a linked worktree, Codex can also write its own run's handoff and friction log, though Codex's sandbox may ask you first. Codex can't patch project settings, a `.codex/` folder in the project, or the guard code in the checkout that runs it: develop Jig's guards from a linked worktree. Only `user` and `agent_created_thread` chats are accepted. Commits stay with you. With these guards on, Codex can't end a stage until #141 and #142: the guard refuses `jig advance`, so carry the ticket on with `jig implement --host claude <ticket>`. An override you type covers one whole patch and is spent only when a call goes ahead, so after a denial it waits for the next call that guard stops. Use `stage.py start` with `--session "$CODEX_THREAD_ID"`. Unsupported actions including shell writes stop for Claude.
+This preview accepts a limited set of read commands, patches inside the project, Jira issue reads and Jig stage commands. A patch into the project or its run data from any other folder is denied, but shell commands run from outside it are not checked, so start Codex in the project. From a linked worktree, Codex can also write its own run's handoff and friction log, though Codex's sandbox may ask you first. Codex can't patch project settings, a `.codex/` folder in the project, or the guard code in the checkout that runs it: develop Jig's guards from a linked worktree. Only `user` and `agent_created_thread` chats are accepted. Commits stay with you. With these guards on, Codex can't end a stage until #141 and #142: the guard refuses `jig advance`, so carry the ticket on with `jig implement --host claude <ticket>` and tell Claude to take the run over. An override you type covers one whole patch and is spent only when a call goes ahead, so after a denial it waits for the next call that guard stops. Use `stage.py start` with `--session "$CODEX_THREAD_ID"`. Unsupported actions including shell writes stop for Claude.
 
 #### Supervise one read-only Desktop worker
 

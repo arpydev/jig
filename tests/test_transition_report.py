@@ -1,6 +1,6 @@
-"""Tests for a ticket's report: `jig report`, and `drive.py report`, which hands over to it.
+"""Tests for a ticket's report, `jig report`.
 
-Each allowed or refused report goes through both. An interruption is real: the process is killed at the step under test.
+An interruption is real: the process is killed at the step under test.
 """
 import json
 import os

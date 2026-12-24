@@ -1,4 +1,4 @@
-"""Tests for ticket scheduling through the driver's commands, which hand over to `jig`."""
+"""Tests for ticket scheduling through `jig` and the driver's own commands."""
 import json
 import os
 import subprocess

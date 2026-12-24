@@ -1,6 +1,6 @@
-"""Tests for a ticket's merge: `jig merge`, and `drive.py merge`, which hands over to it.
+"""Tests for a ticket's merge, `jig merge`.
 
-Each allowed or refused merge goes through both. test_transition_merge_diagram.py covers the diagram rule, and
+test_transition_merge_diagram.py covers the diagram rule, and
 test_transition_merge_recovery.py interrupted merges and work found in the integration worktree, and
 test_transition_merge_changes.py files the checks rewrite and commits made after the report.
 """

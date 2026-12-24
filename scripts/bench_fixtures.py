@@ -22,7 +22,7 @@ TOUCHES = ["src/model", "src/model/field.py", "src/page", "src/form", "src/form/
 SETTINGS = {"version": 1, "committed": True, "tracker": {"kind": "github", "tickets": "gh issue view"},
             "checks": "true", "docs": {"glossary": "GLOSSARY.md", "adr": "docs/adr"},
             "runData": ".claude/workflow-runs", "verifySkill": "verify-demo", "implementers": 6}
-EVENTS = {"ls": "ls", "stage": "python3 ~/.claude/skills/implement/scripts/stage.py check 72"}
+EVENTS = {"ls": "ls", "stage": "python3 ~/.claude/skills/implement/scripts/stage.py stay 72"}
 
 
 COMMITTER = {f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")

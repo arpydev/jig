@@ -186,8 +186,6 @@ SKILLS = HOOKS.parent / "skills"
 LEDGER = SKILLS / "grade-run/scripts/ledger.py"
 STAGE = SKILLS / "implement/scripts/stage.py"
 UNSUPPORTED = "Unsupported workflow transition"
-ADVANCES = {("build", "deploy", "codex"), ("build", "deploy", "claude"), ("build", "verify", "codex"),
-            ("build", "verify", "claude"), ("verify", "review", "claude")}
 
 
 def gate(name):
@@ -204,33 +202,22 @@ def gate(name):
 
 def transition(action, operation, ticket, rest):
     identity = ["--session", action["session_id"]]
-    if operation in ("start", "check"):
+    if operation == "start":
         return None if rest == identity else UNSUPPORTED
     state = action["_runs"].get(ticket, {})
     owner = state.get("owner", {})
     if owner.get("host") != "codex" or owner.get("worktree") != os.path.realpath(action["cwd"]):
         return UNSUPPORTED
-    if operation in ("criteria", "done"):
-        return None if len(rest) == 3 and rest[1:] == identity and not rest[0].startswith("--") else UNSUPPORTED
-    if operation != "advance":
-        return UNSUPPORTED
-    phase = state.get("phase")
-    target, flags, host = rest[0], rest[1:-1], rest[-1]
-    if phase == "deploy" and rest == ["verify", *identity]:
+    if operation in ("criteria", "done") and len(rest) == 3 and rest[1:] == identity and not rest[0].startswith("--"):
         return None
-    if flags != [*identity, "--to"] or phase not in ("grill", "plan", "build", "verify"):
-        return UNSUPPORTED
-    name = phase if phase in ("grill", "plan") else "layer"
-    if gate(name) != "go":
-        return f"Project gate {name}: wait for the developer"
-    return None if (phase, target, host) in ADVANCES else UNSUPPORTED
+    return UNSUPPORTED
 
 
 def session_hint(command):
-    match = re.search(r"stage\.py (start|check) ([A-Za-z0-9][\w.-]*)", command)
+    match = re.search(r"stage\.py start ([A-Za-z0-9][\w.-]*)", command)
     if not match:
         return ""
-    return f'. Use python3 {STAGE} {match.group(1)} {match.group(2)} --session "$CODEX_THREAD_ID".'
+    return f'. Use python3 {STAGE} start {match.group(1)} --session "$CODEX_THREAD_ID".'
 
 
 def checkpoint(action):

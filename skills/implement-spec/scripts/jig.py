@@ -42,16 +42,6 @@ def require(repo):
     call(repo, None, "--version")
 
 
-def become(repo, session, *args):
-    """Turn this process into `jig`, with the helper scripts of the skills beside this file: whatever stops the
-    command stops `jig` with it, and what `jig` says goes straight to the reader."""
-    require(repo)
-    env = dict(os.environ, JIG_SKILLS=os.path.join(CORE, "skills"), **({"JIG_SESSION_ID": session} if session else {}))
-    os.chdir(repo)
-    sys.stdout.flush()
-    os.execve(program(), [program(), "--needs", NEEDS, *args], env)
-
-
 def hand_over(repo, session, *args):
     """Let `jig` answer: its output is this command's, and so is its exit code when it stops."""
     r = call(repo, session, *args)

@@ -1,9 +1,5 @@
-"""Tests for moving a ticket run between stages: `jig advance`, and `stage.py advance`, `reopen` and `check`, which
-hand over to it.
-
-test_transition_advance_suites.py runs the stage suites again through `jig`. This covers what only `jig advance` decides,
-a checkpoint that waits for the developer, and that both ways answer alike. test_transition_advance_recovery.py covers
-interruptions.
+"""Tests for moving a ticket run between stages with `jig advance`, and for the checkpoints that wait for the
+developer. test_transition_advance_recovery.py covers interruptions.
 """
 import json
 import os
@@ -17,7 +13,6 @@ import jig_binary  # noqa: E402
 import test_stage  # noqa: E402
 
 setUpModule = jig_binary.setUpModule
-WAYS = ("jig",)
 ASK = 3
 STAGES = {"grill": "A", "plan": "A", "build": "B", "deploy": "C", "verify": "C", "review": "D", "retro": "D"}
 
@@ -314,20 +309,19 @@ class Older(Moving):
         return {key: value for key, value in self.state().items() if key not in self.CHANGED}
 
     def test_it_carries_on_from_each_stage_and_keeps_what_it_does_not_know(self):
-        for way in WAYS:
-            for phase, to, *extra in self.FROM:
-                with self.subTest(way=way, phase=phase):
-                    self.started_before(phase)
-                    before = self.rest()
-                    self.ready(to)
-                    args = ("advance", "7", to) if way == "stage.py" else ("7", to, "--approved")
-                    self.moves(*args, *extra, session="now", way=way)
-                    ends = STAGES[to] != STAGES[phase]
-                    state = self.state()
-                    self.assertEqual((state["phase"], state["stage"]), (to, STAGES[to]))
-                    self.assertEqual(self.rest(), before)
-                    self.assertEqual(state["ended_sessions"], ["planner", "now"] if ends else ["planner"])
-                    self.assertEqual(state["phases_of"].get("now"), None if ends else [to])
+        for phase, to, *extra in self.FROM:
+            with self.subTest(phase=phase):
+                self.started_before(phase)
+                before = self.rest()
+                self.ready(to)
+                args = ("7", to, "--approved")
+                self.moves(*args, *extra, session="now")
+                ends = STAGES[to] != STAGES[phase]
+                state = self.state()
+                self.assertEqual((state["phase"], state["stage"]), (to, STAGES[to]))
+                self.assertEqual(self.rest(), before)
+                self.assertEqual(state["ended_sessions"], ["planner", "now"] if ends else ["planner"])
+                self.assertEqual(state["phases_of"].get("now"), None if ends else [to])
 
     def test_one_from_before_its_lists_were_kept_carries_on(self):
         for to, *flags in (("build", "--approved"), ("grill", "--reopen"), ("grill",)):

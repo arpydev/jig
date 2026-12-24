@@ -88,7 +88,7 @@ impl Ticket<'_> {
     fn while_i_watch(&self) -> String {
         let (jig, name) = (jig(), self.run.name);
         format!(
-            "When a phase is done, run `{jig} advance {name} <next phase>` without --approved. If it says the checkpoint waits for me, show me the report and ask. An answer is a yes only when I say so in this conversation: a finished handoff isn't one. On my yes, run it again with --approved. If this host's guard refuses that command, stop and tell me: this host can't end the stage, and `{jig} implement --host claude {name}` carries the ticket on."
+            "When a phase is done, run `{jig} advance {name} <next phase>` without --approved. If it says the checkpoint waits for me, show me the report and ask. An answer is a yes only when I say so in this conversation: a finished handoff isn't one. On my yes, run it again with --approved. If this host's guard refuses that command, stop and tell me: this host can't end the stage, and `{jig} implement --host claude {name}` carries the ticket on, once you tell that session to take the run over."
         )
     }
 

@@ -1,4 +1,4 @@
-"""Tests for how a ticket's diagrams stop or allow its merge, through `jig merge` and `drive.py merge`."""
+"""Tests for how a ticket's diagrams stop or allow its merge, through `jig merge`."""
 import os
 import shutil
 import sys

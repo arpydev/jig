@@ -16,7 +16,7 @@ import jig_binary  # noqa: E402
 import test_transition_advance  # noqa: E402
 from test_claim_recovery import DIE  # noqa: E402
 
-setUpModule, WAYS = jig_binary.setUpModule, test_transition_advance.WAYS
+setUpModule, WAYS = jig_binary.setUpModule, ("jig",)
 OVER = "this session's stage is over; write the handoff"
 RETRO = ("retro", "--no-pr", "docs only")
 

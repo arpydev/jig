@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A session's tokens and timing, saved in its run's state when a stage ends, so later readers need no transcript.
 
-stage.py (advance, reopen, finish) and drive.py (done) call save() once the stage has ended. timing.py and cost.py
+stage.py (finish) and drive.py (done) call save() once the stage has ended. timing.py and cost.py
 read the result back through agents_of(), which reads the transcript of any session with nothing saved.
 
 The state's optional "stats" holds one entry per session, covering the session and its subagents from its start;

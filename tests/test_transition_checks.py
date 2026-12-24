@@ -1,4 +1,4 @@
-"""Tests for a run's checks: `jig checks`, and `drive.py checks`, which hands over to it.
+"""Tests for a run's checks, `jig checks`.
 
 A check that has to be caught part-way waits for a file named `release`, and says it has begun with one named `ready`.
 """
