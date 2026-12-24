@@ -8,6 +8,7 @@ use crate::runs::{self, Kind};
 use crate::schedule;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
+pub use ticket::checkpoint_after;
 
 const SCHEMA_VERSION: u32 = 1;
 

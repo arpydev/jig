@@ -15,18 +15,21 @@ Usage (run from the repository, or pass --repo):
 Options: --session <id> (default JIG_SESSION_ID, then CLAUDE_CODE_SESSION_ID), --repo <path> (default the current folder).
 
 The criteria and what is done live in the run's state, the plan in <ticket>-plan.md, and only decisions and open questions
-in the handoff. The `jig` program builds the brief from them and checks the handoff; without it, the commands that need it
-stop and say how to install it. A brief over the size limit is refused; `--oversized` accepts it when the developer says so.
-advance, reopen and finish end by saving this session's tokens and timing in the state (retro's stage_stats.py).
+in the handoff. Without the `jig` program, the commands that need it stop and say how to install it. A brief over the size
+limit is refused; `--oversized` accepts it when the developer says so.
 
-Stages: A = grill, plan; B = build; C = deploy, verify; D = review, retro. Moving forward into a
-new stage needs the handoff written first (it must pass `check` for the new phase and be newer than
-the last stage end), so a session that can't write it finds out while it can still act. Then it
-marks this session as ended, and the stage-guard hook blocks every tool except writing the
-friction log, running this script and offering a fresh session. Going back to an earlier
-phase (a loop) never ends a session. A scope change found after a later stage (new behaviour, not a
-review fix) uses `reopen`: it also needs the handoff first and ends this session, so the change re-runs build, verify, review and retro
-in fresh sessions with their own checks, instead of being built from an old or side session.
+`advance`, `reopen` and `check` turn into `jig advance`, which owns every rule for leaving a stage, saves the move and prints
+the brief. `advance` brings the developer's yes (`--approved`): run it only at a checkpoint they approved. What it asks for:
+  - out of the grill: that `knowledge` has run;
+  - deploy or later: a proof diagram that matches the plan diagram, if there is one (`--skip-diagram "<reason>"` gets past a
+    check that can't run);
+  - retro: an open or merged pull request for the work (`--no-pr "<reason>"`) and, when the project sets `signedOff` (a command
+    given the run key), exit 0 from it (`--not-signed-off "<reason>"`). Each reason is logged to the overrides log;
+  - a new stage: the handoff, written first for the new phase, and everything committed. It then ends this session, and the
+    stage-guard hook blocks every tool except writing the friction log, running this script and offering a fresh session.
+Stages: A = grill, plan; B = build; C = deploy, verify; D = review, retro. Going back to an earlier phase (a loop) never ends
+a session. A scope change found after a later stage (new behaviour, not a review fix) uses `reopen`: it also needs the handoff
+first and ends this session, so the change re-runs build, verify, review and retro in fresh sessions with their own checks.
 
 `finish` is refused before the retro phase, and while a `claude/retro-*` branch (local or origin) that
 this run created in the core or an installed pack (<claude home>/workflow-packs; CLAUDE_HOME and
@@ -38,20 +41,10 @@ blocks this one; a run started before the snapshot existed checks only branches 
 ticket. `--accept-unmerged "<reason>"` finishes anyway and logs the reason. Once finished, it prints what
 `tidy.py` (core hooks/tidy.py) would remove from the run's repository; that never blocks.
 
-Advancing to retro is refused unless the branch, or failing that a PR holding its head commit or closing the run's GitHub issue, has
-an open (or merged) pull request (`gh pr view`), so the retro runs after sign-off; `--no-pr "<reason>"` advances anyway. When the project sets `signedOff`
-(a command given the run key), it must also exit 0; `--not-signed-off "<reason>"` advances anyway.
-`--skip-diagram "<reason>"` gets
-past a diagram check that can't run (no Node, say). Each reason flag is logged to the overrides log
-(core hooks/override.py), which the retro's overrides.py reports.
-
 At the review phase `start` prints the PR state, and says when it already merged (fixes then need a follow-up PR).
 
-Leaving the grill is refused until `knowledge` has run: it runs knowledge.py status for the paths, prints it,
-and keeps the paths in the state. For paths no area covers it prints how to propose and record an area.
-
-Advancing to deploy or later is refused while <ticket>-plan.json exists without a matching
-<ticket>-proof.json, checked the way implement-spec's drive.py checks it.
+`knowledge` runs knowledge.py status for the paths, prints it, and keeps the paths in the state. For paths no
+area covers it prints how to propose and record an area.
 
 `start` also writes the session's run marker (<claude home>/run-sessions/<session>.json), which the
 run-guard hook reads: until a session has one, it can't change code or commit in a workflow repository.
@@ -61,11 +54,9 @@ Files, all in <runData>/runs/: <ticket>-implement.json (the state), <ticket>.md 
 log, created by retro's log.py start) and <ticket>-handoff.md (the handoff, template in ../references/handoff.md).
 """
 import argparse
-import importlib.util
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 from datetime import date
@@ -82,38 +73,17 @@ import stage_stats  # noqa: E402
 sys.path.insert(0, os.path.join(SKILLS, "implement-spec", "scripts"))
 import jig  # noqa: E402
 sys.path.insert(0, HERE)
-from worktree import adopt, check_run_data, current_place, fail, git_out  # noqa: E402
-from handoff import PHASES, STAGE_OF, cmd_criteria, cmd_done, handoff_problems, require_handoff  # noqa: E402
+from worktree import adopt, check_run_data, current_place, fail  # noqa: E402
+from for_jig import drive, log_override, pr_state  # noqa: E402
 from log import log_lock  # noqa: E402
 
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
-DRIVE = os.path.join(SKILLS, "implement-spec", "scripts", "drive.py")
 KNOWLEDGE = os.path.join(SKILLS, "knowledge-map", "scripts", "knowledge.py")
-SCRIPT = os.path.abspath(__file__)
-READ = {
-    "grill": "the grilling skill (call the Skill tool with `grilling`)",
-    "plan": os.path.join(SKILL, "references", "plan.md"),
-    "build": os.path.join(SKILL, "references", "build.md"),
-    "deploy": "the deploy row of " + os.path.join(SKILL, "SKILL.md"),
-    "verify": os.path.join(SKILL, "references", "verify.md"),
-    "review": os.path.join(SKILL, "references", "review.md"),
-    "retro": "the retro skill's steps",
-}
-STAGE_MODEL = {"A": "opus", "B": "sonnet", "C": "sonnet", "D": "opus"}
-
+PHASES = ["grill", "plan", "build", "deploy", "verify", "review", "retro"]
 HOSTS = ["claude", "codex"]
 LATE = PHASES.index("review")
 CODEX_LATE = ("Codex doesn't run the review phase or later (#68): a Codex-owned run hands over to Claude when it "
               "advances to review, and --take can't override that")
-
-
-def log_override(rule, reason, session, command):
-    """Append a reason flag's use to the overrides log; a missing module never blocks the run."""
-    try:
-        import override
-        override.log("stage.py", rule, command, reason, session)
-    except Exception as e:
-        print(f"stage.py: couldn't log the override ({e}); tell the developer.", file=sys.stderr)
 
 
 def setting(repo, *args):
@@ -156,23 +126,6 @@ def place_text(state):
     return "no branch recorded yet (main checkout)"
 
 
-def brief(run, phase, state=None):
-    owner = (state or {}).get("owner") or {}
-    host = (state or {}).get("next_host") or owner.get("host") or "claude"
-    where = ("a new app worktree (`start` moves the run there)" if host == "claude"
-             else owner.get("worktree") or "the repository")
-    start = " ".join(["start", run.spec, *run.size])
-    return (f"Continue implement for {run.spec} at the {phase} phase. Run `python3 {shlex.quote(SCRIPT)} {start}` "
-            f"in {where}: it prints the criteria, plan, work done and phase reference, with the decisions and open "
-            f"questions from {run.handoff}. Next host: {host}; {place_text(state)}.")
-
-
-def session_args(state, phase):
-    """The session-start arguments for the next stage (Claude host only)."""
-    owner = (state or {}).get("owner") or {}
-    if ((state or {}).get("next_host") or owner.get("host") or "claude") != "claude":
-        return ""
-    return f"\ncontext: fresh, model: {STAGE_MODEL[STAGE_OF[phase]]}"
 def detect_host(env, flag=None):
     """The host running this command: --host, else CODEX_THREAD_ID (codex) xor CLAUDECODE=1 (claude)."""
     if flag:
@@ -215,7 +168,7 @@ def own(state, session, host, take, ticket, repo):
         log_override("take-run", take, session, f"start {ticket}: {was} -> {host}")
 
 
-def note_place(state, repo, may_move, phase=None, adopt_ok=False, live=()):
+def note_place(state, repo, may_move, adopt_ok=False, live=()):
     """Record the branch and worktree the first time a command runs in a linked worktree; after that refuse
     another worktree, except the next host's first start, which may move the run to its own worktree, and a
     session new to the run, which adopts it into its own fresh worktree."""
@@ -224,7 +177,7 @@ def note_place(state, repo, may_move, phase=None, adopt_ok=False, live=()):
     if not owner:
         return
     if here is None:
-        if owner.get("worktree") and "retro" not in (state["phase"], phase):
+        if owner.get("worktree") and state["phase"] != "retro":
             fail(f"this run builds on branch {owner['branch']} in {owner['worktree']}; work there, not in the main "
                  "checkout. Only the retro, after the merge, runs from the main checkout.")
         return
@@ -243,15 +196,6 @@ def note_place(state, repo, may_move, phase=None, adopt_ok=False, live=()):
         fail(f"this run builds on branch {owner['branch']} in {owner['worktree']}, and this is {here['worktree']} "
              f"({here['branch']}). Work in the recorded worktree. After a handover the next host's first `start` on "
              "that branch re-records its own worktree (git won't check one branch out in two worktrees).")
-
-
-def uncommitted(state):
-    """Refuse while the recorded worktree has changes git status shows (untracked included)."""
-    worktree = (state.get("owner") or {}).get("worktree")
-    changes = git_out(worktree, "status", "--porcelain") if worktree else None
-    if changes:
-        fail(f"{worktree} has uncommitted changes, and the next session builds from the branch:\n{changes}\n"
-             "Commit them, then rerun.")
 
 
 def note_session(run, session):
@@ -308,6 +252,7 @@ def cmd_start(run, session, repo, host, take):
     own(state, session, host, take, run.spec, repo)
     if session not in state["sessions"]:
         state["sessions"].append(session)
+    state.pop("advancing", None)
     note_phase(state, session)
     run.save(state)
     drive().mark_session(session, run.state_path)
@@ -316,7 +261,8 @@ def cmd_start(run, session, repo, host, take):
     phase = state["phase"]
     resumed = phase != "grill" or "criteria" in state or os.path.exists(run.handoff)
     print(f"{run.spec}: {phase} phase (stage {state['stage']}). "
-          + (f"Its brief is below; the friction log is {run.log_path}." if resumed else f"Read now: {READ[phase]}"))
+          + (f"Its brief is below; the friction log is {run.log_path}." if resumed
+             else "Read now: the grilling skill (call the Skill tool with `grilling`)"))
     print(f"Owner: {state['owner']['host']}; {place_text(state)}.")
     drift = upstream_drift(repo)
     if drift:
@@ -340,20 +286,28 @@ def cmd_start(run, session, repo, host, take):
         jig.hand_over(repo, None, "brief", run.spec, phase, *run.size)
 
 
-def drive():
-    """implement-spec's drive.py as a module, for the checks and helpers the two runs share."""
-    spec = importlib.util.spec_from_file_location("implement_spec_drive", DRIVE)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+def record(run, session, key, value, says):
+    state = run.load()
+    if policy.stage_over(state, session):
+        fail("this session's stage is over; carry on in a fresh session")
+    state[key] = value(state.get(key))
+    run.save(state)
+    print(f"{run.spec}: {says}")
 
 
-def diagram_problem(run):
-    """drive.py's check that the proof diagram matches the plan diagram; None when fine."""
+def cmd_criteria(run, session, path):
     try:
-        return drive().diagram_problem(run, None)
-    except OSError as e:
-        return f"the diagram scripts need Node: {e}"
+        with open(path) as f:
+            text = f.read().strip()
+    except (OSError, UnicodeDecodeError) as e:
+        fail(f"can't read {path}: {e}")
+    if not text:
+        fail(f"{path} is empty")
+    record(run, session, "criteria", lambda _: text, f"saved the agreed criteria from {path}")
+
+
+def cmd_done(run, session, text):
+    record(run, session, "done", lambda old: [*(old or []), text], f"added to what is done: {text}")
 
 
 def cmd_knowledge(run, session, repo, paths):
@@ -371,128 +325,6 @@ def cmd_knowledge(run, session, repo, paths):
         print(f"\nNo area covers {', '.join(new)}. End the grill by proposing an area (a name and these paths) "
               f"for the developer to approve, then `python3 {KNOWLEDGE} record <area> --level new "
               f"--paths {','.join(new)} --evidence \"<what the grill showed>\"`.")
-
-
-def pr_state(repo, ticket):
-    """The current branch's PR state, or, when that isn't open or merged, the state of an open or merged
-    PR that holds the checkout's head commit (the work moved to another branch), or that closes the
-    run's GitHub issue (the checkout is back on main after the merge)."""
-    def gh(*args):
-        r = subprocess.run(["gh", *args], cwd=repo, capture_output=True, text=True)
-        return r.stdout.strip() if r.returncode == 0 else None
-    state = gh("pr", "view", "--json", "state", "-q", ".state")
-    if state in ("OPEN", "MERGED"):
-        return state
-    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
-    holding = gh("pr", "list", "--state", "all", "--search", head, "--json", "state", "-q", ".[].state") if head else None
-    for found in (holding or "").split():
-        if found in ("OPEN", "MERGED"):
-            return found
-    if not ticket.isdigit():
-        return state
-    closing = gh("issue", "view", ticket, "--json", "closedByPullRequestsReferences",
-                 "-q", ".closedByPullRequestsReferences[].number") or ""
-    for number in closing.split():
-        found = gh("pr", "view", number, "--json", "state", "-q", ".state")
-        if found in ("OPEN", "MERGED"):
-            return found
-    return state
-
-
-def not_signed_off(run, repo):
-    """Why the run's ticket isn't signed off, by the project's optional signedOff command; None when it
-    is or no command is set."""
-    r = subprocess.run([sys.executable, SETTINGS, "get", "signedOff", "--repo", repo], capture_output=True, text=True)
-    if r.returncode:
-        return None
-    check = subprocess.run(f"{r.stdout.strip()} {shlex.quote(run.spec)}", shell=True, cwd=repo,
-                           capture_output=True, text=True)
-    if check.returncode == 0:
-        return None
-    return (check.stderr or check.stdout).strip() or f"exit {check.returncode}"
-
-
-def cmd_advance(run, session, phase, repo, reasons, to=None):
-    state = run.load()
-    if policy.stage_over(state, session):
-        fail("this session's stage is over; write the handoff, run `stage.py check`, and offer a fresh session")
-    note_place(state, repo, False, phase)
-    if state["phase"] == "grill" and phase != "grill" and "knowledge" not in state:
-        fail(f"can't leave the grill before the knowledge check: run `stage.py knowledge {run.spec} <paths the work touches>`")
-    if PHASES.index(phase) >= PHASES.index("deploy"):
-        problem = diagram_problem(run)
-        if problem and reasons.get("skip_diagram"):
-            log_override("skip-diagram", reasons["skip_diagram"], session, f"advance {run.spec} {phase}: {problem}")
-        elif problem:
-            fail(f"can't advance to {phase}: {problem}\nIf the check itself can't run here, rerun with "
-                 "--skip-diagram \"<reason>\" (logged).")
-    if phase == "retro" and state["phase"] != "retro":
-        pr = pr_state(repo, run.spec)
-        if pr in ("OPEN", "MERGED"):
-            pass
-        elif reasons.get("no_pr"):
-            log_override("retro-needs-pr", reasons["no_pr"], session, f"advance {run.spec} retro")
-        else:
-            fail(f"the retro runs after sign-off, and this branch has no open pull request ({pr or 'none found'}). "
-                 "Open the PR first (`gate outward`), or, when the run has no PR (the developer said so), rerun "
-                 "with --no-pr \"<reason>\" (logged).")
-        problem = not_signed_off(run, repo)
-        if problem and reasons.get("not_signed_off"):
-            log_override("retro-needs-sign-off", reasons["not_signed_off"], session, f"advance {run.spec} retro: {problem}")
-        elif problem:
-            fail(f"the retro runs after sign-off, and the project's signedOff check says no:\n{problem}\n"
-                 "Finish the ticket's outward steps first, or, when the developer said sign-off comes later, "
-                 "rerun with --not-signed-off \"<reason>\" (logged).")
-    old, new = state["stage"], STAGE_OF[phase]
-    ends = new > old and session not in state["stay"]
-    owner = state.get("owner") or {}
-    current = owner.get("host") or "claude"
-    next_host, why = to or current, ""
-    if current == "codex" and not to and PHASES.index(phase) >= LATE:
-        next_host, why = "claude", f" ({CODEX_LATE})"
-    if next_host == "codex" and PHASES.index(phase) >= LATE:
-        fail(CODEX_LATE)
-    if not ends and to:
-        fail("--to names the host for the next stage, and this advance stays in the same session")
-    if not ends and state.get("hosts", {}).get(session) == "codex" and PHASES.index(phase) >= LATE:
-        fail(CODEX_LATE)
-    if ends:
-        uncommitted(state)
-        require_handoff(run, state, phase, f"stage {old} ends here and the {phase} phase runs in a fresh session")
-        state["ended_sessions"].append(session)
-    state["phase"], state["stage"] = phase, new
-    if ends:
-        state["next_host"] = next_host
-        if next_host != current:
-            state.setdefault("handovers", []).append(
-                {"from": current, "to": next_host, "phase": phase,
-                 "reason": why.strip(" ()") or f"advance --to {next_host}"})
-    if not ends:
-        note_phase(state, session)
-    run.save(state)
-    if not ends:
-        print(f"{run.spec}: {phase} phase (stage {new}), same session. Read now: {READ[phase]}")
-        return
-    print(f"{run.spec}: stage {old} is over; the {phase} phase runs in a fresh session on {next_host}{why}.\n"
-          f"{handover(run, phase, state)}")
-
-
-def cmd_reopen(run, session, phase):
-    state = run.load()
-    if policy.stage_over(state, session):
-        fail("this session's stage is over; carry on in a fresh session")
-    if PHASES.index(phase) >= PHASES.index(state["phase"]):
-        fail(f"reopen goes back: {phase} is not before the current {state['phase']} phase; use advance")
-    uncommitted(state)
-    require_handoff(run, state, phase, f"reopening at {phase} runs it in a fresh session; the handoff holds the "
-                    f"agreed scope change and any acceptance criterion it changes, with the new wording drafted")
-    state["phase"], state["stage"] = phase, STAGE_OF[phase]
-    if session not in state["ended_sessions"]:
-        state["ended_sessions"].append(session)
-    state["stay"] = [s for s in state["stay"] if s != session]
-    run.save(state)
-    print(f"{run.spec}: reopened at the {phase} phase (stage {state['stage']}); it runs in a fresh session, "
-          f"then every later phase runs again, review and retro included.\n{handover(run, phase, state)}")
 
 
 def retro_repos():
@@ -574,19 +406,6 @@ def cmd_finish(run, session, reasons, repo):
         pass
 
 
-def handover(run, phase, state):
-    return (f"Handoff OK. Offer the fresh session with this brief (a fresh context, never a fork or an old "
-            f"session):\n{brief(run, phase, state)}{session_args(state, phase)}\nThe stage-guard hook now blocks every other tool in this session.")
-
-
-def cmd_check(run):
-    state = run.load()
-    problems = handoff_problems(run, state, state["phase"])
-    if problems:
-        fail("handoff not ready:\n- " + "\n- ".join(problems))
-    print(f"Handoff OK ({os.path.getsize(run.handoff)} bytes). Brief for the fresh session:\n{brief(run, state['phase'], state)}{session_args(state, state['phase'])}")
-
-
 def cmd_stay(run, session):
     state = run.load()
     if session not in state["stay"]:
@@ -649,7 +468,19 @@ def check_rest(command, rest):
         fail("advance and reopen take a phase, knowledge takes paths, criteria a file, done its text, and only they do")
 
 
+def hand_over(a, reasons):
+    """Turn into `jig advance`, which decides and saves the move, or checks the handoff. An advance is made at a
+    checkpoint the developer approved, so it brings their yes."""
+    args = {"advance": [*a.rest, "--approved"], "reopen": [*a.rest, "--reopen"], "check": ["--check"]}[a.command]
+    for name in ("no_pr", "skip_diagram", "not_signed_off"):
+        args += [f"--{name.replace('_', '-')}", reasons[name]] if name in reasons else []
+    args += (["--to", a.to] if a.to else []) + (["--oversized"] if a.oversized else [])
+    jig.become(a.repo, a.session, "advance", a.ticket, *args)
+
+
 def dispatch(a, reasons):
+    if a.command in ("advance", "reopen", "check"):
+        hand_over(a, reasons)
     run = Run(a.repo, a.ticket, a.oversized)
     if a.command == "start":
         cmd_start(run, a.session, a.repo, detect_host(os.environ, a.host), a.take)
@@ -659,18 +490,11 @@ def dispatch(a, reasons):
         cmd_criteria(run, a.session, a.rest[0])
     elif a.command == "done":
         cmd_done(run, a.session, a.rest[0].strip())
-    elif a.command == "advance":
-        cmd_advance(run, a.session, a.rest[0], a.repo, reasons, a.to)
-    elif a.command == "reopen":
-        cmd_reopen(run, a.session, a.rest[0])
     elif a.command == "finish":
         cmd_finish(run, a.session, reasons, a.repo)
-    elif a.command == "check":
-        cmd_check(run)
+        stage_stats.save(run.state_path, a.session)
     else:
         cmd_stay(run, a.session)
-    if a.command in ("advance", "reopen", "finish"):
-        stage_stats.save(run.state_path, a.session)
 
 
 if __name__ == "__main__":

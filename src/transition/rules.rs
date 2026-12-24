@@ -61,7 +61,7 @@ pub fn allowed(
             "ticket {id} is {status}; only a PASS ticket merges{or}"
         ));
     }
-    match diagram::problem(runs, run, id) {
+    match diagram::problem(runs, run, Some(id)) {
         Ok(None) => Ok(()),
         Ok(Some(problem)) => Err(format!(
             "{id} can't merge, at any autonomy level: {problem}"

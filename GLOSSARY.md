@@ -35,7 +35,7 @@ Giving a ticket of a run its branch and worktree, so that no other session start
 _Avoid_: reservation, assignment
 
 **Driver**
-The code that decides the order of a run's mechanical steps (branches, worktrees, checks, merges) and says when an agent is needed. Agents do only the work that needs judgement. The Rust driver, the `jig` program, decides claims, scheduling, reports, checks, merges, status and briefs; Python (`drive.py` and `stage.py`) does the rest and hands those over to it.
+The code that decides the order of a run's mechanical steps (branches, worktrees, checks, merges) and says when an agent is needed. Agents do only the work that needs judgement. The Rust driver, the `jig` program, decides claims, scheduling, reports, checks, merges, a ticket run's stage moves, status and briefs; Python (`drive.py` and `stage.py`) does the rest and hands those over to it.
 _Avoid_: orchestrator
 
 **Host**
@@ -57,6 +57,10 @@ _Avoid_: session log, run state
 **Saved stats**
 The tokens and timing of one session and its subagents, kept in the run's state when a stage ends. The retro reads them before any transcript; grading never does.
 _Avoid_: metrics, telemetry
+
+**Checkpoint**
+A point in a run that waits for the developer's yes unless the autonomy level passes it. While a ticket run waits at one, its state says which phase would start, and whether the yes has been given.
+_Avoid_: gate (the ledger's answer, go or wait), approval step
 
 **Brief**
 What a stage's session starts from, built by the driver from the run's saved state: the agreed criteria, the plan, what is done, the sections the stage needs, and the model's handoff of decisions and open questions.

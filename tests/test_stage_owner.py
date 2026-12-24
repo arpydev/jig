@@ -2,10 +2,9 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import unittest
 
-from test_stage import GOOD_HANDOFF, STAGE, StageBase, setUpModule  # noqa: F401
+from test_stage import GOOD_HANDOFF, StageBase, setUpModule  # noqa: F401
 
 
 GIT_ENV = dict(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
@@ -36,8 +35,7 @@ class OwnerTest(StageBase):
                 e.pop(k, None)
             else:
                 e[k] = v
-        r = subprocess.run([sys.executable, "-I", STAGE, *args, "--repo", repo, "--session", session or self.sess],
-                           capture_output=True, text=True, env=e)
+        r = subprocess.run(self.command(args, repo, session or self.sess), cwd=repo, capture_output=True, text=True, env=e)
         if expect == 0:
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         else:
@@ -212,6 +210,14 @@ class OwnerTest(StageBase):
         self.to_build(self.wt1)
         self.deploy_handoff()
         self.assertIn(os.path.realpath(self.wt1), self.at(self.root, "advance", "7", "deploy", expect=1))
+        self.assertEqual(self.state()["phase"], "build")
+
+    def test_advance_from_another_worktree_refuses_and_names_the_recorded_one(self):
+        self.to_build(self.wt1)
+        self.deploy_handoff()
+        wt2 = self.own_work_worktree("wt2", "other")
+        self.assertIn(f"in {os.path.realpath(self.wt1)}, and this is {os.path.realpath(wt2)} (other)",
+                      self.at(wt2, "advance", "7", "deploy", "--skip-diagram", "n/a", expect=1))
         self.assertEqual(self.state()["phase"], "build")
 
     def test_the_old_owner_cannot_start_after_the_run_names_another_next_host(self):

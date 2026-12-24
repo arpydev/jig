@@ -1,9 +1,7 @@
-use super::diagram;
-use crate::repo::helper;
+use super::{diagram, python};
 use crate::runs::Locked;
 use serde_json::{json, Value};
 use std::path::Path;
-use std::process::Command;
 
 const BY_DEVELOPER: &str = "developer";
 const BY_LEVEL: &str = "autonomy level";
@@ -67,26 +65,11 @@ impl Approval<'_> {
     }
 
     fn driver(&self, args: &[&str]) -> Result<String, String> {
-        self.python("implement-spec", "scripts/drive.py", args)
-    }
-
-    fn python(&self, skill: &str, script: &str, args: &[&str]) -> Result<String, String> {
-        let output = Command::new("python3")
-            .arg(helper(skill, script))
-            .args(args)
-            .arg("--repo")
-            .arg(self.main)
-            .output()
-            .map_err(|e| format!("can't run python3: {e}"))?;
-        if output.status.success() {
-            return Ok(String::from_utf8_lossy(&output.stdout).trim().to_string());
-        }
-        let why = String::from_utf8_lossy(&output.stderr);
-        Err(format!("{script} couldn't answer: {}", why.trim()))
+        python(self.main, "implement-spec", "scripts/drive.py", args)
     }
 
     fn question(&self, ticket: &Value) -> Result<String, String> {
-        let level = self.python("grade-run", "scripts/ledger.py", &["level"])?;
+        let level = python(self.main, "grade-run", "scripts/ledger.py", &["level"])?;
         let text = |key: &str| ticket[key].as_str().unwrap_or_default();
         let proof = diagram::to_show(self.runs, self.run, self.id)
             .map_or_default(|page| format!("its proof diagram ({}) ", page.display()));

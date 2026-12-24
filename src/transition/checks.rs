@@ -51,7 +51,7 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
     let runs = Settings::load(cwd)?.runs()?;
     let place = Place::find(&runs, run, id)?;
     let (passed, out) = place.told(&place.check(&place.turn()?)?);
-    let (code, message) = match id.map_or(Ok(None), |id| diagram::problem(&runs, run, id)) {
+    let (code, message) = match id.map_or(Ok(None), |id| diagram::problem(&runs, run, Some(id))) {
         Ok(None) if passed => return Ok(out),
         Ok(problem) => (FAILED, problem.unwrap_or_default()),
         Err(why) => (NO_COMPARISON, why),

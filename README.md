@@ -68,8 +68,8 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/implement-spec/scripts/jig.py` | Is there a `jig` program to hand this command to, and is it new enough? Stops with how to install it. Imported by `drive.py` and `stage.py`, not run directly. |
 | `skills/implement-spec/scripts/red_command.py` | Can this red run have failed only because of its tests, and is a changed file code? Imported by `drive.py` and `summary.py`, not run directly. |
 | `skills/implement-spec/scripts/mutate.py` | Does each new test go red when the behaviour it protects is broken? Applies each break, runs the tests, stops whatever they started on a timeout, prints the break table, restores the files. |
-| `skills/implement/scripts/stage.py` | Which stage is a ticket run in, has the grill run its knowledge check, has this session's stage ended, is the handoff ready, and may the run close (no unmerged retro branch)? |
-| `skills/implement/scripts/handoff.py` | Are the criteria, the plan, the work done and the handoff saved, so a stage may end? Imported by `stage.py`, not run directly. |
+| `skills/implement/scripts/stage.py` | Which stage is a ticket run in, what was agreed and is done, and may the run close (no unmerged retro branch)? `jig advance` decides whether a stage may end. |
+| `skills/implement/scripts/for_jig.py` | What does `jig advance` need to know, or have logged, that Python owns (the pull request's state, the gate, the overrides log, a session's stats)? Run by `jig`, not directly. |
 | `skills/implement/scripts/worktree.py` | Where does a run build, is its `runData` outside every `.claude/`, and can a new session's worktree adopt the run? Imported by `stage.py`. |
 | `skills/grade-run/scripts/transcript.py` | What did a run do, as plain text for the grader? |
 | `skills/grade-run/scripts/ticket.py` | What does the ticket being graded, and its parent, say? |

@@ -27,6 +27,10 @@ fn lists(state: &Value, key: &str, session: &str) -> bool {
         .is_some_and(|a| a.iter().any(|s| s == session))
 }
 
+pub fn stage_over(state: &Value, session: &str) -> bool {
+    lists(state, "ended_sessions", session) && !lists(state, "stay", session)
+}
+
 fn cwd_of<'a>(event: &'a Value, fallback: &'a Path) -> &'a Path {
     event
         .get("cwd")
@@ -45,7 +49,7 @@ fn deny_reason(event: &Value, settings: &Settings) -> Option<String> {
     }
     let (ticket, state) = runs_with_state(&runs)
         .into_iter()
-        .find(|(_, s)| lists(s, "ended_sessions", session) && !lists(s, "stay", session))?;
+        .find(|(_, state)| stage_over(state, session))?;
     let command = event["tool_input"]
         .get("command")
         .and_then(Value::as_str)

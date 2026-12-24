@@ -3,6 +3,7 @@ mod session;
 mod store;
 
 use serde_json::{Map, Value};
+pub use session::calling as calling_session;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -23,6 +24,11 @@ pub fn stage_of(phase: &str) -> &'static str {
         "deploy" | "verify" => "C",
         _ => "D",
     }
+}
+
+pub fn place_of(phase: &str) -> usize {
+    let found = PHASES.iter().position(|known| *known == phase);
+    found.unwrap_or(0)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

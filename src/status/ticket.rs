@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use std::fmt::Write;
 use std::path::PathBuf;
 
-fn checkpoint_after(phase: &str) -> Option<&'static str> {
+pub fn checkpoint_after(phase: &str) -> Option<&'static str> {
     match phase {
         "grill" => Some("grill"),
         "plan" => Some("plan"),

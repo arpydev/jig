@@ -2,8 +2,9 @@ use crate::repo::{helper, node};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub fn problem(runs: &Path, run: &str, id: &str) -> Result<Option<String>, String> {
-    let file = |name: &str| runs.join(format!("{run}-{id}-{name}.json"));
+pub fn problem(runs: &Path, run: &str, id: Option<&str>) -> Result<Option<String>, String> {
+    let graphs = id.map_or(run.to_string(), |id| format!("{run}-{id}"));
+    let file = |name: &str| runs.join(format!("{graphs}-{name}.json"));
     let (plan, proof) = (file("plan"), file("proof"));
     if !plan.exists() {
         return Ok(None);

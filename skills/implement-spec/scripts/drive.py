@@ -480,21 +480,6 @@ def compare_graphs(plan, proof):
     return lines
 
 
-def diagram_problem(run, tid):
-    """Why the proof stops the run, or None. stage.py's: `jig` decides the same for a ticket of a spec run."""
-    plan, proof, _ = diagram_files(run, tid)
-    if not os.path.exists(plan):
-        return None
-    fix = f"fix the code, or agree a new plan diagram with the developer (`drive.py diagram {run.spec} plan`)"
-    if not os.path.exists(proof):
-        return (f"the proof diagram doesn't match the plan diagram: there is none yet "
-                f"(`drive.py diagram {run.spec} proof`). If it then differs, {fix}.")
-    lines = compare_graphs(plan, proof)
-    if lines:
-        return "the proof diagram doesn't match the plan diagram:\n  " + "\n  ".join(lines) + f"\nThen {fix}."
-    return None
-
-
 def draw_page(graph, due):
     """Draw the graph as an HTML page beside it; return the line naming it. `due`: the developer must see it."""
     page = re.sub(r"\.json$", ".html", graph)
