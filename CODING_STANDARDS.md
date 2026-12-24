@@ -16,7 +16,7 @@ Before proposing or writing a script, guard, check or command, in a ticket or a 
 ## Tests
 
 - Test through the public interface, at the seams the plan agreed, so a refactor that keeps behaviour keeps the tests green.
-- Every new test must fail under a deliberate break of the behaviour it guards. Coverage percentages are not a target.
+- Every new test is seen failing: before its code, or under a deliberate break (at most 10 a ticket, as `skills/implement-spec/references/tests.md` spends them). Coverage percentages are not a target.
 
 ## Limits
 
