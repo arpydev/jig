@@ -59,9 +59,9 @@ fn deny_reason(event: &Value, settings: &Settings) -> Option<String> {
         .and_then(Value::as_str)
         .unwrap_or("");
     let carries_on = || words(command).is_some_and(|words| carries_on(&words));
-    if event["tool_name"] == "Bash"
-        && (command.contains("implement/scripts/stage.py") || carries_on())
-    {
+    let runs_the_handover = event["tool_name"] == "Bash"
+        && (command.contains("implement/scripts/stage.py") || carries_on());
+    if runs_the_handover || event["tool_name"] == "mcp__ccd_turn__wrap_up" {
         return None;
     }
     let phase = state
