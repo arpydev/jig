@@ -42,9 +42,11 @@ class Fixtures(Scratch):
                 self.assertEqual(a.read(), b.read(), name)
 
     def test_specs_have_the_agreed_sizes(self):
+        bench.setup_repo(self.root)
         for name, size in (("bench10", 10), ("bench1000", 1000)):
-            with open(os.path.join(bench.FIXTURES, f"state-{name}.json")) as f:
+            with open(os.path.join(self.root, ".claude", "workflow-runs", "runs", f"{name}-state.json")) as f:
                 self.assertEqual(len(json.load(f)["tickets"]), size)
+        self.assertNotIn("state-bench1000.json", os.listdir(bench.FIXTURES))
 
     def test_the_ten_ticket_spec_has_every_status_the_scheduler_prints(self):
         with open(os.path.join(bench.FIXTURES, "state-bench10.json")) as f:

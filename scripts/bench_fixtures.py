@@ -12,6 +12,7 @@ CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(CORE, "tests", "fixtures", "bench")
 SEED = 72
 SPECS = {"bench10": 10, "bench1000": 1000, "benchdone": 3, "benchreviewed": 3}
+GENERATED = ("bench1000",)
 STAGE_A_OVER = ("benchdone", "benchreviewed")
 TICKET = "bench"
 SESSION = "bench-session"
@@ -68,6 +69,10 @@ def gen_spec(name, size, seed=SEED):
             "passedTrees": [], "bootstrap": None}
 
 
+def state_text(name):
+    return dumps(gen_spec(name, SPECS[name]))
+
+
 def event(command, cwd="@REPO@"):
     return {"session_id": SESSION, "cwd": cwd, "tool_name": "Bash", "tool_input": {"command": command}}
 
@@ -80,8 +85,7 @@ def write_fixtures(dest=FIXTURES):
              "implement-over.json": dumps({"sessions": [SESSION], "ended_sessions": [SESSION], "phase": "verify"})}
     for name, command in EVENTS.items():
         files[f"event-{name}.json"] = dumps(event(command))
-    for name, size in SPECS.items():
-        files[f"state-{name}.json"] = dumps(gen_spec(name, size))
+    files.update({f"state-{name}.json": state_text(name) for name in SPECS if name not in GENERATED})
     for name, text in files.items():
         with open(os.path.join(dest, name), "w") as f:
             f.write(text)
@@ -96,10 +100,14 @@ def setup_repo(root, implement="active", fixtures=FIXTURES):
     copies = {"workflow.json": os.path.join(root, ".claude", "workflow.json"),
               "grades.md": os.path.join(root, ".claude", "workflow-runs", "grades.md"),
               f"implement-{implement}.json": os.path.join(runs, f"{TICKET}-implement.json")}
-    copies.update({f"state-{name}.json": os.path.join(runs, f"{name}-state.json") for name in SPECS})
+    states = {name: os.path.join(runs, f"{name}-state.json") for name in SPECS}
+    copies.update({f"state-{name}.json": path for name, path in states.items() if name not in GENERATED})
     for name, dest in copies.items():
         with open(os.path.join(fixtures, name), "rb") as src, open(dest, "wb") as out:
             out.write(src.read())
+    for name in GENERATED:
+        with open(states[name], "w") as out:
+            out.write(state_text(name))
 
 
 def prepare_claim(root, spec, ticket):

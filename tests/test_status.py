@@ -86,8 +86,7 @@ class Repo(unittest.TestCase):
         write_json(os.path.join(self.runs, name), state)
 
     def fixture(self, spec):
-        with open(os.path.join(bench.FIXTURES, f"state-{spec}.json")) as f:
-            return json.load(f)
+        return json.loads(bench_fixtures.state_text(spec))
 
 
 class SpecRuns(Repo):
