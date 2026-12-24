@@ -22,7 +22,7 @@ cd jig
 
 Add `--pack <folder>` to both commands to install a skill pack as well. `install.sh` links the skills, agents and hooks into `~/.claude`, registers the hooks in `settings.json`, adds an import of `preferences.md` to `~/.claude/CLAUDE.md`, and is safe to rerun. Start a new Claude Code session afterwards, then run `/setup-workflow` in each repository.
 
-To update, run `./update.sh --dry-run`, then `./update.sh`. It moves the core to the latest release tag, pulls each installed pack that has a remote, removes links to skills a release dropped, and reruns `install.sh`. A session-start hook says when a newer release is out, checking at most once a day. Owners of the core pull main instead and get no prompt. From v1.9.0, [the upgrade walkthrough](docs/guide.md#upgrade-from-v190) adds a preview, a backup and a rollback.
+To update, run `./update.sh --dry-run`, then `./update.sh`. It moves the core to the latest release tag, pulls each installed pack that has a remote, removes links to skills a release dropped, and reruns `install.sh`. A session-start hook says when a newer release is out, checking at most once a day. Owners of the core pull main instead and get no prompt.
 
 To remove it, run `./uninstall.sh --dry-run`, then `./uninstall.sh`. It removes only what `install.sh` added: links into the core or an installed pack, the hook entries it recorded, the `preferences.md` import and its record files. Backups and each repository's own files stay.
 
@@ -39,10 +39,6 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `scripts/check.sh` | Does the change pass the tests (the ratchet included), Ruff and ShellCheck? Runs all three, then exits 1 if any failed. CI runs it in parts, each on its own machine. |
 | `scripts/hooks.py` | Are the hook entries from each `hooks/hooks.json` in `settings.json`? |
 | `scripts/binary.py` | Is the release's `jig` binary the one GitHub built? `install.sh` runs it to check and install that binary, and `uninstall.sh` to remove it. |
-| `scripts/upgrade.py` | What would moving a v1.9.0 install to a newer release change? `apply` does it with a backup and `rollback` undoes it: see [Upgrade from v1.9.0](docs/guide.md#upgrade-from-v190). |
-| `scripts/upgrade_rehearsal.py` | What does the new release's installer change on a copy of the install? Imported by `upgrade.py`, not run directly. |
-| `scripts/upgrade_files.py` | How is a file switched in one step, and Jig's change taken out of a file edited since? Imported by `upgrade.py`, not run directly. |
-| `scripts/upgrade_runs.py` | Which runs are still active, so an upgrade must wait? Imported by `upgrade.py`, not run directly. |
 | `scripts/doctor.py` | Would the installed guards stop a direct tool call? Checks the hook entries and links, then replays guarded calls through them, offline. |
 | `hooks/jobs.py` | What has the developer left unfinished, and which jobs can close or have gone stale? Also the session-start reminder. |
 | `hooks/tidy.py` | Which repositories are off their default branch, and which branches and worktrees are merged or gone and can be removed? `--apply` removes them. Also the session-start reminder. |

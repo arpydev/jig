@@ -14,10 +14,6 @@ The five default labels: needs-triage, needs-info, ready-for-agent, ready-for-hu
 
 Single-context: `GLOSSARY.md` and `docs/decisions.md`. See `docs/agents/domain.md`.
 
-## Upgrading an installation
-
-To upgrade an installed Jig from v1.9.0, follow the walkthrough in `docs/guide.md#upgrade-from-v190`.
-
 ## Coding standards
 
 Before writing or reviewing code, read `CODING_STANDARDS.md`.

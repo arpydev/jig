@@ -128,14 +128,6 @@ class Lifecycle(Installed):
         self.assertEqual(os.stat(real).st_mode & 0o777, 0o600)
         self.assert_guarded()
 
-    def test_uninstall_keeps_an_upgrade_backup_and_says_so(self):
-        self.install()
-        backup = os.path.join(self.home, "upgrade-backup")
-        os.makedirs(backup)
-        r = self.sh("uninstall.sh")
-        self.assertIn(f"kept      {backup}", r.stdout)
-        self.assertTrue(os.path.isdir(backup))
-
     def test_uninstall_keeps_unrelated_settings(self):
         self.install()
         r = self.sh("uninstall.sh")
