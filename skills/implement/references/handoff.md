@@ -10,7 +10,7 @@ The handoff carries what no file or command can show from one stage's session to
 
 In a run from before these had their own homes, the last handoff may hold the only copy of the criteria, the plan and what is done: save them first.
 
-Write it to `<runData>/runs/<ticket>-handoff.md`, overwriting the last one, before `S advance` (or `reopen`) ends the session: both refuse until it passes. `S check` requires the next phase on the first line, exactly the two sections below, at most 2 KB and, at a stage end, a file newer than the last stage's handoff. It also refuses while the criteria, the plan or the work done isn't saved.
+Write it to `<runData>/runs/<ticket>-handoff.md`, overwriting the last one, before `jig advance` (or its `--reopen`) ends the session: both refuse until it passes. `jig advance <ticket> --check` requires the next phase on the first line, exactly the two sections below, at most 2 KB and, at a stage end, a file newer than the last stage's handoff. It also refuses while the criteria, the plan or the work done isn't saved.
 
 Name files and sections rather than pasting them.
 
