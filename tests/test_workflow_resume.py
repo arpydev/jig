@@ -278,14 +278,14 @@ class EndToEnd(test_switch.Switch):
         before = self.state()["tickets"]["1"]
         again = self.drive("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.assertIn("already started", again.stderr)
-        self.assertNotEqual(self.drive("worktree", "s1", "1").returncode, 0)
+        self.assertNotEqual(self.jig("claim", "s1", "1").returncode, 0)
         self.finish(["2"])
         self.assertEqual(self.state()["tickets"]["1"], before)
 
     def begin(self, session):
         self.as_session(session)
         self.start(tickets=[dict(t, touches=[t["touches"][0]]) for t in test_claim.TWO])
-        self.ok("worktree", "s1", "1")
+        self.jig_ok("claim", "s1", "1")
         self.build("1", "a1")
 
     def test_a_run_begun_in_a_session_carries_on_from_a_terminal(self):
