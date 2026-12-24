@@ -3,7 +3,6 @@
   "command": "ruff check --select C901 --config 'lint.mccabe.max-complexity = 10' --config 'lint.extend-per-file-ignores = {\"tests/**\" = [\"C901\"]}' -q --output-format concise --exit-zero .",
   "reason": "Branches past 10 in one Python function need a test each; split the decisions",
   "baseline": {
-    "hooks/git-guard.py": 1,
     "hooks/jobs.py": 1,
     "hooks/outbound-checks/brevity.py": 1,
     "scripts/hooks.py": 1,

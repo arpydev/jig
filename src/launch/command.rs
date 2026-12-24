@@ -55,6 +55,9 @@ pub fn run(roster: &'static Hosts, cwd: &Path, args: &[String]) -> Outcome {
         run: Some((*run).to_string()),
         worktree: worktree(&settings, folder)?,
         text: brief(path)?,
+        model: None,
+        phase: None,
+        auto: false,
     };
     let host = options.get("host").copied();
     let usual = match host {

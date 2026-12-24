@@ -105,20 +105,24 @@ impl Host for Codex {
     fn start(&self, launch: &Launch) -> Command {
         let mut command = Command::new("codex");
         match launch.ask.mode {
-            Mode::Unattended => command.arg("exec").args(UNATTENDED).arg("-"),
             Mode::Interactive => command.args(["--", &launch.prompt()]),
+            _ => command.arg("exec").args(UNATTENDED).arg("-"),
         };
         command
     }
 
-    fn resume(&self, mode: Mode, session: &str, say: Option<&str>) -> Command {
+    fn works_in_background(&self) -> bool {
+        false
+    }
+
+    fn resume(&self, launch: &Launch, session: &str, say: Option<&str>) -> Command {
         let mut command = Command::new("codex");
-        match mode {
-            Mode::Unattended => command
+        match launch.ask.mode {
+            Mode::Interactive => command.args(["resume", session]),
+            _ => command
                 .args(["exec", "resume"])
                 .args(UNATTENDED)
                 .args([session, "-"]),
-            Mode::Interactive => command.args(["resume", session]),
         };
         if let Some(say) = say {
             command.args(["--", say]);

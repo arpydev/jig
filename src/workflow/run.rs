@@ -1,17 +1,16 @@
 use super::{Workflow, FRESH_AGENTS, YES_FIRST};
 use crate::cli::{Failure, Outcome};
-use crate::gate::waiting_phase;
 use crate::launch::{parse, Ask, Hosts, InRun};
 use crate::repo::script;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub struct Run<'a> {
     pub workflow: Workflow<'a>,
     pub name: &'a str,
 }
 
-fn names<'a>(state: &'a Value, key: &str) -> Vec<&'a str> {
+pub fn names<'a>(state: &'a Value, key: &str) -> Vec<&'a str> {
     let list = state[key].as_array().into_iter().flatten();
     list.filter_map(Value::as_str).collect()
 }
@@ -78,32 +77,6 @@ impl<'a> Run<'a> {
         ));
         self.open(&InRun {
             any_role,
-            ..self.opening(&ask)
-        })
-    }
-
-    pub fn ticket(&self, state: &Value) -> Outcome {
-        let request = format!("Carry on ticket {} in this conversation.", self.name);
-        let follow = self.workflow.follow(&request, "implement", &[])?;
-        let waits = waiting_phase(state)?.map_or_else(String::new, |phase| {
-            format!(" Starting the {phase} phase waits for my yes: show me what it rests on, then ask me once.")
-        });
-        let join = self.join_ticket();
-        let mut ask = self.ask("implement", &format!(
-            "{follow}First run {join}. It prints the phase and its brief: carry on from there, and don't redo a finished phase.{waits}"
-        ));
-        let owner = &state["owner"];
-        let folder = owner["worktree"].as_str().map(PathBuf::from);
-        if let Some(folder) = folder.filter(|folder| folder.is_dir()) {
-            ask.worktree = folder;
-        }
-        let stay = names(state, "stay");
-        let mut over = names(state, "ended_sessions");
-        over.retain(|session| !stay.contains(session));
-        self.open(&InRun {
-            usual: state["next_host"].as_str().or(owner["host"].as_str()),
-            any_role: true,
-            over,
             ..self.opening(&ask)
         })
     }

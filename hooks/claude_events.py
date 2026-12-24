@@ -11,6 +11,7 @@ is not a failure.
 import json
 import os
 import re
+import shlex
 import sys
 from datetime import datetime, timezone
 
@@ -24,7 +25,13 @@ START_SESSION = "mcp__ccd_session__start_session"
 SEND_TOOLS = {"SendMessage", "mcp__ccd_session_mgmt__send_message"}
 HANDOFF_TOOLS = {START_SESSION, "ToolSearch", "AskUserQuestion"}
 GRILLS = {"grilling", "grill-with-docs"}
-COMMIT = re.compile(r"(?:^\s*|[;&|(]\s*|\bcd\s+(?P<cd>\S+)\s*&&\s*)git((?:\s+-[Cc]\s+\S+)*)\s+commit\b")
+VALUE = r"""(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"\\])+"""
+GIT_OPTIONS = re.compile(rf"^git((?:\s+-[Cc]\s+{VALUE}|\s+--[\w-]+(?:={VALUE})?)*)(?=\s)")
+COMMITS = {value: re.compile(
+    rf"(?:^\s*|[;&|(]\s*|\bcd\s+(?P<cd>\S+)\s*&&\s*)git((?:\s+-[Cc]\s+{value})*)\s+commit\b") for value in (r"\S+", VALUE)}
+PART = re.compile(r"""'[^']*'|"[^"$`\\]*"|[^\s'"\\$`;&|<>(){}*?!\[\]#]""")
+WORD = re.compile(f"(?:{PART.pattern})+")
+ALONE = re.compile(rf"(?:{PART.pattern})+(?:[ \t]+(?:{PART.pattern})+)*")
 LOG_MAX_BYTES = 64_000
 
 
@@ -41,6 +48,27 @@ def read():
     if not isinstance(event, dict):
         raise Malformed("the event isn't a JSON object")
     return event
+
+
+def git_folder(options, folder, value_is=VALUE):
+    """The folder git works in, given the options before its command and the folder it is run from."""
+    for flag, value in re.findall(rf"\s(-[Cc])\s+({value_is})", options):
+        if flag == "-C":
+            try:
+                value = "".join(shlex.split(value))
+            except ValueError:
+                value = value.strip("'\"")
+            folder = os.path.join(folder, os.path.expanduser(value))
+    return folder
+
+
+def git_readings(command, folder):
+    """Yield (command, folder) as written and, when git's options have a quote or a backslash, once more without the
+    options, beside the folder they name. A guard asks about both, so a value with a space can't hide the command."""
+    yield command, folder
+    found = GIT_OPTIONS.match(command)
+    if found and re.search(r"['\"\\]", found[1]):
+        yield "git" + command[found.end():], git_folder(found[1], folder)
 
 
 def is_prompt(event):
@@ -70,22 +98,36 @@ class Call:
         return self._path(self.input.get("file_path") or self.input.get("notebook_path") or "")
 
     @property
+    def command(self):
+        """The shell command this runs, "" when it runs none."""
+        return self.input.get("command", "") if self.tool == "Bash" else ""
+
+    @property
     def commits_in(self):
-        """The folder a `git commit` in this command runs in."""
-        found = COMMIT.search(self.input.get("command", "")) if self.tool == "Bash" else None
-        if not found:
-            return None
-        folder = self.folder
-        if found.group("cd"):
-            folder = os.path.join(folder, os.path.expanduser(found.group("cd").strip("'\"")))
-        for flag in re.finditer(r"-C\s+(\S+)", found.group(2) or ""):
-            folder = os.path.join(folder, os.path.expanduser(flag.group(1).strip("'\"")))
-        return folder
+        """The folders a `git commit` in this command may run in: one, unless a quoted path can be read two ways."""
+        command = self.input.get("command", "") if self.tool == "Bash" else ""
+        folders = []
+        for value_is, pattern in COMMITS.items():
+            found = pattern.search(command)
+            if found:
+                start = os.path.expanduser((found["cd"] or "").strip("'\""))
+                folders.append(git_folder(found[2], os.path.join(self.folder, start) if start else self.folder, value_is))
+        return list(dict.fromkeys(folders))
 
     @property
     def runs_stage(self):
         """It runs implement's stage.py."""
         return self.tool == "Bash" and "implement/scripts/stage.py" in self.input.get("command", "")
+
+    @property
+    def runs_alone(self):
+        """The words of the one command this runs, or None when the shell would do anything else: run a second
+        command, redirect, expand a variable or a command, or carry on past an open quote."""
+        command = self.input.get("command", "").strip() if self.tool == "Bash" else ""
+        if not ALONE.fullmatch(command):
+            return None
+        return ["".join(part[1:-1] if part[0] in "'\"" else part for part in PART.findall(word.group()))
+                for word in WORD.finditer(command)]
 
     @property
     def grill(self):

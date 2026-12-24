@@ -28,7 +28,7 @@ fn out_of_turn(run: &str, kind: Kind, state: &Value) -> Option<String> {
     }
 }
 
-fn check_transcripts(main: &Path, run: &str) -> Result<(), String> {
+pub fn check_transcripts(main: &Path, run: &str) -> Result<(), String> {
     let output = Command::new("python3")
         .arg("-I")
         .arg(helper("grade-run", "scripts/transcript.py"))

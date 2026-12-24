@@ -1,5 +1,7 @@
 mod again;
+mod background;
 mod choose;
+mod closing;
 mod command;
 mod event;
 mod options;
@@ -7,7 +9,8 @@ mod process;
 mod record;
 mod session;
 
-pub use again::{InRun, Session};
+pub use again::{InRun, Session, INTERRUPTED};
+pub use background::Turn;
 pub use command::{run, ABOUT, ARGS};
 pub use event::{Action, Event};
 pub use options::parse;
@@ -22,16 +25,19 @@ use std::path::PathBuf;
 use std::process::Command;
 
 const LONGEST: usize = 100_000;
+pub const STAGE: &str = "implement";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Mode {
     Interactive,
     Unattended,
+    Background,
 }
 
-const MODES: [(Mode, &str); 2] = [
+const MODES: [(Mode, &str); 3] = [
     (Mode::Interactive, "interactive"),
     (Mode::Unattended, "unattended"),
+    (Mode::Background, "background"),
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +47,9 @@ pub struct Ask {
     pub run: Option<String>,
     pub worktree: PathBuf,
     pub text: String,
+    pub model: Option<String>,
+    pub phase: Option<String>,
+    pub auto: bool,
 }
 
 impl Ask {
@@ -58,7 +67,8 @@ pub trait Host: Sync {
     fn name(&self) -> &'static str;
     fn session_variable(&self) -> &'static str;
     fn start(&self, launch: &Launch) -> Command;
-    fn resume(&self, mode: Mode, session: &str, say: Option<&str>) -> Command;
+    fn resume(&self, launch: &Launch, session: &str, say: Option<&str>) -> Command;
+    fn works_in_background(&self) -> bool;
     fn sessions(&self, launch: &Launch) -> Result<Vec<String>, String>;
     fn reader(&self) -> Reader;
 }
@@ -119,8 +129,9 @@ impl Launcher {
             );
             return self.reopen(host, launch, lock, None);
         }
-        let launch = Launch::new(host.name(), ask)?;
+        let mut launch = Launch::new(host.name(), ask)?;
         self.records.save(&launch)?;
+        launch.turn_ended = self.turn_ended_file(&launch);
         let command = host.start(&launch);
         let prompt = launch.prompt();
         self.run(host, launch, command, prompt, lock)
@@ -153,7 +164,8 @@ impl Launcher {
         choose::check_installed(host)?;
         eprintln!("Reopening session {session} on {}.", launch.host);
         launch.status = Status::Launched;
-        let command = host.resume(launch.ask.mode, &session, say);
+        launch.turn_ended = self.turn_ended_file(&launch);
+        let command = host.resume(&launch, &session, say);
         launch.session = Some(session);
         let again = format!(
             "{}\nYour last reply didn't arrive, or the session stopped early. Finish the brief if it isn't finished, don't repeat anything already done, and end with the whole result.",
@@ -216,7 +228,7 @@ impl Launcher {
 }
 
 fn check_terminal(mode: Mode) -> Result<(), Failure> {
-    if mode == Mode::Unattended || has_terminal() {
+    if mode != Mode::Interactive || has_terminal() {
         return Ok(());
     }
     Err("this opens a host in your terminal, and there is no terminal here. Run it in one, or from a running session without naming another host".to_string().into())
@@ -225,6 +237,7 @@ fn check_terminal(mode: Mode) -> Result<(), Failure> {
 fn resume_command(launch: &Launch) -> String {
     let (ask, id) = (&launch.ask, &launch.id);
     match (ask.mode, &ask.run, ask.role.as_str()) {
+        (Mode::Background, Some(run), _) => format!("jig implement {run}"),
         (Mode::Unattended, _, _) => format!("jig launch --resume {id}"),
         (_, Some(run), _) => format!("jig resume {run}"),
         (_, None, "spec") => format!("jig spec {id}"),
@@ -260,7 +273,10 @@ mod tests {
             assert_eq!(saved.status, Status::Launched);
             Command::new("true")
         }
-        fn resume(&self, _: Mode, _: &str, _: Option<&str>) -> Command {
+        fn works_in_background(&self) -> bool {
+            false
+        }
+        fn resume(&self, _: &Launch, _: &str, _: Option<&str>) -> Command {
             Command::new("false")
         }
         fn sessions(&self, _: &Launch) -> Result<Vec<String>, String> {
@@ -285,6 +301,9 @@ mod tests {
             run: None,
             worktree: folder,
             text: "go".to_string(),
+            model: None,
+            phase: None,
+            auto: false,
         };
         assert!(launcher.start(&ask, Some("sh"), None).is_err());
     }

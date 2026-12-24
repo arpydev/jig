@@ -5,10 +5,18 @@ use crate::cli::Command;
 use crate::doctor;
 use crate::grill;
 use crate::launch::{self, Hosts};
-use crate::workflow::{implement_spec, resume, retro, review, spec, tickets};
+use crate::transition;
+use crate::workflow::{implement, implement_spec, resume, retro, review, spec, tickets};
 use std::path::PathBuf;
 
 const ALL: &Hosts = &[&claude::Claude, &codex::Codex];
+
+const TICKET: &transition::Hosts = &transition::Hosts {
+    usual: "claude",
+    stops_at_review: "codex",
+    why_it_stops: "Codex doesn't run the review phase or later (#68): a Codex-owned run hands over to Claude when it advances to review, and --take can't override that",
+    model: |stage| if matches!(stage, "A" | "D") { "opus" } else { "sonnet" },
+};
 
 pub const GRILL: Command = Command {
     name: "grill",
@@ -56,7 +64,21 @@ pub const RESUME: Command = Command {
     name: "resume",
     args: resume::ARGS,
     about: resume::ABOUT,
-    run: |cwd, args| resume::run(ALL, cwd, args),
+    run: |cwd, args| resume::run(ALL, TICKET, cwd, args),
+};
+
+pub const IMPLEMENT: Command = Command {
+    name: "implement",
+    args: implement::ARGS,
+    about: implement::ABOUT,
+    run: |cwd, args| implement::run(ALL, TICKET, cwd, args),
+};
+
+pub const ADVANCE: Command = Command {
+    name: "advance",
+    args: transition::ADVANCE_ARGS,
+    about: transition::ADVANCE_ABOUT,
+    run: |cwd, args| implement::advance(ALL, TICKET, cwd, args),
 };
 
 pub const LAUNCH: Command = Command {

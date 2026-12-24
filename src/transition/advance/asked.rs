@@ -27,6 +27,16 @@ impl Move {
     pub fn reason(&self, flag: &str) -> Option<&str> {
         self.reasons.get(flag).map(String::as_str)
     }
+
+    pub fn flags(&self) -> Vec<&str> {
+        let given = self.reasons.iter();
+        let mut flags: Vec<&str> = given
+            .flat_map(|(flag, reason)| [flag.as_str(), reason])
+            .collect();
+        flags.extend(self.to.iter().flat_map(|host| ["--to", host]));
+        flags.extend(self.oversized.then_some("--oversized"));
+        flags
+    }
 }
 
 struct Words<'a> {

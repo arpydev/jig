@@ -1,7 +1,7 @@
 use super::{check_terminal, Ask, Host, Launch, Launcher, Mode, Status};
 use crate::cli::Outcome;
 
-const INTERRUPTED: &str = "This session stopped early. Carry on from where it stopped: look at the saved state first, and don't repeat anything already done.";
+pub const INTERRUPTED: &str ="This session stopped early. Carry on from where it stopped: look at the saved state first, and don't repeat anything already done.";
 
 pub type Session = (&'static dyn Host, String);
 
@@ -52,8 +52,16 @@ impl Launcher {
     pub fn carry_on(&self, id: &str, ask: &Ask) -> Outcome {
         check_terminal(Mode::Interactive)?;
         let lock = self.records.lock()?;
-        let launch = self.records.load(id)?;
-        let words = say(&launch, ask);
+        let mut launch = self.records.load(id)?;
+        if let Some(busy) = self.busy(&launch) {
+            return Err(format!("launch {id} {busy}").into());
+        }
+        let mut words = say(&launch, ask);
+        if launch.ask.mode == Mode::Background {
+            launch.ask.mode = Mode::Interactive;
+            launch.result = None;
+            words += &launch.last_answer();
+        }
         self.reopen(self.host(&launch.host)?, launch, lock, Some(&words))
     }
 
@@ -82,17 +90,21 @@ impl Launcher {
         self.start(work.ask, Some(host.name()), None)
     }
 
-    fn still_open(&self, ask: &Ask) -> Result<Vec<Launch>, String> {
+    pub(super) fn still_open(&self, ask: &Ask) -> Result<Vec<Launch>, String> {
         let _lock = self.records.lock()?;
+        self.open_now(ask)
+    }
+
+    pub(super) fn open_now(&self, ask: &Ask) -> Result<Vec<Launch>, String> {
         let ours = |launch: &Launch| {
-            launch.ask.mode == Mode::Interactive
+            launch.ask.mode != Mode::Unattended
                 && launch.status == Status::Launched
                 && launch.ask.run == ask.run
         };
         Ok(self.records.readable()?.filter(ours).collect())
     }
 
-    fn stopped<'a>(&self, work: &InRun, open: &'a [Launch]) -> Option<&'a Launch> {
+    pub(super) fn stopped<'a>(&self, work: &InRun, open: &'a [Launch]) -> Option<&'a Launch> {
         let over = |launch: &Launch| {
             let host = self.host(&launch.host);
             host.and_then(|host| self.known_session(host, launch))
@@ -105,7 +117,7 @@ impl Launcher {
             .max_by_key(|launch| launch.started)
     }
 
-    fn set_aside(&self, launches: &[Launch]) -> Result<(), String> {
+    pub(super) fn set_aside(&self, launches: &[Launch]) -> Result<(), String> {
         let _lock = self.records.lock()?;
         for known in launches {
             let mut launch = self.records.load(&known.id)?;

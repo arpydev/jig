@@ -256,6 +256,21 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 **Why:** a run can only carry on by itself when one program decides that it may, and remembers the answer.
 
+### The place a ticket was started asks every question (#78)
+
+`jig implement <ticket>`, in `src/workflow/implement`, opens each stage of a ticket run in a fresh session, once `jig advance` has ended the one before. `jig resume` on a ticket run is the same code. The next step comes from the saved run and the launch records, never from a session's word, so running it again is the recovery.
+
+- **In a terminal, a stage is a conversation.** Claude Code runs a `Stop` hook from `--settings` that marks the end of each turn. When the run says that session's stage is over, `jig` sends the process SIGTERM and opens the next stage. Codex has no such hook, so the developer closes it.
+- **In a session, the later stages run in the background**, as turns of `claude -p`. A turn ends at a question, a checkpoint or a phase change. Its report is saved in the launch record, so running the command again prints it without another turn.
+- **`--approved <phase>` passes on the developer's yes.** It must name the phase the run waits for, and `jig` makes the move for the stage's session. A background session is refused `--approved` itself, through `stage.py advance` too. `--say` passes on any other answer, and is saved until the turn that read it ends.
+- **A background build, verify, review or retro runs in auto mode,** because nobody can answer a prompt there. The mode is set for each turn from the phase. Each of these stages still starts only after the yes at the checkpoint before it. Deploy, and every conversation in a terminal, keep the developer's own permission settings.
+- **A session whose stage is over may carry the run on.** `stage-guard` lets it run `jig implement`, `jig advance`, `git push` and `gh pr create`, each as one plain command: no second command, redirect or expansion, and no push flag beyond `-u` and `--force-with-lease`. Edits stay blocked, and `outbound-guard` still asks. That guard splits a command at `;`, `|`, `&&` and line breaks, quoted or not, so a push from a folder with one of those in its name stays blocked.
+- **A background stage can't push or open a pull request.** `stage-guard` refuses any shell command there that mentions `git` and `push`, or `gh pr create`, however it is written. `outbound-guard` would only ask, with nobody to answer, and it misses forms such as `bash -c 'git push'`. The words alone decide, so a few harmless commands are refused too, such as `git stash push`. No override lifts it: the session the ticket was started in makes the push and the pull request after the developer's yes. `stage-guard` knows a background stage by its launch record, as `jig advance` does. This stops a push made by mistake or habit. It is not a sandbox: a script file that pushes isn't covered. The developer wants automated pull requests later, so the rule sits in one place, `push_denial` in `hooks/policy.py`.
+- **What went out is read from the remote**, so a rerun offers only the push or pull request that is missing. It offers nothing when the remote can't be read or holds commits the branch doesn't.
+- `waiting` keeps the flags the stage gave (`with`), so a yes passed on later makes the same move.
+
+**Why:** the developer had to start each stage and paste its brief. A yes that isn't tied to a phase and a commit can be spent on the wrong one.
+
 ### A stage end saves its session's stats (#93)
 
 `stage.py advance`, `reopen` and `finish`, and `drive.py done`, end by saving the calling session's tokens and timing in the run's state. `timing.py` and `cost.py` read those first, and the transcript of any session with none, so one run can mix both. Python does this, in the retro's `stage_stats.py`: it collects evidence and decides nothing.

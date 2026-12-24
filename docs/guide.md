@@ -412,6 +412,7 @@ Nothing here is in a release, so do not rely on it. The `jig` commands are built
 - **Upgrade a legacy installation (#80).** The first release after v1.9.0 will carry `upgrade.py`, which moves an install to it with a preview, a backup and a rollback, keeping packs, safeguards, history and autonomy. The walkthrough is [Upgrade from v1.9.0](#upgrade-from-v190).
 - **Opt-in Codex workflow (#69).** The verified subset of Jig from Codex alongside an existing Claude installation, with explicit enforcement limits. See [Hosts](#hosts).
 - **The whole loop from a terminal or a session (#82).** `jig spec`, `jig tickets`, `jig implement-spec`, `jig review` and `jig retro` will open the matching skill, `jig resume` will carry a run on, and `jig gate` will say whether it waits for you. See below.
+- **`jig implement`: one ticket from grill to retro (#78).** Will run every stage in its own fresh session without you starting one, pasting a brief or typing a command between them. See [One ticket, start to finish](#one-ticket-start-to-finish).
 
 ### From a terminal or a session
 
@@ -422,6 +423,7 @@ Each command and the skill beside it give the same instructions, with your proje
 | `jig grill "Let people send gift orders"` | `/grill-me Let people send gift orders` | An idea |
 | `jig spec` | `/to-spec` | A grill. The command reopens the project's latest saved one and says which; `jig spec <launch>` picks another. |
 | `jig tickets 82` | `/to-tickets 82` | A spec: an issue, a link or a file |
+| `jig implement 12` | `/implement 12` | One ticket: its number or link, or a run of it already begun |
 | `jig implement-spec 82` | `/implement-spec 82` | A spec with tickets, or a run of it already begun |
 | `jig review main 82` | `/review-change main 82` | A commit, branch or tag, and the spec if there is one |
 | `jig retro 12` | `/retro 12` | A run whose work is done. A ticket's run needs the transcripts its grader reads. |
@@ -440,6 +442,28 @@ jig resume 82
 `jig status` shows where the run stands. `jig gate` says whether it waits for your yes, and exits 3 while it does; it never gives the yes. `jig next` lists what a spec run can start. `jig resume` reopens a session `jig` had opened if it was cut off, and otherwise opens a fresh one, which carries on from the saved run: merged tickets stay merged. In a session, `/implement-spec 82` picks up the same run.
 
 If a command stops instead, it says what is missing and starts nothing: a host it doesn't know, a skill or the reviewing agent that isn't installed, a transcript the grader needs, or another session still open on the run.
+
+### One ticket, start to finish
+
+`jig implement 12` carries a ticket through its four stages (grill and plan, build, deploy and verify, review and retro). Each stage has a fresh session, and you answer everything where you started.
+
+- **From a terminal**, each stage is a conversation in that terminal. When you approve the move to the next stage, Claude Code closes and the next one opens.
+- **From a Claude Code session**, that session does the grill and the plan. It then runs each later stage in the background, shows you the stage's report and passes your answer back.
+
+Nothing moves on without your yes at a checkpoint. A finished stage, a handoff or running the command again isn't one. In the background, build, verify, review and retro run in Claude Code's auto mode, since nobody can answer a prompt there. Deploy keeps your own permission settings, so it may report that it was refused a command it needs. `jig implement 12` in a terminal then carries that stage on. Pushes and the pull request are made by the session you started in, after your yes, and it first checks what is already on the remote. A background stage is refused any command that mentions `git` and `push`, or `gh pr create`, even a harmless one such as `git stash push`. That stops a push by mistake, not one inside a script file.
+
+**If it stops part-way**, run `jig implement 12` again, in a terminal or a session. It reopens the session that was cut off, asks again only for a yes you hadn't given, and doesn't repeat a push or a pull request that already went out. If a report was lost, it prints the report again.
+
+| What you see | What to do |
+|---|---|
+| Codex stops before the review | `jig implement --host claude 12` carries on in Claude Code. Codex runs a ticket up to verify. |
+| Codex can't run a stage in the background | Run `jig implement 12` in a terminal. |
+| A Codex conversation stays open when its stage is over | Close it. Jig closes only Claude Code's. |
+| The run can't be graded | A session's transcript is missing. Put it back, then run the command again. |
+| A stage is still running | Wait, or stop the process it names, then run the command again. |
+| No push is offered | The remote couldn't be read, it has commits yours doesn't, or the worktree's path has a semicolon, a pipe, `&&` or a line break in it. The message says which. |
+
+The older `stage.py advance`, `reopen` and `check` still work, and hand over to `jig advance`. `stage.py advance` always counts as your yes, so sessions Jig opens use `jig advance` instead, which asks first.
 
 ## Commands
 

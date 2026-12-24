@@ -1,3 +1,4 @@
+pub mod implement;
 pub mod implement_spec;
 pub mod resume;
 pub mod retro;
@@ -63,6 +64,9 @@ impl<'a> Workflow<'a> {
     fn ask(&self, role: &str, text: String) -> Ask {
         Ask {
             mode: Mode::Interactive,
+            model: None,
+            phase: None,
+            auto: false,
             role: role.to_string(),
             run: None,
             worktree: self.folder.clone(),

@@ -9,6 +9,7 @@ use crate::policy::stage_over;
 use crate::repo::{helper, Settings};
 use crate::runs::{self, calling_session, place_of, stage_of, Locked};
 use asked::{Asked, Move};
+pub use checkpoint::WAITS;
 use handoff::Handoff;
 use leaving::{uncommitted, Bend};
 use said::{read_now, Brief};
@@ -70,17 +71,29 @@ pub fn run(roster: &Hosts, cwd: &Path, args: &[String]) -> Outcome {
         session: &session,
         asked: &asked,
     };
-    let mut held = open(&runs, &asked.ticket)?;
-    let said = match step.left_behind(&held.state) {
-        Some(said) => said,
-        None => step.take(&mut held)?,
-    };
-    let state_file = held.state_file();
-    drop(held);
-    say(&said)?;
-    step.python(&["stats", &state_file.to_string_lossy(), &session]);
-    step.forget()?;
+    step.make(say)?;
     Ok(String::new())
+}
+
+pub fn for_session(
+    roster: &Hosts,
+    settings: &Settings,
+    cwd: &Path,
+    session: &str,
+    args: &[String],
+) -> Result<(), Failure> {
+    let Asked::Move(asked) = Asked::read(args, roster)? else {
+        return Err(Failure::Usage);
+    };
+    let step = Step {
+        roster,
+        settings,
+        runs: &settings.runs()?,
+        cwd,
+        session,
+        asked: &asked,
+    };
+    step.make(|_| Ok(()))
 }
 
 fn started(runs: &Path, ticket: &str) -> Result<(), String> {
@@ -154,6 +167,19 @@ fn drop_key(state: &mut Value, key: &str) {
 }
 
 impl Step<'_> {
+    fn make(&self, tell: fn(&str) -> Result<(), String>) -> Result<(), Failure> {
+        let mut held = open(self.runs, &self.asked.ticket)?;
+        let said = match self.left_behind(&held.state) {
+            Some(said) => said,
+            None => self.take(&mut held)?,
+        };
+        let state_file = held.state_file();
+        drop(held);
+        tell(&said)?;
+        self.python(&["stats", &state_file.to_string_lossy(), self.session]);
+        Ok(self.forget()?)
+    }
+
     fn python(&self, args: &[&str]) {
         let ran = Command::new("python3")
             .arg(helper("implement", "scripts/for_jig.py"))

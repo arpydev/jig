@@ -6,7 +6,7 @@ use crate::status::checkpoint_after;
 use crate::transition::python;
 use serde_json::{json, Value};
 
-const ASK: u8 = 3;
+pub const WAITS: u8 = 3;
 const MAY_PASS_AT_A_LEVEL: &str = "layer";
 
 pub struct Passed {
@@ -37,7 +37,14 @@ impl Step<'_> {
             return Ok(passed);
         }
         let commit = git(self.cwd, &["rev-parse", "--verify", "--quiet", "HEAD"]);
-        let yes = json!({"phase": phase, "status": "approved", "commit": commit});
+        let with = self.asked.flags();
+        let entry = |mut entry: Value| {
+            if !with.is_empty() {
+                entry["with"] = json!(with);
+            }
+            entry
+        };
+        let yes = entry(json!({"phase": phase, "status": "approved", "commit": commit}));
         passed.retried = held.state["checkpoint"] == yes;
         if self.asked.approved || passed.retried {
             Self::keep(held, yes)?;
@@ -45,8 +52,8 @@ impl Step<'_> {
         }
         for name in names {
             if !self.gate(name, &from)? {
-                Self::keep(held, json!({"phase": phase, "status": "waiting"}))?;
-                return Err(Failure::Stopped(ASK, self.question(name, &from)?));
+                Self::keep(held, entry(json!({"phase": phase, "status": "waiting"})))?;
+                return Err(Failure::Stopped(WAITS, self.question(name, &from)?));
             }
             passed.note = format!(
                 "{}{}: passed the {name} checkpoint without asking; the autonomy level allows it.\n",

@@ -78,7 +78,8 @@ class Moving(test_stage.StageBase):
         self.assertEqual((r.returncode, r.stdout), (ASK, ""), r.stderr)
         self.assertIn(f"the {checkpoint} checkpoint waits for the developer (autonomy level {level})", r.stderr)
         self.assertIn("--approved", r.stderr)
-        self.assertEqual(self.state()["checkpoint"], {"phase": args[1], "status": "waiting"})
+        given = {"with": list(args[2:])} if args[2:] else {}
+        self.assertEqual(self.state()["checkpoint"], {"phase": args[1], "status": "waiting", **given})
         gate = subprocess.run(jig(["gate", args[0]], "s1"), cwd=self.root, env=self.env, capture_output=True, text=True)
         self.assertEqual((gate.returncode, f"starting the {args[1]} phase" in gate.stdout), (ASK, True), gate.stderr)
 

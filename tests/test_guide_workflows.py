@@ -39,7 +39,7 @@ class GuideWorkflows(Workflows):
 
     def test_each_command_opens_the_skill_beside_it(self):
         self.assertEqual({command.split()[1] for command, _ in rows()},
-                         {"grill", "spec", "tickets", "implement-spec", "review", "retro"})
+                         {"grill", "spec", "tickets", "implement", "implement-spec", "review", "retro"})
         for command, typed in rows():
             with self.subTest(command=command):
                 skill = typed[1:].split()[0]
@@ -63,7 +63,6 @@ class GuideWorkflows(Workflows):
         after = titles.index("From a terminal or a session")
         self.assertLess(titles.index("Jig 2.0 (unreleased)"), after)
         self.assertLess(after, titles.index("Commands"))
-        self.assertNotRegex(guide_text(), r"`jig implement[ `]")
 
 
 if __name__ == "__main__":

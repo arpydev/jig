@@ -20,6 +20,8 @@ import re
 import shlex
 import subprocess
 
+import claude_events
+
 PUSH = re.compile(r"^git(\s+(-C|-c)\s+\S+|\s+--[\w-]+(=\S+)?)*\s+push\b")
 GH_WRITE = re.compile(r"^gh\s+(pr|issue|release|api)\b")
 GIT_DIR = re.compile(r"\s-C\s+(\S+)")
@@ -60,11 +62,12 @@ def segments(command, cwd):
 def push_target(command, cwd):
     """(folder, remote) the command's git push runs against, or None if it doesn't push."""
     for here, part in segments(command, cwd):
-        if PUSH.search(part):
-            target = GIT_DIR.search(part)
-            folder = os.path.join(here, target.group(1).strip("'\"")) if target else here
-            args = [a for a in shlex.split(part.split(" push", 1)[1]) if not a.startswith("-")]
-            return folder, (args[0] if args else "origin")
+        for text, where in reversed(list(claude_events.git_readings(part, here))):
+            if PUSH.search(text):
+                target = GIT_DIR.search(text)
+                folder = os.path.join(where, target.group(1).strip("'\"")) if target else where
+                args = [a for a in shlex.split(text.split(" push", 1)[1]) if not a.startswith("-")]
+                return folder, (args[0] if args else "origin")
     return None
 
 

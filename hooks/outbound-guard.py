@@ -105,8 +105,9 @@ def decide(tool: str, tool_input: dict, cwd: str = "", data=None):
         command = tool_input.get("command", "")
         writes = BASH_WRITES + pack_writes()
         for seg in segments(command):
+            readings = [text for text, _ in claude_events.git_readings(seg, cwd)]
             for pattern, label in writes:
-                if pattern.search(seg):
+                if any(pattern.search(text) for text in readings):
                     return outbound_text_check(command, cwd, f"External write ({label}). Approve only if you asked for this.", data)
         if any(publishes(words) for words in commands(command)):
             return outbound_text_check(command, cwd, "External write (publish.py). Approve only if you asked for this.", data)

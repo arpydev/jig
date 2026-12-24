@@ -94,12 +94,11 @@ class EitherEntryPoint(Workflows):
                 self.assertIn(f"usage: jig {args[0]} ", shown)
         self.assertEqual((self.calls(), self.records()), ([], []))
 
-    def test_help_lists_what_works_and_nothing_that_is_still_to_come(self):
+    def test_help_lists_each_command_once(self):
         shown = subprocess.run([BINARY, "--help"], capture_output=True, text=True, check=True).stdout
         names = [line.split()[1] for line in shown.splitlines() if line.startswith("  jig ")]
-        for name in ("next", "checks", "resume", "gate", "spec", "tickets", "implement-spec", "review", "retro"):
+        for name in ("next", "checks", "resume", "gate", "spec", "tickets", "implement", "implement-spec", "review", "retro"):
             self.assertEqual(names.count(name), 1, name)
-        self.assertNotIn("implement", names)
 
 
 class Spec(Workflows):

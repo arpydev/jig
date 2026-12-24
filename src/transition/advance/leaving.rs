@@ -2,7 +2,7 @@ use super::asked::{Move, NOT_SIGNED_OFF, NO_PR, SKIP_DIAGRAM};
 use super::Step;
 use crate::repo::{quote, SKILLS_BESIDE_THE_CALLER};
 use crate::runs::place_of;
-use crate::transition::{diagram, python};
+use crate::transition::{diagram, pull_request};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
@@ -96,8 +96,7 @@ impl Step<'_> {
 
     fn pull_request(&self) -> Result<Option<Bend>, String> {
         let ticket = &self.asked.ticket;
-        let found = python(self.cwd, "implement", "scripts/for_jig.py", &["pr", ticket]);
-        let found = found.unwrap_or_else(|why| why);
+        let found = pull_request(self.cwd, ticket).unwrap_or_else(|why| why);
         if ["OPEN", "MERGED"].contains(&found.as_str()) {
             return Ok(None);
         }

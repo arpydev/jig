@@ -134,8 +134,9 @@ def judge(call, keys):
         project = resolve.for_guard(call.changes)
         return policy.change_denial(place(project, call.changes), keys), project.warning
     if call.commits_in:
-        project = resolve.for_guard(call.commits_in)
-        return policy.commit_denial(place(project), keys), project.warning
+        projects = [resolve.for_guard(folder) for folder in call.commits_in]
+        denials = [policy.commit_denial(place(project), keys) for project in projects]
+        return next(filter(None, denials), None), next((p.warning for p in projects if p.warning), None)
     if call.grill is not None:
         project = resolve.for_guard(call.folder)
         return policy.grill_denial(sorted({*keys, *keys_in(call.grill, project.settings)})), project.warning
