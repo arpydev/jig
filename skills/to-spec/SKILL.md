@@ -20,7 +20,9 @@ Before step 1, run `python3 ~/.claude/skills/setup-workflow/scripts/settings.py 
 
 Check with the user that these seams match their expectations.
 
-3. Write the spec using the template below, then publish it to the project issue tracker. Apply the `ready-for-agent` triage label - no need for additional triage.
+3. Write the spec using the template below and show it to the user. Publish it only once they say yes, to the project issue tracker, with the `ready-for-agent` triage label - no need for additional triage.
+
+   On GitHub, write it to a file under one `# 01: <Title>` heading, then run `python3 ~/.claude/skills/to-tickets/scripts/publish.py <spec.md> --repo <owner/name>` (`--dry-run` first). It reuses an issue that already has the title, so keep the title when you run it again after an interruption, and never create the issue by hand. On another tracker, look for an issue with the title before you create one.
 
 <spec-template>
 
@@ -92,3 +94,4 @@ Taken 2026-11-23 from github.com/mattpocock/skills at commit abeeaf9 (`skills/en
 | 2026-11-24 | Points at `/setup-workflow`, not `/setup-matt-pocock-skills` | `setup-workflow` took over writing `docs/agents/*.md` | Local only |
 | 2026-11-25 | Runs `settings.py steps spec` for its step additions | Packs and projects add their rules without changing the core | Local only |
 | 2026-11-25 | Each decision carries its why and the alternative weighed; new "Checked, nothing to change" section; Testing Decisions names the test data needed | The spec is the plan in spec to PR, and these were the gaps against a pack's delivery plan | Propose upstream |
+| 2026-12-24 | Shows the spec and waits for a yes, then publishes it on GitHub with `to-tickets`' `publish.py` | Publishing asked nobody, and doing it twice made two issues | Local only |

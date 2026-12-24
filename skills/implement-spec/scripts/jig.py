@@ -1,5 +1,5 @@
 """Hands a command over to the installed `jig` program, which decides claims, scheduling,
-reports, checks, merges, status and briefs.
+reports, checks, merges, a ticket run's stage moves, status and briefs.
 
 Nothing here stands in for it: with no program, or one too old for these skills, the command stops and says how
 to install it. Imported by drive.py and implement's stage.py; not run on its own.
@@ -11,7 +11,7 @@ import os
 import subprocess
 import sys
 
-NEEDS = "3"
+NEEDS = "4"
 CORE = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
 
 

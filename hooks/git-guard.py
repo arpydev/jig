@@ -139,6 +139,33 @@ def branch_paths(folder):
     return []
 
 
+def judge(seg, folder, committed, warnings):
+    """What decide answers for one command run in folder; committed when an earlier one in the call commits."""
+    push = PUSH.match(seg)
+    if push:
+        args = push.group(1)
+        forced = re.search(r"(^|\s)(--force(?![-\w])|-f\b|-\w*f\w*\b)", args) or re.search(r"\s\+\S", args)
+        if forced and "--force-with-lease" not in args:
+            return "deny", "Use --force-with-lease, never a plain force push.", "force-push"
+        untested = untested_push(seg, folder, warnings)
+        if untested:
+            if committed:
+                untested = (untested[0], untested[1] + " This check reads HEAD before the command runs: "
+                            "commit in one call, then push in the next.")
+            return (*untested, "untested-push")
+    if re.match(r"^gh\s+pr\s+update-branch\b", seg):
+        return "ask", "gh pr update-branch pushes to the author's branch and dismisses approvals. Approve only if the developer asked for it; otherwise flag it to the author."
+    if MERGE_MAIN.match(seg):
+        return "ask", "Rebase onto origin/main is the default. Approve a merge only if a rebase isn't practical."
+    branch = branch_in_main_checkout(seg, folder)
+    if branch:
+        return "ask", branch
+    pull = PULL.match(seg)
+    if pull and not re.search(r"--rebase\b|-r\b|--ff-only\b", pull.group(1)):
+        return "ask", "git pull without --rebase or --ff-only can create a merge commit. Approve, or use --rebase."
+    return None
+
+
 def decide(command, cwd, warnings):
     """(decision, reason, rule for a deny) or None; adds any settings warning to warnings."""
     folder, committed = cwd, False
@@ -146,29 +173,12 @@ def decide(command, cwd, warnings):
         cd = re.match(r"^cd\s+(\S+)$", seg)
         if cd:
             folder = os.path.join(folder, os.path.expanduser(cd.group(1).strip("'\"")))
-        push = PUSH.match(seg)
-        if push:
-            args = push.group(1)
-            forced = re.search(r"(^|\s)(--force(?![-\w])|-f\b|-\w*f\w*\b)", args) or re.search(r"\s\+\S", args)
-            if forced and "--force-with-lease" not in args:
-                return "deny", "Use --force-with-lease, never a plain force push.", "force-push"
-            untested = untested_push(seg, folder, warnings)
-            if untested:
-                if committed:
-                    untested = (untested[0], untested[1] + " This check reads HEAD before the command runs: "
-                                "commit in one call, then push in the next.")
-                return (*untested, "untested-push")
-        committed = committed or bool(re.match(r"^git\s+(-C\s+\S+\s+)?commit\b", seg))
-        if re.match(r"^gh\s+pr\s+update-branch\b", seg):
-            return "ask", "gh pr update-branch pushes to the author's branch and dismisses approvals. Approve only if the developer asked for it; otherwise flag it to the author."
-        if MERGE_MAIN.match(seg):
-            return "ask", "Rebase onto origin/main is the default. Approve a merge only if a rebase isn't practical."
-        branch = branch_in_main_checkout(seg, folder)
-        if branch:
-            return "ask", branch
-        pull = PULL.match(seg)
-        if pull and not re.search(r"--rebase\b|-r\b|--ff-only\b", pull.group(1)):
-            return "ask", "git pull without --rebase or --ff-only can create a merge commit. Approve, or use --rebase."
+        readings = list(claude_events.git_readings(seg, folder))
+        answers = [judge(text, where, committed, warnings) for text, where in readings]
+        strictest = min(filter(None, answers), key=lambda answer: answer[0] != "deny", default=None)
+        if strictest:
+            return strictest
+        committed = committed or any(re.match(r"^git\s+(-C\s+\S+\s+)?commit\b", text) for text, _ in readings)
     return None
 
 

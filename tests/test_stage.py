@@ -22,8 +22,8 @@ FIXTURES = os.path.join(CORE, "tests", "fixtures", "diagram", "run")
 SETTINGS = {"version": 1, "committed": True, "tracker": {"kind": "github", "tickets": "gh issue view"},
             "checks": "true", "docs": {"glossary": "GLOSSARY.md", "adr": "docs/adr"},
             "runData": "workflow-runs", "verifySkill": "verify-demo"}
-SESSION_VARS = ("JIG_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
-ENV = {name: value for name, value in os.environ.items() if name not in SESSION_VARS}
+ENV = {name: value for name, value in os.environ.items()
+       if name not in ("JIG_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")}
 ENV.update(CLAUDECODE="1", JIG_BIN_DIR=jig_binary.FOLDER)
 
 
@@ -88,10 +88,11 @@ class StageBase(unittest.TestCase):
         self.ok("criteria", "7", os.path.join(self.runs, "criteria.md"), session=session)
         self.ok("done", "7", "Domain layer: `make test` passes", session=session)
 
+    def command(self, args, repo, session):
+        return [sys.executable, "-I", STAGE, *args, "--repo", repo, *(["--session", session] if session else [])]
+
     def stage(self, *args, session="s1"):
-        extra = ["--session", session] if session else []
-        return subprocess.run([sys.executable, "-I", STAGE, *args, "--repo", self.root, *extra],
-                              capture_output=True, text=True, env=self.env)
+        return subprocess.run(self.command(args, self.root, session), cwd=self.root, env=self.env, capture_output=True, text=True)
 
     def ok(self, *args, session="s1"):
         r = self.stage(*args, session=session)
@@ -147,7 +148,6 @@ class StartTest(StageBase):
         self.assertIn("Sessions: s1, second", log)
         self.assertIn("## Cost", log)
         self.assertIn("| Build |  | Delay | Retry |", log)
-
 
     def test_start_creates_state_and_friction_log_and_names_the_phase(self):
         out = self.ok("start", "7")

@@ -1,5 +1,6 @@
 use crate::launch::{Action, Event, Host, Launch, Mode, Reader};
-use serde_json::Value;
+use crate::repo::quote;
+use serde_json::{json, Value};
 use std::fs;
 use std::process::Command;
 
@@ -16,10 +17,22 @@ pub const SKILLS: (&str, &str) = ("claude", "needed to run Jig's skills in Claud
 
 pub struct Claude;
 
-fn command(mode: Mode) -> Command {
+fn command(launch: &Launch) -> Command {
     let mut command = Command::new("claude");
-    if mode == Mode::Unattended {
+    if launch.ask.mode != Mode::Interactive {
         command.args(UNATTENDED);
+    }
+    if launch.ask.auto {
+        command.args(["--permission-mode", "auto"]);
+    }
+    if let Some(model) = &launch.ask.model {
+        command.args(["--model", model]);
+    }
+    if let Some(file) = &launch.turn_ended {
+        let note = format!(": > {}", quote(&file.to_string_lossy()));
+        let hook = json!({"hooks": [{"type": "command", "command": note}]});
+        let settings = json!({"hooks": {"Stop": [hook]}});
+        command.args(["--settings", &settings.to_string()]);
     }
     command
 }
@@ -80,7 +93,7 @@ impl Host for Claude {
     }
 
     fn start(&self, launch: &Launch) -> Command {
-        let mut command = command(launch.ask.mode);
+        let mut command = command(launch);
         command.args(["--session-id", &launch.id]);
         if launch.ask.mode == Mode::Interactive {
             command.args(["--", &launch.prompt()]);
@@ -88,9 +101,16 @@ impl Host for Claude {
         command
     }
 
-    fn resume(&self, mode: Mode, session: &str) -> Command {
-        let mut command = command(mode);
+    fn works_in_background(&self) -> bool {
+        true
+    }
+
+    fn resume(&self, launch: &Launch, session: &str, say: Option<&str>) -> Command {
+        let mut command = command(launch);
         command.args(["--resume", session]);
+        if let Some(say) = say {
+            command.args(["--", say]);
+        }
         command
     }
 

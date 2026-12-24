@@ -4,7 +4,7 @@ Installed as `claude` or `codex`, it logs each call, saves a session where the r
 unattended mode replays a stream recorded from that host (tests/fixtures/hosts). FAKE_* variables change it:
 FAKE_STREAM names the recording, FAKE_UNSAVED saves no session, FAKE_HANG waits after saving, FAKE_CUT stops
 before the result, FAKE_SILENT prints nothing, FAKE_EXIT sets the exit code, FAKE_LOCKS names a launches folder
-it makes read-only before printing, then waits."""
+it makes read-only before printing, then waits. FAKE_TICKET has fake_ticket.py work the ticket in it."""
 import fcntl
 import json
 import os
@@ -19,6 +19,8 @@ import sys
 import tempfile
 import time
 import unittest
+
+import fake_ticket
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 CORE = os.path.dirname(HERE)
@@ -83,8 +85,11 @@ def host_main():
         f.write(json.dumps(call) + "\n")
     if "FAKE_HANG" in os.environ:
         time.sleep(60)
+    said = fake_ticket.turn(host, args, prompt, session, headless) if "FAKE_TICKET" in os.environ else None
     if headless:
         stream = recorded(host, os.environ.get("FAKE_STREAM", "command"))
+        if said:
+            stream = stream.replace('"DONE"', json.dumps(said))
         [mine] = set(re.findall(r'"(?:session|thread)_id":"([^"]+)"', stream))
         lines = stream.replace(mine, session).splitlines()
         if "FAKE_CUT" in os.environ:

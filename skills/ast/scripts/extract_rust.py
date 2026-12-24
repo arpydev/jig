@@ -25,6 +25,7 @@ SETTINGS = {"cargo": {"targetDir": True, "features": [], "noDefaultFeatures": Fa
 CONFIGURATION = {"platform": f"{os.uname().sysname} {os.uname().machine}", "settings": SETTINGS}
 DESCRIPTOR = re.compile(r"\[(`(?:[^`]|``)*`|[^\]]*)\]|\((`(?:[^`]|``)*`|[^)]*)\)|(`(?:[^`]|``)*`|[\w+$-]+)(\(\w*\)\.|[/#.:!])")
 Symbol = namedtuple("Symbol", "package sysroot name suffix")
+TARGET = re.compile(r"^(?:lib|proc-macro|custom-build|(?:bin|example|test|bench)/(?:`(?:[^`]|``)*`|[^/]*))/")
 
 
 def fail(message):
@@ -72,9 +73,22 @@ def analyze(command, folder):
             fail(f"{command[0]} failed on {folder}: {reason(r.stderr)}")
         try:
             with open(out, "rb") as f:
-                return scip.decode(f.read())
+                return without_targets(scip.decode(f.read()))
         except (FileNotFoundError, ValueError):
             fail(f"{command[0]} wrote no SCIP index for {folder}: {reason(r.stderr)}")
+
+
+def without_targets(documents):
+    """The documents with each symbol as rust-analyzer wrote it before 1.101, which put the build target first
+    (`lib/run().`, `bin/shop/run().`). Only the older form names a crate's root `crate/`."""
+    def older(raw):
+        *package, path = raw.split(" ", 4)
+        return " ".join([*package, TARGET.sub("", path, count=1) or "crate/"]) if len(package) == 4 else raw
+
+    if any(raw.endswith(" crate/") for d in documents for raw in d["symbols"]):
+        return documents
+    return [{**d, "occurrences": [{**o, "symbol": older(o["symbol"])} for o in d["occurrences"]],
+             "symbols": {older(raw): about for raw, about in d["symbols"].items()}} for d in documents]
 
 
 def workspaces(root, files, manifests):

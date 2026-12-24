@@ -5,15 +5,80 @@ use crate::cli::Command;
 use crate::doctor;
 use crate::grill;
 use crate::launch::{self, Hosts};
+use crate::transition;
+use crate::workflow::{implement, implement_spec, resume, retro, review, spec, tickets};
 use std::path::PathBuf;
 
 const ALL: &Hosts = &[&claude::Claude, &codex::Codex];
+
+const TICKET: &transition::HostRules = &transition::HostRules {
+    usual: "claude",
+    stops_at_review: "codex",
+    why_it_stops: "Codex doesn't run the review phase or later (#68): a Codex-owned run hands over to Claude when it advances to review, and --take can't override that",
+    model: |stage| if matches!(stage, "A" | "D") { "opus" } else { "sonnet" },
+};
 
 pub const GRILL: Command = Command {
     name: "grill",
     args: grill::ARGS,
     about: grill::ABOUT,
     run: |cwd, args| grill::run(ALL, cwd, args),
+};
+
+pub const SPEC: Command = Command {
+    name: "spec",
+    args: spec::ARGS,
+    about: spec::ABOUT,
+    run: |cwd, args| spec::run(ALL, cwd, args),
+};
+
+pub const TICKETS: Command = Command {
+    name: "tickets",
+    args: tickets::ARGS,
+    about: tickets::ABOUT,
+    run: |cwd, args| tickets::run(ALL, cwd, args),
+};
+
+pub const IMPLEMENT_SPEC: Command = Command {
+    name: "implement-spec",
+    args: implement_spec::ARGS,
+    about: implement_spec::ABOUT,
+    run: |cwd, args| implement_spec::run(ALL, cwd, args),
+};
+
+pub const REVIEW: Command = Command {
+    name: "review",
+    args: review::ARGS,
+    about: review::ABOUT,
+    run: |cwd, args| review::run(ALL, cwd, args),
+};
+
+pub const RETRO: Command = Command {
+    name: "retro",
+    args: retro::ARGS,
+    about: retro::ABOUT,
+    run: |cwd, args| retro::run(ALL, TICKET, cwd, args),
+};
+
+pub const RESUME: Command = Command {
+    name: "resume",
+    args: resume::ARGS,
+    about: resume::ABOUT,
+    run: |cwd, args| resume::run(ALL, TICKET, cwd, args),
+};
+
+pub const IMPLEMENT: Command = Command {
+    name: "implement",
+    args: implement::ARGS,
+    about: implement::ABOUT,
+    run: |cwd, args| implement::run(ALL, TICKET, cwd, args),
+};
+
+pub const ADVANCE: Command = Command {
+    name: "advance",
+    args: transition::ADVANCE_ARGS,
+    about: transition::ADVANCE_ABOUT,
+    run: |cwd, args| implement::advance(ALL, TICKET, cwd, args),
 };
 
 pub const LAUNCH: Command = Command {

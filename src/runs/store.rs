@@ -1,4 +1,4 @@
-use super::{agents, session, spec};
+use super::{agents, session, spec, ticket, Kind};
 use serde_json::Value;
 use std::fs::{self, File};
 use std::io::{self, Write as _};
@@ -9,6 +9,7 @@ pub struct Locked {
     pub lock: File,
     folder: PathBuf,
     run: String,
+    kind: Kind,
 }
 
 pub fn replace(path: &Path, text: impl AsRef<[u8]>) -> io::Result<()> {
@@ -32,14 +33,31 @@ pub fn lock(folder: &Path, name: &str) -> Result<File, String> {
 
 impl Locked {
     pub fn open(folder: &Path, run: &str) -> Result<Locked, String> {
-        spec(folder, run)?;
+        Locked::read(folder, run, Kind::Spec)
+    }
+
+    pub fn ticket(folder: &Path, run: &str) -> Result<Locked, String> {
+        Locked::read(folder, run, Kind::Ticket)
+    }
+
+    fn read(folder: &Path, run: &str, kind: Kind) -> Result<Locked, String> {
+        let saved = match kind {
+            Kind::Spec => spec,
+            Kind::Ticket => ticket,
+        };
+        saved(folder, run)?;
         let lock = lock(folder, &format!("{run}-state.lock"))?;
         Ok(Locked {
-            state: spec(folder, run)?,
+            state: saved(folder, run)?,
             lock,
             folder: folder.to_path_buf(),
             run: run.to_string(),
+            kind,
         })
+    }
+
+    pub fn state_file(&self) -> PathBuf {
+        self.folder.join(self.kind.file(&self.run))
     }
 
     pub fn file(&self, name: &str) -> PathBuf {
@@ -47,21 +65,23 @@ impl Locked {
     }
 
     pub fn join(&mut self) -> Result<(), String> {
-        let state_file = self.file("state.json");
+        let state_file = self.state_file();
         session::join(&mut self.state, &state_file)
     }
 
-    fn write(&self, name: &str, text: &str) -> Result<(), String> {
-        let path = self.file(name);
-        replace(&path, text).map_err(|e| format!("can't save {}: {e}", path.display()))
+    fn write(path: &Path, text: &str) -> Result<(), String> {
+        replace(path, text).map_err(|e| format!("can't save {}: {e}", path.display()))
     }
 
     pub fn save(&self) -> Result<(), String> {
-        self.write("state.json", &format!("{:#}", self.state))
+        Locked::write(&self.state_file(), &format!("{:#}", self.state))
     }
 
     pub fn save_with_agents(&self) -> Result<(), String> {
-        self.write("agents.md", &agents::file(&self.run, &self.state))?;
+        Locked::write(
+            &self.file("agents.md"),
+            &agents::file(&self.run, &self.state),
+        )?;
         self.save()
     }
 }

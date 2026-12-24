@@ -14,6 +14,21 @@ impl Settings {
             .ok_or_else(|| format!("skill not installed: {name}"))
     }
 
+    pub fn has_worker(&self) -> Result<(), String> {
+        let name = self.values["workerAgent"].as_str().unwrap_or("worker");
+        let file = format!("{name}.md");
+        let folders = [self.main.join(".claude"), home::claude_home()];
+        if folders
+            .iter()
+            .any(|folder| folder.join("agents").join(&file).is_file())
+        {
+            return Ok(());
+        }
+        Err(format!(
+            "agent not installed: {name}. Reviews and grading need it as a fresh agent, so nothing was started"
+        ))
+    }
+
     pub fn step_additions(&self, step: &str) -> Result<Vec<PathBuf>, String> {
         let additions = match &self.values["steps"][step] {
             Value::Null => return Ok(Vec::new()),

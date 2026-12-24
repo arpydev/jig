@@ -6,11 +6,15 @@ claude_events.Call lists the ones a call can have.
 """
 import os
 import re
+import shlex
 from collections import namedtuple
 
 import resolve
 
 ADHOC = re.compile(r"(?<![\w-])adhoc(?![\w-])", re.I)
+PUSH_FLAGS = {"-u", "--set-upstream", "--force-with-lease"}
+ENDS_A_COMMAND = (";", "|", "&&", "\n")
+SENDS_OUT = ({"git", "push"}, {"gh", "pr", "create"}, {"gh", "pr", "new"})
 
 Denial = namedtuple("Denial", "rule reason")
 Denial.__doc__ = "Why a call is denied. rule is what an override is logged under; None means no override lifts it."
@@ -30,6 +34,21 @@ def joined(marker):
     return bool(marker.get("run") or marker.get("adhoc"))
 
 
+def push_denial(call):
+    """The Denial for a command that mentions a push or a new pull request, for a stage that `jig implement` runs in
+    the background. It goes by the words alone, so a new way of writing one is caught too, at the price of a few
+    harmless commands. It stops a mistake or a habit; it is no sandbox, since a script file can still push."""
+    said = set(re.findall(r"\w+", call.command))
+    if not any(said.issuperset(words) for words in SENDS_OUT):
+        return None
+    return Denial(None, (
+        "this stage runs in the background, where nobody can say yes to a push or a pull request, so a command "
+        "that mentions `git` and `push`, or `gh pr create`, is refused however it is written. Finish the stage "
+        "without it: the session the ticket was started in makes the push and the pull request after the "
+        "developer's yes. If this command does neither, write it without those words, such as a commit message "
+        "in a file (`git commit -F <file>`)."))
+
+
 def stage_denial(call, session, runs, states):
     """The Denial for a call by session, or None. states has (ticket, state) for each ticket run in runs."""
     member = next((ticket for ticket, state in states if session in state.get("sessions", [])), None)
@@ -44,7 +63,9 @@ def stage_denial(call, session, runs, states):
         f"this session's stage is over ({ticket} moves to the {state.get('phase')} phase in a fresh "
         f"session). Only the handoff is left: write {os.path.join(runs, f'{ticket}-handoff.md')}, run "
         f"`python3 {resolve.script('implement', 'stage.py')} check {ticket}`, then offer "
-        f"the fresh session with the brief it prints. If the developer says to stay in this session, run "
+        f"the fresh session with the brief it prints. `jig implement {ticket}` carries the run on from here; it, "
+        f"`jig advance`, `git push` and `gh pr create` are allowed too, each as a command on its own with "
+        f"those words unquoted. If the developer says to stay in this session, run "
         f"`stage.py stay {ticket}`; never run it on your own."))
 
 
@@ -68,7 +89,23 @@ def _joins(brief, ticket):
 
 def _hands_over(call, runs, ticket):
     own = {os.path.realpath(os.path.join(runs, ticket + suffix)) for suffix in ("-handoff.md", ".md")}
-    return call.offers_session or call.runs_stage or call.opens in own
+    return call.offers_session or call.runs_stage or call.opens in own or _carries_on(call.runs_alone or [])
+
+
+def _carries_on(written):
+    """True for the one command written is, when it carries the run on or sends its work out: `jig implement`,
+    `jig advance`, `git push` or `gh pr create`. outbound-guard must ask about all it lets out, so it refuses what
+    that guard misses: a quote in or around `git`, `-C`, `push`, `gh`, `pr` or `create`, and a push from a folder
+    with a sign in its name that ends a command. src/policy follows the same rule."""
+    words = ["".join(shlex.split(word)) for word in written]
+    if written[:1] == ["git"]:
+        folder = "".join(words[2:3]) if written[1:2] == ["-C"] else ""
+        verb = 3 if folder and not any(sign in folder for sign in ENDS_A_COMMAND) else 1
+        return written[verb:verb + 1] == ["push"] and all(
+            arg in PUSH_FLAGS or arg[0:1] != "-" for arg in words[verb + 1:])
+    if written[:1] == ["gh"]:
+        return written[1:3] == ["pr", "create"]
+    return os.path.basename("".join(words[:1])) == "jig" and words[1:2] in (["implement"], ["advance"])
 
 
 def change_denial(place, keys):

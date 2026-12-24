@@ -6,7 +6,7 @@ use std::{env, fs};
 
 const VARIABLES: [&str; 2] = ["JIG_SESSION_ID", "CLAUDE_CODE_SESSION_ID"];
 
-fn calling() -> Result<Option<String>, String> {
+pub fn calling() -> Result<Option<String>, String> {
     let set = |name: &&'static str| Some((*name, env::var(name).ok().filter(|id| !id.is_empty())?));
     match VARIABLES.iter().find_map(set) {
         Some((name, id)) if !id.chars().all(in_run_name) => Err(format!(

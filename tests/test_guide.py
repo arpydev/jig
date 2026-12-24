@@ -15,7 +15,7 @@ KNOWN_ANCHORS = ["aims", "credits", "the-loop", "adding-a-skill", "install", "ch
                  "set-up-a-repository", "step-additions", "the-core-skills-today", "grading-and-autonomy", "packs"]
 ENTRY_POINTS = ["install.sh", "update.sh", "uninstall.sh", "scripts/doctor.py", "settings.py check",
                 "upgrade.py"]
-UNRELEASED = ["#73", "#77", "#79", "#80", "#69"]
+UNRELEASED = ["#73", "#77", "#79", "#80", "#82", "#69"]
 LINK = re.compile(r"(?:docs/)?guide\.md#([\w-]+)|/guide/#([\w-]+)")
 SKIP_SUFFIXES = (".lock", ".png", ".ico", ".svg", ".woff2")
 

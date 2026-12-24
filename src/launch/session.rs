@@ -11,10 +11,14 @@ fn stop(child: &mut Child, launch: &Launch, problem: String) -> Outcome {
     fail(launch, problem)
 }
 
-fn fail(launch: &Launch, problem: String) -> Outcome {
+fn tell(launch: &Launch, event: &Event) {
     if launch.ask.mode == Mode::Unattended {
-        Event::Failed(problem.clone()).deliver(&launch.id);
+        event.deliver(&launch.id);
     }
+}
+
+fn fail(launch: &Launch, problem: String) -> Outcome {
+    tell(launch, &Event::Failed(problem.clone()));
     Err(problem.into())
 }
 
@@ -39,16 +43,16 @@ impl Launcher {
         prompt: String,
         lock: File,
     ) -> Outcome {
-        let unattended = launch.ask.mode == Mode::Unattended;
+        let piped = launch.ask.mode != Mode::Interactive;
         for known in self.roster {
             command.env_remove(known.session_variable());
         }
         command
             .env_remove("JIG_SESSION_ID")
             .current_dir(&launch.ask.worktree);
-        if unattended {
+        if piped {
             command.stdin(Stdio::piped()).stdout(Stdio::piped());
-            Event::Launched(host.name()).deliver(&launch.id);
+            tell(&launch, &Event::Launched(host.name()));
         }
         let mut child = match command.spawn() {
             Ok(child) => child,
@@ -66,7 +70,7 @@ impl Launcher {
             return stop(&mut child, &launch, problem);
         }
         drop(lock);
-        if unattended {
+        if piped {
             feed(&mut child, prompt);
             self.follow(host, launch, child)
         } else {
@@ -75,7 +79,8 @@ impl Launcher {
     }
 
     fn attend(&self, host: &dyn Host, mut launch: Launch, mut child: Child) -> Outcome {
-        let status = child.wait().map_err(|e| e.to_string())?;
+        let status = self.wait(host, &launch, &mut child);
+        let status = status.map_err(|e| e.to_string())?;
         self.find_session(host, &mut launch)?;
         let next = if launch.session.is_none() {
             launch.status = Status::Failed;
@@ -97,7 +102,7 @@ impl Launcher {
         ))
     }
 
-    fn find_session(&self, host: &dyn Host, launch: &mut Launch) -> Result<(), String> {
+    pub(super) fn find_session(&self, host: &dyn Host, launch: &mut Launch) -> Result<(), String> {
         if launch.session.is_none() && !host.sessions(launch)?.is_empty() {
             launch.session = Some(self.known_session(host, launch)?);
         }
@@ -115,6 +120,9 @@ impl Launcher {
         let last = last.unwrap_or_else(|| {
             Event::Failed(format!("{} ended with no result ({status})", launch.host))
         });
+        if launch.ask.mode == Mode::Background {
+            return self.keep_turn(host, launch, last);
+        }
         self.deliver(host, launch, last)
     }
 
@@ -135,7 +143,7 @@ impl Launcher {
                 if matches!(event, Event::Finished(_) | Event::Failed(_)) {
                     last = Some(event);
                 } else {
-                    event.deliver(&launch.id);
+                    tell(launch, &event);
                 }
             }
         }

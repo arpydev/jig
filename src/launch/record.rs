@@ -23,7 +23,7 @@ const STATUSES: [(Status, &str); 4] = [
     (Status::Failed, "failed"),
 ];
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Launch {
     pub id: String,
     pub host: String,
@@ -33,6 +33,8 @@ pub struct Launch {
     pub session: Option<String>,
     pub process: Option<Process>,
     pub result: Option<String>,
+    pub said: Option<String>,
+    pub turn_ended: Option<PathBuf>,
 }
 
 fn new_id() -> Result<String, String> {
@@ -82,6 +84,8 @@ impl Launch {
             session: None,
             process: None,
             result: None,
+            said: None,
+            turn_ended: None,
         })
     }
 
@@ -123,6 +127,9 @@ impl Launch {
             "pidBoot": self.process.as_ref().and_then(|process| process.boot.clone()),
             "pidNamespace": self.process.as_ref().and_then(|process| process.namespace.clone()),
             "result": self.result,
+            "model": self.ask.model,
+            "phase": self.ask.phase,
+            "said": self.said,
         })
     }
 
@@ -136,6 +143,9 @@ impl Launch {
                 run: text(&value["run"]),
                 worktree: PathBuf::from(value["worktree"].as_str()?),
                 text: text(&value["text"])?,
+                model: text(&value["model"]),
+                phase: text(&value["phase"]),
+                auto: false,
             },
             started: UNIX_EPOCH + Duration::from_secs(value["started"].as_u64()?),
             status: named(&STATUSES, &value["status"])?,
@@ -150,24 +160,32 @@ impl Launch {
                     namespace: text(&value["pidNamespace"]),
                 }),
             result: text(&value["result"]),
+            said: text(&value["said"]),
+            turn_ended: None,
         })
     }
 }
 
-pub struct Records(PathBuf);
+pub struct Records {
+    folder: PathBuf,
+    pub runs: PathBuf,
+}
 
 impl Records {
     pub fn new(run_data: &Path) -> Records {
-        Records(run_data.join("launches"))
+        Records {
+            folder: run_data.join("launches"),
+            runs: run_data.join("runs"),
+        }
     }
 
     pub fn path(&self, id: &str) -> PathBuf {
-        self.0.join(format!("{id}.json"))
+        self.folder.join(format!("{id}.json"))
     }
 
     pub fn lock(&self) -> Result<File, String> {
-        let path = self.0.join(".lock");
-        fs::create_dir_all(&self.0)
+        let path = self.folder.join(".lock");
+        fs::create_dir_all(&self.folder)
             .and_then(|()| File::create(&path))
             .and_then(|file| file.lock().map(|()| file))
             .map_err(|e| format!("can't lock {}: {e}", path.display()))
@@ -175,8 +193,8 @@ impl Records {
 
     pub fn save(&self, launch: &Launch) -> Result<(), String> {
         let path = self.path(&launch.id);
-        let fresh = self.0.join(format!("{}.new", launch.id));
-        fs::create_dir_all(&self.0)
+        let fresh = self.folder.join(format!("{}.new", launch.id));
+        fs::create_dir_all(&self.folder)
             .and_then(|()| fs::write(&fresh, format!("{:#}\n", launch.json())))
             .and_then(|()| fs::rename(&fresh, &path))
             .map_err(|e| format!("can't save {}: {e}", path.display()))
@@ -196,22 +214,26 @@ impl Records {
     pub fn load(&self, id: &str) -> Result<Launch, String> {
         let known = !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
         if !known || !self.path(id).is_file() {
-            return Err(format!("no launch '{id}' in {}", self.0.display()));
+            return Err(format!("no launch '{id}' in {}", self.folder.display()));
         }
         Records::read(&self.path(id))
     }
 
     fn all(&self) -> Result<Vec<Result<Launch, String>>, String> {
-        let entries = match fs::read_dir(&self.0) {
+        let entries = match fs::read_dir(&self.folder) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(format!("can't read {}: {e}", self.0.display())),
+            Err(e) => return Err(format!("can't read {}: {e}", self.folder.display())),
         };
         let paths = entries.flatten().map(|entry| entry.path());
         Ok(paths
             .filter(|path| path.extension().is_some_and(|e| e == "json"))
             .map(|path| Records::read(&path))
             .collect())
+    }
+
+    pub fn readable(&self) -> Result<impl Iterator<Item = Launch>, String> {
+        Ok(self.all()?.into_iter().flatten())
     }
 
     pub fn report_unreadable(&self) -> Result<(), String> {
@@ -222,8 +244,7 @@ impl Records {
     }
 
     pub fn unfinished(&self, ask: &Ask, host: Option<&str>) -> Result<Option<Launch>, String> {
-        let mut launches = self.all()?.into_iter().flatten();
-        Ok(launches.find(|launch| {
+        Ok(self.readable()?.find(|launch| {
             launch.status == Status::Launched
                 && launch.ask.same_assignment(ask)
                 && host.is_none_or(|host| host == launch.host)

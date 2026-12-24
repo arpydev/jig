@@ -234,15 +234,12 @@ impl Brief {
         })
     }
 
-    fn refuse_oversized(&self) -> Result<(), Failure> {
+    fn fits(&self) -> Result<(), String> {
         if self.text.len() <= MAX_BYTES {
             return Ok(());
         }
         let advice = "Too big for a fresh session: shorten the largest source, or pass --oversized to print it anyway.";
-        Err(Failure::Stopped(
-            TOO_BIG,
-            format!("{}\n{advice}", self.summary()),
-        ))
+        Err(format!("{}\n{advice}", self.summary()))
     }
 }
 
@@ -257,6 +254,30 @@ fn check_handoff(cwd: &Path, run: &str) -> Outcome {
     }
     let list = problems.join("\n- ");
     Err(format!("{} is not ready:\n- {list}", path.display()).into())
+}
+
+pub fn handoff_problems(runs: &Path, run: &str) -> Vec<String> {
+    let path = runs.join(format!("{run}-handoff.md"));
+    match records::read(&path) {
+        Ok(Some(text)) => handoff::problems(&text),
+        Ok(None) => vec![format!("{} is missing", path.display())],
+        Err(why) => vec![why],
+    }
+}
+
+pub fn parts(
+    cwd: &Path,
+    run: &str,
+    phase: &str,
+    oversized: bool,
+) -> Result<Vec<(&'static str, PathBuf)>, String> {
+    let from = At::named(phase).ok_or_else(|| format!("no phase {phase}"))?;
+    let brief = Brief::build(cwd, run, from)?;
+    if !oversized {
+        brief.fits()?;
+    }
+    let sources = brief.sources.into_iter();
+    Ok(sources.map(|source| (source.part, source.path)).collect())
 }
 
 fn spec_brief(cwd: &Path, run: &str) -> Outcome {
@@ -286,7 +307,7 @@ fn command(cwd: &Path, args: &[String]) -> Outcome {
     };
     let brief = Brief::build(cwd, run, from)?;
     if !flags.contains(&"--oversized") {
-        brief.refuse_oversized()?;
+        brief.fits().map_err(|why| Failure::Stopped(TOO_BIG, why))?;
     }
     Ok(if flags.contains(&"--json") {
         format!("{:#}\n", brief.json())

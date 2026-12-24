@@ -187,7 +187,7 @@ class TicketRun(Switch):
         self.write("data/runs/7-implement.json", json.dumps(dict(state, phase=phase, stage=stage, **left)))
 
     def run_files(self):
-        return {name: self.saved(self.runs, name) for name in os.listdir(self.runs)}
+        return {name: self.saved(self.runs, name) for name in os.listdir(self.runs) if name != "7-state.lock"}
 
     def reopen_refused(self, phase, *named, not_named=()):
         """Reopening at <phase> is refused naming <named>, and leaves every file of the run as it was."""

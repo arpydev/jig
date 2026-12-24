@@ -134,7 +134,8 @@ class WithoutTheProgram(Installed):
                 self.stops(self.drive, *args, says=says)
         with self.subTest("start"):
             self.stops(self.drive, "start", "s2", "--tickets", self.tickets, "--base", "main", says=says)
-            self.stops(self.stage, "start", "7", says=says)
+            for args in (("start", "7"), ("advance", "7", "plan"), ("reopen", "7", "grill"), ("check", "7")):
+                self.stops(self.stage, *args, says=says)
         self.assertEqual(self.state()["tickets"]["1"]["status"], "pending")
         self.assertEqual([name for name in os.listdir(self.runs) if not name.startswith(("s1", "s2-state.lock"))], [])
         self.assertEqual(git("branch", "--list", "claude/s2", cwd=self.root), "")
@@ -156,7 +157,7 @@ class WithoutTheProgram(Installed):
         self.stops(self.drive, "next", "s1", says="none runs at")
 
     def test_a_program_that_wants_more_than_it_has_says_what_an_old_one_says(self):
-        for needs, code in (("3", 0), ("999", 2), ("x", 2)):
+        for needs, code in (("4", 0), ("999", 2), ("x", 2)):
             r = subprocess.run([self.program, "--needs", needs, "--version"], capture_output=True, text=True)
             self.assertEqual((r.returncode, r.stderr.startswith("usage: jig <command>")), (code, bool(code)))
 

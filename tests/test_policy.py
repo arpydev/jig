@@ -23,7 +23,8 @@ STATE = {"run": "7", "phase": "build", "stage": "B", "sessions": ["over", "staye
 
 def call(**facts):
     """A call that does nothing the rules care about, but for these facts."""
-    nothing = {"opens": None, "brief": None, "messages_session": False, "offers_session": False, "runs_stage": False}
+    nothing = {"opens": None, "brief": None, "messages_session": False, "offers_session": False, "runs_stage": False,
+               "runs_alone": None}
     return SimpleNamespace(**{**nothing, **facts})
 
 
@@ -45,6 +46,12 @@ class StageRules(unittest.TestCase):
             with self.subTest(facts):
                 self.assertIsNone(self.rule("over", **facts))
         self.assertEqual(self.rule("over", opens="/data/runs/8-handoff.md"), "stage-over")
+
+    def test_an_ended_session_may_carry_the_run_on_and_send_it_out(self):
+        for words in (["/x/jig", "implement", "7"], ["git", "push"], ["gh", "pr", "create"]):
+            self.assertIsNone(self.rule("over", runs_alone=words), words)
+        for words in (["/x/jig", "merge", "7"], ["git", "commit"], ["gh", "pr", "merge"], []):
+            self.assertEqual(self.rule("over", runs_alone=words), "stage-over", words)
 
     def test_a_runs_work_leaves_only_through_its_stages(self):
         self.assertEqual(self.rule(messages_session=True), "work-stays-in-stages")
@@ -122,6 +129,18 @@ class SameAnswer(test_resolve.Project):
 
     def test_the_guard_and_every_stage_command_agree_whose_stage_is_over(self):
         self.assert_agree(STATE, SESSIONS)
+
+    def test_an_ended_session_runs_only_what_carries_the_run_on(self):
+        self.save(STATE)
+        with open(os.path.join(test_resolve.CORE, "tests", "fixtures", "stage-over", "commands.json")) as f:
+            commands = json.load(f)
+        for answer, expected in (("allowed", None), ("denied", "deny")):
+            for command in commands[answer]:
+                with self.subTest(command=command):
+                    self.assertEqual(self.hook("stage-guard.py", "Bash", {"command": command}, "over")[0], expected)
+        for tool, given in (("Edit", {"file_path": os.path.join(self.root, "a.py")}), ("Write", {"file_path": "/x"}),
+                            ("Edit", {"file_path": "/x", "command": "git push"})):
+            self.assertEqual(self.hook("stage-guard.py", tool, given, "over")[0], "deny")
 
     def test_they_agree_on_a_state_saved_without_a_stay_list(self):
         self.save({k: v for k, v in STATE.items() if k != "stay"})

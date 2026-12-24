@@ -1,4 +1,8 @@
+mod alone;
+
 use crate::repo::Settings;
+pub use alone::asked_about;
+use alone::{carries_on, words};
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::Path;
@@ -27,6 +31,10 @@ fn lists(state: &Value, key: &str, session: &str) -> bool {
         .is_some_and(|a| a.iter().any(|s| s == session))
 }
 
+pub fn stage_over(state: &Value, session: &str) -> bool {
+    lists(state, "ended_sessions", session) && !lists(state, "stay", session)
+}
+
 fn cwd_of<'a>(event: &'a Value, fallback: &'a Path) -> &'a Path {
     event
         .get("cwd")
@@ -45,12 +53,15 @@ fn deny_reason(event: &Value, settings: &Settings) -> Option<String> {
     }
     let (ticket, state) = runs_with_state(&runs)
         .into_iter()
-        .find(|(_, s)| lists(s, "ended_sessions", session) && !lists(s, "stay", session))?;
+        .find(|(_, state)| stage_over(state, session))?;
     let command = event["tool_input"]
         .get("command")
         .and_then(Value::as_str)
         .unwrap_or("");
-    if event["tool_name"] == "Bash" && command.contains("implement/scripts/stage.py") {
+    let carries_on = || words(command).is_some_and(|words| carries_on(&words));
+    if event["tool_name"] == "Bash"
+        && (command.contains("implement/scripts/stage.py") || carries_on())
+    {
         return None;
     }
     let phase = state
@@ -58,7 +69,7 @@ fn deny_reason(event: &Value, settings: &Settings) -> Option<String> {
         .map_or_else(|| "None".to_string(), crate::schedule::py);
     let handoff = runs.join(format!("{ticket}-handoff.md"));
     Some(format!(
-        "stage-guard: this session's stage is over ({ticket} moves to the {phase} phase in a fresh session). Only the handoff is left: write {}, run `python3 {} check {ticket}`, then offer the fresh session with the brief it prints. If the developer says to stay in this session, run `stage.py stay {ticket}`; never run it on your own.",
+        "stage-guard: this session's stage is over ({ticket} moves to the {phase} phase in a fresh session). Only the handoff is left: write {}, run `python3 {} check {ticket}`, then offer the fresh session with the brief it prints. `jig implement {ticket}` carries the run on from here; it, `jig advance`, `git push` and `gh pr create` are allowed too, each as a command on its own with those words unquoted. If the developer says to stay in this session, run `stage.py stay {ticket}`; never run it on your own.",
         handoff.display(),
         crate::repo::script("implement", "stage.py")
     ))

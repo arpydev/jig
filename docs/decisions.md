@@ -46,7 +46,7 @@ The Rust `schedule` module owns ticket eligibility, implementer slots and when s
 
 ### The skills stop without `jig` (#128)
 
-`drive.py worktree`, `next`, `report`, `checks`, `merge`, `status` and `brief`, and `stage.py`'s brief and handoff check, hand over to `jig`. The Python that made those decisions is gone. With no program, or one too old, the command stops before it changes anything and says how to install one. What stays in Python is listed under [`jig merge`](#a-merge-is-saved-before-it-is-made-140).
+`drive.py worktree`, `next`, `report`, `checks`, `merge`, `status` and `brief`, and `stage.py advance`, `reopen`, `check` and the brief `start` prints, hand over to `jig`. The Python that made those decisions is gone. With no program, or one too old, the command stops before it changes anything and says how to install one. What stays in Python is listed under [`jig merge`](#a-merge-is-saved-before-it-is-made-140) and, for a ticket run, [`jig advance`](#a-checkpoint-waits-in-the-run-until-the-developer-says-yes-152).
 
 - `jig --needs <n>` runs a command only if the program is new enough. Both sides hold the number, and it goes up when the skills start to rely on something a released `jig` doesn't do. A program that is too old answers it with the usage text and exit 2, which is what one from before the flag does.
 - Python still writes the session marker and the agents file for the commands it keeps, so both languages render them until those commands move too. A test compares the two.
@@ -132,6 +132,18 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 | The grill straight after answering the folder-trust question, each host (2026-12-23) | works: the first question appears |
 
 **Why:** the reply is the part that gets lost, so the ID has to exist before anything can fail.
+
+### One module opens every workflow (#82)
+
+`jig grill`, `spec`, `tickets`, `implement-spec`, `review`, `retro` and `resume` open a skill through `src/workflow/`: in a terminal they start a host, and in a running session they print the same instructions for it. The instructions name the skill's file, the project's step additions and, for a run, the driver command that shows where it stands.
+
+- **The saved run decides what is left**, never the session. `jig resume` reopens a session only when it was cut off before it closed and its stage isn't over. Otherwise it opens a fresh one, so stages keep fresh context.
+- **One open session per run.** While a session `jig` opened is still running, no other opens for that run. When another takes over, the cut-off one is closed for good. A session `jig` didn't open can't be seen.
+- **`jig spec` needs the grill itself**, so in a terminal it reopens the latest saved one and says which. A running session can't become another conversation, so there it uses its own and names the saved one.
+- **Missing pieces stop first.** An unknown host, a skill or reviewing agent that isn't installed, or a transcript the grader would need stops the command before a host starts. The instructions tell a host that can't start fresh agents to stop rather than review its own work.
+- **`jig gate` only reads.** It exits 3 while a checkpoint waits for the developer. Opening or resuming a run never counts as their yes.
+
+**Why:** a developer who changes entry point part-way keeps the same approvals and evidence, and nothing is made or built twice.
 
 ### The `jig` binary is proven before it is switched in (#79)
 
@@ -219,9 +231,58 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 - `drive.py started`, `red`, `note`, `done`, `skip`, `diagram` and `cleanup` change the state under the run's lock, from the read to the save, and keep fields they don't know. `cleanup` takes each worktree's lock first.
 - `drive.py gate` and `decide` ask the ledger and write the decision log, and change no state. `jig merge` calls them, so the gate and the log each have one owner.
 - `checks.py` and `compare.mjs` report; `jig` decides.
-- `stage.py` owns single-ticket stages, which have a state file of their own. It takes the run's lock only for a save, to keep the [stats](#a-stage-end-saves-its-sessions-stats-93) saved since it read the state.
+- `stage.py` keeps the rest of a single-ticket run, listed under [`jig advance`](#a-checkpoint-waits-in-the-run-until-the-developer-says-yes-152).
 
 **Why:** Git and the state file can't change together. The old merge committed, checked and then saved, so a kill in between stranded the ticket, and its undo was a hard reset of whatever was there.
+
+### A checkpoint waits in the run until the developer says yes (#152)
+
+`jig advance <ticket> <phase>`, in `src/transition/advance`, owns every rule for leaving a stage of a ticket run, and saves the move. `stage.py advance`, `reopen` and `check` turn into it (`exec`), so whatever stops the old command stops the new one.
+
+- **The state says what the run waits for.** `checkpoint` holds the phase that would start and `waiting` or `approved`. No field means nothing waits. `jig advance` exits 3 when it leaves one waiting.
+- **Only the developer's yes, or their autonomy level, passes a checkpoint.** `--approved` is that yes. The rules come first, so the developer is asked only when the run is otherwise ready, and a valid handoff alone leaves it waiting. `stage.py advance` is run at an approved checkpoint, so it brings `--approved`. That yes is tied to the commit too.
+- **A jump waits for every checkpoint between the two phases.** Going back, and `--reopen`, pass none: what was approved runs again. Leaving deploy has none.
+- **A yes counts for one phase and one commit.** It is saved before anything else happens, so an interrupted move doesn't ask again. `waiting` holds the commit the developer was asked about, so a yes given after another commit moves nothing: `jig` says the work changed and asks again. Once the worktree is removed, the branch's last commit is compared instead. A run saved without the commit takes the yes as before.
+- **A move is saved in one write** that ends the stage, drops the checkpoint and leaves an `advancing` record: the session, what was asked for, and what to print. The record goes once that is printed and the stats are saved. A rerun that matches it exactly prints it again. Anything else is judged as a new move, and a session whose stage ended is refused. The next session's `start` drops the record.
+- **A reason flag is logged only when the move goes through,** after the yes is saved and before the move. A retry doesn't log it twice. A move that needed no yes can, if it was killed between the log and the save.
+- The run's lock is held from the read to the save, while the project's `signedOff` command and `gh` run too, so that command must not write to the run.
+- `checkpoint` and `advancing` are optional and older readers ignore them, so the run format stays 1. The needed version went from 3 to 4.
+
+**What stays in Python, for a ticket run:**
+
+- `stage.py start` creates the run, records its owner, and moves it into a new session's worktree. It shares two rules with `jig advance`: Codex stops at review, and work happens in the recorded worktree. A change to either goes in both.
+- `stage.py knowledge`, `criteria`, `done` and `stay` save what a session was told, and `finish` closes the run. They take the run's lock only for the save, to keep the [stats](#a-stage-end-saves-its-sessions-stats-93) saved since they read the state.
+- `for_jig.py` answers `jig advance`: the pull request's state and last commit, none, or that it couldn't be read, the ledger's gate with its line in the decision log, the overrides log, and the stats.
+
+**Why:** a run can only carry on by itself when one program decides that it may, and remembers the answer.
+
+### The place a ticket was started asks every question (#78)
+
+`jig implement <ticket>`, in `src/workflow/implement`, opens each stage of a ticket run in a fresh session, once `jig advance` has ended the one before. `jig resume` on a ticket run is the same code. The next step comes from the saved run and the launch records, never from a session's word, so running it again is the recovery.
+
+- **In a terminal, a stage is a conversation.** Claude Code runs a `Stop` hook from `--settings` that marks the end of each turn. When the run says that session's stage is over, `jig` sends the process SIGTERM and opens the next stage. Codex has no such hook, so the developer closes it.
+- **In a session, the later stages run in the background**, as turns of `claude -p`. A turn ends at a question, a checkpoint or a phase change. Its report is saved in the launch record, so running the command again prints it without another turn, also once the run is finished.
+- **`--approved <phase>` passes on the developer's yes.** It must name the phase the run waits for, and `jig` makes the move for the stage's session. A background session is refused `--approved` itself, through `stage.py advance` too. `--say` passes on any other answer, and is saved until the turn that read it ends.
+- **A background build, verify, review or retro runs in auto mode,** because nobody can answer a prompt there. The mode is set for each turn from the phase. Each of these stages still starts only after the yes at the checkpoint before it. Deploy, and every conversation in a terminal, keep the developer's own permission settings.
+- **A session whose stage is over may carry the run on.** `stage-guard` lets it run `jig implement`, `jig advance`, `git push` and `gh pr create`, each as one plain command: no second command, redirect or expansion, and no push flag beyond `-u` and `--force-with-lease`. The push and the pull request are allowed only when `git`, `-C`, `push`, `gh`, `pr` and `create` are written without quotes, because `outbound-guard` misses a quoted one. Edits stay blocked, and `outbound-guard` still asks. That guard splits a command at `;`, `|`, `&&` and line breaks, quoted or not, so a push from a folder with one of those in its name stays blocked.
+- **A background stage can't push or open a pull request.** `stage-guard` refuses any shell command there that mentions `git` and `push`, or `gh pr create`, however it is written. `outbound-guard` would only ask, with nobody to answer, and it misses forms such as `bash -c 'git push'`. The words alone decide, so a few harmless commands are refused too, such as `git stash push`. No override lifts it: the session the ticket was started in makes the push and the pull request after the developer's yes. `stage-guard` knows a background stage by its launch record, as `jig advance` does. This stops a push made by mistake or habit. It is not a sandbox: a script file that pushes isn't covered. The developer wants automated pull requests later, so the rule sits in one place, `push_denial` in `hooks/policy.py`. It has no Rust copy, because no hook calls `jig` yet.
+- **What went out is read from the remote**, so a rerun offers only the push or pull request that is missing. It offers nothing when the pull request is merged, when it or the remote can't be read, or when the remote holds commits the branch doesn't.
+- **A stage whose folder is gone gets a fresh session in the main checkout,** since the host can't reopen the old one. It gets the stage's brief, the last report and any answer not yet read, and the old launch ends.
+- `waiting` keeps the flags the stage gave (`with`), so a yes passed on later makes the same move.
+
+**Why:** the developer had to start each stage and paste its brief. A yes that isn't tied to a phase and a commit can be spent on the wrong one.
+
+Live on 2026-12-24, Claude Code 2.1.357 and Codex 0.179.0 on WSL2, in throwaway projects with a local remote and a stand-in `gh`. An agent played the developer, so this shows how `jig` handles a yes, not that a person gave one.
+
+| Route | Result |
+|---|---|
+| Claude Code, from a session: grill to a finished retro, with a fix and a second review | works |
+| Claude Code, from a terminal: the same. Each stage closed and the next opened with nothing typed but answers | works |
+| Codex, from a terminal: grill to the end of verify, then the stop before review | works with Jig's Codex guards off. With them on, a ticket can't leave the grill (#153) |
+| Left while a yes was pending, then run again (both hosts, in a terminal) | asks the same question again, and skips nothing |
+| Stopped after an approved action, then run again (from a session) | no second session, and the report isn't lost |
+
+Known gap: a Codex session can be recorded under its launch's ID instead of Codex's own. Its transcript isn't found then, so its stats aren't saved and the run can't be graded.
 
 ### A stage end saves its session's stats (#93)
 
@@ -256,12 +317,12 @@ Ask what decides the outcome, not which language is handiest. The table says whe
 | Encodes one project's convention | That project's pack, in any language its check can run in | A Node check reports a migration that needs review |
 | Works already, and only its speed is in question | The code there now, until a measurement says otherwise | The Node diagram tools stay |
 
-Claims, scheduling, reports, checks, merges, status and briefs are `jig`'s, so a change to those goes in Rust alone (#128, #75, #140). No hook calls `jig` yet, and stage steps are still Python's, so a rule about those written only in Rust protects nobody:
+Claims, scheduling, reports, checks, merges, a ticket run's stage moves, status and briefs are `jig`'s, so a change to those goes in Rust alone (#128, #75, #140, #152). No hook calls `jig` yet, so a guard's rule written only in Rust protects nobody:
 
 - **A new guard or policy goes in Python:** a guard in `hooks/`, listed in `hooks/hooks.json`; a rule about runs or stages in `hooks/policy.py`.
 - **A new fact from a host's event goes in Python:** `hooks/claude_events.py` for Claude, `scripts/codex_events.py` for Codex. Launching a session is already in `src/hosts/`.
-- **A new rule about when a stage ends goes in Python:** `stage.py`.
-- **Where Rust already has the same rule, change both.** Python stays in charge, and the Rust port stays equal to it. Until stage steps move, that covers the rule `stage.py` shares with `jig checks` and `jig merge`: when a diagram stops a ticket.
+- **A new rule about when a stage ends goes in Rust:** `src/transition/advance`. How a run starts and closes is still `stage.py`'s.
+- **Where Rust already has the same rule, change both.** Python stays in charge, and the Rust port stays equal to it. That covers the two rules `stage.py start` shares with `jig advance`.
 
 In both cases:
 
