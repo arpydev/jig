@@ -70,6 +70,27 @@ class ParallelTestsTest(unittest.TestCase):
             os.remove(os.path.join(self.tests, flag))
         self.assertEqual(self.run_tests("-j", "1").returncode, 1, "one process can't run both at once")
 
+    def test_the_shards_together_run_every_module_once(self):
+        for i in range(5):
+            self.module(f"test_m{i}.py", """
+                class T(unittest.TestCase):
+                    def test_a(self):
+                        with open(__file__ + ".ran", "a") as f:
+                            f.write("x")
+                """)
+        for shard, modules in (("1/3", 2), ("2/3", 2), ("3/3", 1)):
+            r = self.run_tests("--shard", shard)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn(f"OK: {modules} modules", r.stdout)
+        for i in range(5):
+            with open(os.path.join(self.tests, f"test_m{i}.py.ran")) as f:
+                self.assertEqual(f.read(), "x")
+
+    def test_a_shard_that_does_not_exist_or_is_empty_fails(self):
+        self.module("test_one.py", "class T(unittest.TestCase):\n    def test_a(self): pass\n")
+        for shard in ("0/3", "4/3", "1", "a/b", "2/2"):
+            self.assertNotEqual(self.run_tests("--shard", shard).returncode, 0, shard)
+
     def test_a_folder_with_no_test_modules_fails(self):
         r = self.run_tests()
         self.assertEqual(r.returncode, 1)

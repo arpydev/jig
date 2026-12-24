@@ -36,7 +36,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `update.sh` | Is the core on the latest release, with every installed pack pulled and relinked? |
 | `release.sh` | What is the next release version, and what goes in its notes? |
 | `uninstall.sh` | What did `install.sh` add to `~/.claude`, and can it be removed? |
-| `scripts/check.sh` | Does the change pass the tests (the ratchet included), Ruff and ShellCheck? Runs all three, then exits 1 if any failed. |
+| `scripts/check.sh` | Does the change pass the tests (the ratchet included), Ruff and ShellCheck? Runs all three, then exits 1 if any failed. CI runs it in parts, each on its own machine. |
 | `scripts/hooks.py` | Are the hook entries from each `hooks/hooks.json` in `settings.json`? |
 | `scripts/binary.py` | Is the release's `jig` binary the one GitHub built? `install.sh` runs it to check and install that binary, and `uninstall.sh` to remove it. |
 | `scripts/upgrade.py` | What would moving a v1.9.0 install to a newer release change? `apply` does it with a backup and `rollback` undoes it: see [Upgrade from v1.9.0](docs/guide.md#upgrade-from-v190). |
@@ -108,7 +108,7 @@ Users are prompted to update only when a new `vX.Y.Z` tag reaches GitHub, so a c
 scripts/check.sh
 ```
 
-It needs [Ruff](https://docs.astral.sh/ruff/) and [ShellCheck](https://www.shellcheck.net/) on the PATH; the scripts themselves stay standard-library only. CI runs the same command on every pull request and push to main.
+It needs [Ruff](https://docs.astral.sh/ruff/) and [ShellCheck](https://www.shellcheck.net/) on the PATH; the scripts themselves stay standard-library only. CI runs the same checks on every pull request and push to main, split into parts that run at the same time.
 
 ## Website
 
