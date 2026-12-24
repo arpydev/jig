@@ -158,7 +158,7 @@ class BeforeTheChecks(Interrupted):
                 self.setUp()
                 self.start([{"id": "1", "title": title, "touches": ["src/model"]}])
                 self.passing()
-                hook = self.write(".git/hooks/commit-msg", f'#!/bin/sh\nsed -i "1s/^/{prefix}/" "$1"\n')
+                hook = self.write(".git/hooks/commit-msg", f'#!/bin/sh\nsed -i.bak "1s/^/{prefix}/" "$1"\n')
                 os.chmod(hook, 0o755)
                 self.crash("jig", "commit", AFTER)
                 self.assertEqual(self.says("jig", "merge", "s1", "1"), self.carried_on() + self.merged())

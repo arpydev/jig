@@ -83,6 +83,8 @@ class CodexLimits(test_codex_guard.GuardBase):
         advance = f"python3 {STAGE} advance ex deploy {SESSION} --to codex"
         (self.runs.parent / "grades.md").write_text("**Current autonomy level: 1.**")
         self.assertEqual(self.call(advance, cwd=str(linked)), {})
+        (self.root / "shortcut").symlink_to(linked)
+        self.assertEqual(self.call(advance, cwd=str(self.root / "shortcut")), {})
         result = stage("advance", "ex", "deploy", "--to", "codex")
         named = re.search(r"Overwrite (\S+-handoff\.md)", result.stderr)
         self.assertTrue(named, result.stdout + result.stderr)

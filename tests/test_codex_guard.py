@@ -14,7 +14,7 @@ class GuardBase(unittest.TestCase):
     def setUp(self):
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
-        self.root = Path(home.name)
+        self.root = Path(home.name).resolve()
         self.repo = self.root / "project"
         self.repo.mkdir()
         subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True)

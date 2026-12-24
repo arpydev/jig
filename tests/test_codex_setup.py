@@ -17,7 +17,7 @@ class CodexSetup(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name).resolve()
         self.home = self.root / "codex home"
         self.home.mkdir()
         self.config = self.home / "hooks.json"
@@ -243,6 +243,9 @@ class CodexSetup(unittest.TestCase):
         self.assertEqual(self.config.read_text(), "{")
 
     def test_doctor_replays_supervision_in_isolation(self):
+        (self.root / "real tmp").mkdir()
+        (self.root / "tmp").symlink_to("real tmp")
+        self.env["TMPDIR"] = str(self.root / "tmp")
         self.setup_cli("install")
         before = self.config.read_bytes()
         report = self.setup_cli("doctor", status=1)
