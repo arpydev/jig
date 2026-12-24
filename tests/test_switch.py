@@ -33,7 +33,7 @@ class Switch(test_claim.ClaimRepo):
         self.skills = jig_binary.install(self.home)
         self.program = os.path.join(self.home, ".jig", "bin", "jig")
         self.env = {k: v for k, v in test_drive.ENV.items() if k not in ("CLAUDE_HOME", "JIG_BIN_DIR")}
-        self.env.update(HOME=self.home)
+        self.env.update(HOME=self.home, WORKFLOW_CORE=os.path.join(self.root, "no-core"))
         self.values = {"tmp": os.path.dirname(self.root), "today": str(datetime.date.today())}
 
     def start(self, tickets=test_drive.TICKETS, run="s1", **settings):
