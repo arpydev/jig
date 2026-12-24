@@ -16,7 +16,7 @@ import jig_binary  # noqa: E402
 import test_transition_advance  # noqa: E402
 from test_claim_recovery import DIE  # noqa: E402
 
-setUpModule, WAYS = jig_binary.setUpModule, test_transition_advance.WAYS
+setUpModule, WAYS = jig_binary.setUpModule, ("jig",)
 OVER = "this session's stage is over; write the handoff"
 RETRO = ("retro", "--no-pr", "docs only")
 
@@ -34,9 +34,7 @@ class Crash(test_transition_advance.Moving):
         return tmp.name + os.pathsep + self.env["PATH"]
 
     def go(self, way, *args, yes=True, **options):
-        """The move; `yes` brings the developer's, which stage.py always does."""
-        if way == "stage.py":
-            return self.advance("advance", "7", *args, way=way, **options)
+        """The move; `yes` brings the developer's."""
         return self.advance("7", *args, *(["--approved"] if yes else []), **options)
 
     def killed(self, way, *args, path, **options):
@@ -104,8 +102,7 @@ class Interrupted(Crash):
             with self.subTest(way):
                 self.at("plan", ended_sessions=[])
                 self.ready("build")
-                command = (self.command(("advance", "7", "build"), self.root, "s1") if way == "stage.py"
-                           else test_transition_advance.jig(["advance", "7", "build", "--approved"], "s1"))
+                command = jig_binary.as_session(["advance", "7", "build", "--approved"], "s1")
                 with open("/dev/full", "w") as full:
                     r = subprocess.run(command, cwd=self.root, env=self.env, stdout=full, stderr=subprocess.PIPE, text=True)
                 self.assertEqual((r.returncode, "can't print" in r.stderr), (1, True), r.stderr)
@@ -126,7 +123,7 @@ class Interrupted(Crash):
             with self.subTest(way):
                 self.at("verify", ended_sessions=[])
                 self.ready("plan")
-                args = ("reopen", "7", "plan") if way == "stage.py" else ("7", "plan", "--reopen")
+                args = ("7", "plan", "--reopen")
                 r = self.advance(*args, way=way, PATH=self.dying("python3", "stats"))
                 self.assertEqual(r.returncode, -signal.SIGKILL)
                 self.assertIn(OVER, self.go(way, "plan").stderr)
@@ -179,7 +176,7 @@ class Changed(Crash):
         self.ready("build")
         with open(os.path.join(self.runs, "7-state.lock"), "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            command = test_transition_advance.jig(["advance", "7", "build", "--approved"], "s1")
+            command = jig_binary.as_session(["advance", "7", "build", "--approved"], "s1")
             with subprocess.Popen(command, cwd=self.root, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as call:
                 with self.assertRaises(subprocess.TimeoutExpired):
                     call.wait(1)

@@ -17,34 +17,16 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
                                              --accept-base-failure starts on a failing base when the
                                              developer agrees (logged to decisions.md and the
                                              overrides log); no tree counts as passed until checks pass
-  drive.py next <spec>                       `jig next`: the tickets to start now, or what the run waits on
-  drive.py worktree <spec> <ticket>          `jig claim`: cut the ticket's branch and worktree from the
-                                             integration tip and run the worktreeSetup command, or
-                                             finish a claim that was interrupted
   drive.py started <spec> <ticket> --agent <id>
   drive.py started <spec> --work <label> --agent <id>
                                              record an agent (the grader finds its transcript)
   drive.py red <spec> <ticket> -- <command>  run the ticket's new tests in its worktree; they must
-                                             fail. `report` warns when no red run came before the
+                                             fail. `jig report` warns when no red run came before the
                                              ticket changed non-test code (test-runner and package
                                              config don't count). A command that ends in `exit <n>`,
                                              or in a pipe without `pipefail`, is refused
-  drive.py report <spec> <ticket> <file>     `jig report`: read the report's last line: PASS, ISSUES or
-                                             BLOCKED; the report is copied into the runs folder
   drive.py keep <spec> <file>...             copy records (review, grades) into the runs folder as
                                              <spec>-<name>, for when the Write tool can't reach it
-  drive.py checks <spec> [<ticket>]          `jig checks`: run the project's checks in the ticket's worktree
-                                             (or the integration worktree); full output saved.
-                                             `checks` and `merge` skip a clean tree (HEAD^{tree})
-                                             that already passed in this run, and say so
-  drive.py merge <spec> <ticket> [--approved] [--replanned]
-                                             `jig merge`: squash-merge a PASS ticket into the
-                                             integration branch and run the checks there, or finish
-                                             a merge that was interrupted. Exits 2 on a conflict and 3
-                                             when it needs the developer's approval, which --approved
-                                             gives for the ticket branch's commit. --replanned merges
-                                             an ISSUES ticket whose only issue was the diagram, once
-                                             a re-recorded plan matches its proof (no fresh report)
   drive.py gate <spec> <checkpoint> --what <text>
                                              go or wait, from the ledger's level; a go at level 1
                                              or above is written to the decision log
@@ -53,10 +35,7 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
                                              `tickets` and `review` warn on an empty friction log
   drive.py skip <spec> <step> --reason <why> mark a step skipped; the reason is required
   drive.py note <spec> <kind> <text>         keep what the next session needs (kind: pr, agreed,
-                                             open or ships); `status` prints it
-  drive.py status <spec>                     `jig status`: where the run stands, the handoff for a new session
-  drive.py brief <spec>                      `jig brief`: the brief that starts a fresh session at the next
-                                             pending step (a hand-over, never a fork)
+                                             open or ships); `jig status` prints it
   drive.py cleanup <spec> [--branches]       remove the run's worktrees once grading is done; with
                                              --branches, also delete merged ticket branches, and the
                                              integration branch once it is merged into the base
@@ -68,9 +47,12 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
                                              the plan; on a match, write the PR's diagram section.
                                              Both draw an HTML page beside the graph; "Show the
                                              developer: <page>" means it is due to them
+  drive.py join <spec>                       sign this session into the run, which `jig status`, `next` and
+                                             `brief` don't: they only read
 
-The `jig` program decides which tickets start, what a report, a checks run and a merge change, and what status and briefs
-say; those seven commands join the session to the run and hand over to it. Without it, they and `start` stop and say how.
+The `jig` program (~/.jig/bin/jig) decides which tickets start, what a report, a checks run and a merge change, and what
+status and briefs say: `jig next`, `claim`, `report`, `checks`, `merge`, `status` and `brief`. `start` and `join` stop, saying how
+to install it, without it.
 
 A tickets file is a JSON list of {"id", "title", "blockedBy": [ids], "touches": [paths], "criteria": count}.
 "touches" is the ticket's "Likely to touch" list; tickets whose paths overlap run one after the other, and a ticket with
@@ -311,7 +293,7 @@ def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
         fail("--bootstrap and --accept-base-failure don't go together: bootstrap already skips the base check")
     jig.require(run.repo)
     if os.path.exists(run.state_path):
-        fail(f"run {run.spec} already started; `drive.py status {run.spec}` shows where it stands")
+        fail(f"run {run.spec} already started; `~/.jig/bin/jig status {run.spec} --spec` shows where it stands")
     tickets = tickets_or_fail(ticket_file.read, tickets_file)
     if boot and boot not in tickets:
         fail(f"--bootstrap {boot}: no such ticket in {tickets_file}")
@@ -358,21 +340,16 @@ def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
     if boot:
         print(f"bootstrap: base checks skipped once; ticket {boot} runs first, and worktreeSetup in the "
               f"integration worktree waits until it merges")
-    print(f"{len(tickets)} tickets. Next: `drive.py next {run.spec}`")
+    print(f"{len(tickets)} tickets. Next: `~/.jig/bin/jig next {run.spec}`")
 
 
-def cmd_next(run):
+def cmd_join(run):
+    jig.require(run.repo)
+    if not run.session:
+        fail("join needs a session id: pass --session <id>")
     run.load()
-    jig.hand_over(run.repo, run.session, "next", run.spec)
-
-
-def cmd_brief(run):
-    run.load()
-    jig.hand_over(run.repo, run.session, "brief", run.spec)
-
-
-def cmd_worktree(run, tid):
-    jig.hand_over(run.repo, run.session, "claim", run.spec, tid)
+    run.save()
+    print(f"session {run.session} is in run {run.spec}")
 
 
 def cmd_started(run, tid, work, agent):
@@ -547,7 +524,7 @@ def cmd_diagram(run, which, first, second, tid, kind):
                     t["replannedAfter"] = t["report"]
                     run.save()
                     print(f"If the diagram was the ISSUES report's only issue, merge on this plan with "
-                          f"`drive.py merge {run.spec} {tid} --replanned`; otherwise start a fix agent.")
+                          f"`~/.jig/bin/jig merge {run.spec} {tid} --replanned`; otherwise start a fix agent.")
         return
     if not kind:
         fail("a proof needs --kind <kind>, for the PR's result line")
@@ -607,12 +584,6 @@ def friction_rows(run):
     return sum(1 for ln in section.splitlines()[3:] if ln.startswith("|"))
 
 
-def cmd_status(run):
-    run.load()
-    run.save()
-    jig.hand_over(run.repo, run.session, "status", run.spec, "--spec")
-
-
 def cmd_note(run, kind, text):
     s = run.load()
     if kind not in NOTE_KINDS:
@@ -621,7 +592,7 @@ def cmd_note(run, kind, text):
         fail("a note needs its text")
     s.setdefault("notes", []).append({"kind": kind, "text": text})
     run.save()
-    print(f"noted under {NOTE_KINDS[kind]}; `drive.py status {run.spec}` prints it")
+    print(f"noted under {NOTE_KINDS[kind]}; `~/.jig/bin/jig status {run.spec} --spec` prints it")
 
 
 def delete_branch(run, branch):
@@ -693,14 +664,10 @@ def main(argv):
     c.add_argument("--branch")
     c.add_argument("--bootstrap")
     c.add_argument("--accept-base-failure")
-    for name in ("next", "status", "brief"):
-        sub.add_parser(name).add_argument("spec")
+    sub.add_parser("join").add_argument("spec")
     c = sub.add_parser("cleanup")
     c.add_argument("spec")
     c.add_argument("--branches", action="store_true")
-    c = sub.add_parser("worktree")
-    c.add_argument("spec")
-    c.add_argument("ticket")
     c = sub.add_parser("started")
     c.add_argument("spec")
     c.add_argument("ticket", nargs="?")
@@ -713,18 +680,6 @@ def main(argv):
     c = sub.add_parser("keep")
     c.add_argument("spec")
     c.add_argument("files", nargs="+")
-    c = sub.add_parser("report")
-    c.add_argument("spec")
-    c.add_argument("ticket")
-    c.add_argument("file")
-    c = sub.add_parser("checks")
-    c.add_argument("spec")
-    c.add_argument("ticket", nargs="?")
-    c = sub.add_parser("merge")
-    c.add_argument("spec")
-    c.add_argument("ticket")
-    c.add_argument("--approved", action="store_true")
-    c.add_argument("--replanned", action="store_true")
     c = sub.add_parser("gate")
     c.add_argument("spec")
     c.add_argument("checkpoint")
@@ -758,7 +713,7 @@ def main(argv):
         print(f"ok: {len(tickets)} tickets")
         return
     run = Run(repo, args.spec, session)
-    if args.cmd in ("next", "worktree", "report", "checks", "merge", "brief", "keep", "gate", "decide"):
+    if args.cmd in ("keep", "gate", "decide"):
         return dispatch(run, args)
     with holding(run, lock_files(run, args.cmd)):
         dispatch(run, args)
@@ -787,12 +742,8 @@ def holding(run, names):
 def dispatch(run, args):
     if args.cmd == "start":
         cmd_start(run, args.tickets, args.base, args.branch, args.bootstrap, args.accept_base_failure)
-    elif args.cmd == "next":
-        cmd_next(run)
-    elif args.cmd == "brief":
-        cmd_brief(run)
-    elif args.cmd == "worktree":
-        cmd_worktree(run, args.ticket)
+    elif args.cmd == "join":
+        cmd_join(run)
     elif args.cmd == "started":
         if bool(args.ticket) == bool(args.work):
             fail("give a ticket or --work <label>, not both")
@@ -803,13 +754,6 @@ def dispatch(run, args):
         run.load()
         for f in args.files:
             print(f"kept {keep_file(run, f)}")
-    elif args.cmd == "report":
-        jig.become(run.repo, run.session, "report", run.spec, args.ticket, os.path.abspath(args.file))
-    elif args.cmd == "checks":
-        jig.become(run.repo, run.session, "checks", run.spec, *([args.ticket] if args.ticket else []))
-    elif args.cmd == "merge":
-        flags = [f"--{name}" for name in ("approved", "replanned") if getattr(args, name)]
-        jig.become(run.repo, run.session, "merge", run.spec, args.ticket, *flags)
     elif args.cmd == "gate":
         run.load()
         print(gate(run, args.checkpoint, args.what))
@@ -825,8 +769,6 @@ def dispatch(run, args):
         cmd_step(run, args.step, "skipped", args.reason)
     elif args.cmd == "note":
         cmd_note(run, args.kind, args.text)
-    elif args.cmd == "status":
-        cmd_status(run)
     elif args.cmd == "cleanup":
         cmd_cleanup(run, args.branches)
     elif args.cmd == "diagram":

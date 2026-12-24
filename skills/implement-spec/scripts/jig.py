@@ -11,7 +11,7 @@ import os
 import subprocess
 import sys
 
-NEEDS = "4"
+NEEDS = "5"
 CORE = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
 
 
@@ -40,16 +40,6 @@ def call(repo, session, *args):
 
 def require(repo):
     call(repo, None, "--version")
-
-
-def become(repo, session, *args):
-    """Turn this process into `jig`, with the helper scripts of the skills beside this file: whatever stops the
-    command stops `jig` with it, and what `jig` says goes straight to the reader."""
-    require(repo)
-    env = dict(os.environ, JIG_SKILLS=os.path.join(CORE, "skills"), **({"JIG_SESSION_ID": session} if session else {}))
-    os.chdir(repo)
-    sys.stdout.flush()
-    os.execve(program(), [program(), "--needs", NEEDS, *args], env)
 
 
 def hand_over(repo, session, *args):

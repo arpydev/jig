@@ -3,6 +3,6 @@
  "cwd": "@REPO@",
  "tool_name": "Bash",
  "tool_input": {
-  "command": "python3 ~/.claude/skills/implement/scripts/stage.py check 72"
+  "command": "python3 ~/.claude/skills/implement/scripts/stage.py stay 72"
  }
 }

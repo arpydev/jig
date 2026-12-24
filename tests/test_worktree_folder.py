@@ -30,7 +30,7 @@ class Folder(test_claim.ClaimRepo):
         tickets = self.write(f".claude/workflow-runs/{run}.json", json.dumps(TICKETS))
         self.call(sys.executable, test_drive.DRIVE, "start", run, "--tickets", tickets, "--base", "main",
                   cwd=cwd, home=home)
-        self.call(sys.executable, test_drive.DRIVE, "worktree", run, "docs/1", cwd=cwd, home=home)
+        self.call(test_drive.BINARY, "claim", run, "docs/1", cwd=cwd, home=home)
         self.call(test_claim.BINARY, "claim", run, "docs/2", cwd=cwd, home=home)
         with open(os.path.join(self.runs, f"{run}-state.json")) as f:
             state = json.load(f)
@@ -129,14 +129,14 @@ class RunsAlreadyUnderWay(test_claim.ClaimRepo):
     def test_status_checks_merge_and_cleanup_keep_the_saved_paths(self):
         self.started_ticket("1")
         self.use_the_default()
-        self.assertIn(f"(worktree {self.old[0]})", self.ok("status", "s1"))
+        self.assertIn(f"(worktree {self.old[0]})", self.jig_ok("status", "s1", "--spec"))
         r = subprocess.run([test_claim.BINARY, "status", "s1"], cwd=self.root, capture_output=True, text=True)
         self.assertIn(f"(worktree {self.old[0]})", r.stdout, r.stderr)
         self.write("broken", "x", base=self.old[1])
-        self.assertNotEqual(self.drive("checks", "s1", "1").returncode, 0)
+        self.assertNotEqual(self.jig("checks", "s1", "1").returncode, 0)
         os.remove(os.path.join(self.old[1], "broken"))
-        self.ok("checks", "s1", "1")
-        self.ok("merge", "s1", "1", "--approved")
+        self.jig_ok("checks", "s1", "1")
+        self.jig_ok("merge", "s1", "1", "--approved")
         self.assertTrue(os.path.exists(os.path.join(self.old[0], "src", "t1.py")))
         self.assertEqual([self.state()["worktree"], self.ticket()["worktree"]], self.old)
         self.ok("done", "s1", "grade")

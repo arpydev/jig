@@ -90,14 +90,14 @@ Read the friction log and the session, then present candidates to the developer,
 3. **Where the fix belongs**. Work down this list and pick the first that fits. Anything code or a live system can prove belongs in the environment, not in a written rule: a rule can be skimmed and goes stale, but a script or check gets it right every time. Build the lever: do a step by hand the first time, then script it, and make the script safe to rerun. Encode lessons in structure, not in prose.
    - **A script**: the answer can be worked out from code or live systems, so a script works it out on demand and returns a small result. It goes in the skill's `scripts/` folder, follows the rules in `references/lookups.md`, and gets a line in its repository's Scripts index.
    - **An automated check or hook**: a mechanical mistake a lint rule, test, CI job or hook could catch. A lint rule goes in through the ratchet: `python3 ~/.claude/skills/setup-workflow/scripts/ratchet.py add <rule> --command '<command>' --reason '<why>'` in the project, so the breaches that already exist become its baseline and the count can only go down.
-   - **This skill**: the workflow was missing a step, check or warning. A new prose rule needs one of two things: the friction was seen at least twice (`learnings/`), or the developer stated it as a standing rule in their own words. Put the reason in the rule's line, and say why no script or check fits.
+   - **This skill**: the workflow was missing a step, check or warning. A new prose rule needs one of two things: the friction was seen at least twice (`learnings/`, or an earlier run file's `## Dropped` lines), or the developer stated it as a standing rule in their own words. Put the reason in the rule's line, and say why no script or check fits.
    - **The repo's `AGENTS.md` or shared skills**: a rule every agent in that repo should follow. Name the gap; don't edit or draft it.
    - **A pack's context file**: a standing fact about the pack's projects that nothing can prove, such as a team agreement or a decision with its reason. Give a temporary fact a date to remove it by ("Until late December 2026, then remove"). A fact the whole team shares goes to the team's docs instead, by a pull request the developer approves.
    - **`preferences.md`**: how the developer likes to work in any project.
    - **Nothing**: a one-off. Say so; not everything needs a rule.
 4. **The proposed change**: the exact wording or diff.
 
-Before presenting a candidate, ask: did this block or cost the run, or is it only something that might be nice to have? Present the first kind as candidates. Log the second kind in `learnings/` as "nice to have, not yet" so it can come back if it starts costing runs. Say which kind each one is.
+**Drop a follow-up unless it stopped or broke real work, or came up twice** (in this run, an earlier run file or `learnings/`). A follow-up is any candidate, architecture finding, ticket or job for later. A dropped one gets one line under `## Dropped` in the run file (`<runData>/runs/<run>.md`) and nothing else: no proposal, ticket or `learnings/` row.
 
 Three good changes beat ten weak ones. Word each change as a general principle with its reason, not a rule tied to one ticket's classes, files or messages.
 
@@ -113,7 +113,7 @@ A fix that would help any project (a core skill, script, hook or `preferences.md
 ## Applying changes
 
 - Apply only the changes the developer approves.
-- Before adding a rule, check `<runData>/learnings/<skill>.md` and `<runData>/applied/<skill>.md`. If the same thing happened before, the case for a change is strong. If it's the first time and minor, log it in `learnings/<skill>.md` as seen once and act if it recurs.
+- Before adding a rule, check `<runData>/learnings/<skill>.md` and `<runData>/applied/<skill>.md`, and earlier run files' `## Dropped` lines. If the same thing happened before, the case for a change is strong.
 - Prefer sharpening an existing line to adding a new one. Explain the reason in the wording, so a later run can judge edge cases.
 - Propose removals as well as additions: a rule written in more than one place, a rule a newer line now covers or makes wrong, a rule that hasn't mattered in several runs, and prose that a script, check or hook now enforces. Keep `SKILL.md` lean and put detail in the reference file for the step it affects. A long checklist gets skimmed, and skimming is how things get missed.
 - Start with a pruning pass over the whole skill when the report says `pruning due` or the skill's `SKILL.md` exceeds 150 lines. The report says it on every fifth retro of a skill: this one plus each same-skill log that already has a `## Cost` section. Check the length independently, even if the report skipped the count; the length alone triggers only the pruning pass, not the wider review. Merge repeated rules, cut ones a newer line covers and drop ticket anecdotes while keeping their reason. Show the cuts for approval.

@@ -207,21 +207,13 @@ class CodexGuard(GuardBase):
                                          "owner": {"host": "codex", "worktree": str(self.repo)}}))
 
         phase("build")
-        advance = f"python3 {stage} advance example deploy {session} --to codex"
-        self.assertIn("wait", self.denied(advance))
-        grade.write_text("**Current autonomy level: 1.**")
-        self.assertEqual(self.call(advance), {})
-        self.assertIn("Claude", self.denied(advance + "; git push"))
-        self.assertIn("Claude", self.denied(advance.replace("example", "other")))
-        phase("verify")
         grade.write_text("**Current autonomy level: 2.**")
-        review = advance.replace("deploy", "review")
-        self.assertIn("Claude", self.denied(review))
-        self.assertEqual(self.call(review.replace("--to codex", "--to claude")), {})
+        for removed in (f"advance example deploy {session} --to codex", f"check example {session}",
+                        f"stay example {session}"):
+            reason = self.denied(f"python3 {stage} {removed}")
+            self.assertIn("Claude", reason, removed)
+            self.assertNotIn("Use python3", reason, removed)
         self.assertIn("Claude", self.denied("git merge topic"))
-        phase("plan")
-        self.assertIn("wait", self.denied(advance.replace("deploy", "build")))
-        self.assertIn("Claude", self.denied(f"python3 {stage} stay example {session}"))
 
     def test_codex_folder(self):
         def patch(body):
@@ -338,15 +330,9 @@ class CodexGuard(GuardBase):
                                    "apply_patch"), {})
 
     def test_within_stage(self):
-        stage = SCRIPT.parents[1] / "skills/implement/scripts/stage.py"
         runs = self.repo / "data/runs"
         runs.mkdir(parents=True)
         state = runs / "example-implement.json"
         state.write_text(json.dumps({"phase": "grill", "sessions": ["parent"],
                                      "owner": {"host": "codex", "branch": None, "worktree": None}}))
         self.assertEqual(self.call(), {})
-        state.write_text(json.dumps({"phase": "deploy", "sessions": ["parent"],
-                                     "owner": {"host": "codex", "worktree": str(self.repo)}}))
-        command = f"python3 {stage} advance example verify --session parent"
-        self.assertEqual(self.call(command), {})
-        self.assertIn("Claude", self.denied(command.replace("verify", "review")))

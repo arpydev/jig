@@ -62,7 +62,7 @@ def stage_denial(call, session, runs, states):
     return Denial("stage-over", (
         f"this session's stage is over ({ticket} moves to the {state.get('phase')} phase in a fresh "
         f"session). Only the handoff is left: write {os.path.join(runs, f'{ticket}-handoff.md')}, run "
-        f"`python3 {resolve.script('implement', 'stage.py')} check {ticket}`, then offer "
+        f"`~/.jig/bin/jig advance {ticket} --check`, then offer "
         f"the fresh session with the brief it prints. `jig implement {ticket}` carries the run on from here; it, "
         f"`jig advance`, `git push` and `gh pr create` are allowed too, each as a command on its own with "
         f"those words unquoted. If the developer says to stay in this session, run "
@@ -73,13 +73,14 @@ def _leaves_the_stages(call, ticket):
     if call.messages_session:
         return Denial("work-stays-in-stages", (
             f"{ticket} is an implement run, and its work goes to a fresh session through "
-            f"its stage, never to another session. For a scope change run `stage.py reopen {ticket} "
-            f"<phase>`; at a stage end, `stage.py advance`. Ask the developer here if you are blocked."))
+            f"its stage, never to another session. For a scope change run `~/.jig/bin/jig advance {ticket} "
+            f"<phase> --reopen`; at a stage end, `~/.jig/bin/jig advance {ticket} <phase>`. Ask the developer here "
+            f"if you are blocked."))
     if call.brief and ticket in call.brief and not _joins(call.brief, ticket):
         return Denial("work-stays-in-stages", (
             f"this session brief names {ticket} but doesn't join its run. Use the brief "
-            f"`stage.py check {ticket}` prints, which starts with `stage.py start {ticket}`; for a scope "
-            f"change run `stage.py reopen {ticket} <phase>` first."))
+            f"`~/.jig/bin/jig advance {ticket} --check` prints, which starts with `stage.py start {ticket}`; for a "
+            f"scope change run `~/.jig/bin/jig advance {ticket} <phase> --reopen` first."))
     return None
 
 
@@ -131,11 +132,12 @@ def _needs_run(what, rule, keys):
     stage = f"python3 {resolve.script('implement', 'stage.py')}"
     drive = f"python3 {resolve.script('implement-spec', 'drive.py')}"
     if keys:
-        how = (f"run `{stage} start {keys[0]}` first (one ticket), or `{drive}` for a spec, so its stages, "
+        how = (f"run `{stage} start {keys[0]}` first (one ticket), or `{drive} join <spec>` for a spec "
+               f"(`start` for a new run), so its stages, "
                f"checks and retro apply")
     else:
-        how = (f"ask the developer which ticket this is and run `{stage} start <ticket>` (or `{drive}` for a "
-               f"spec); work without a ticket names the run in a few words")
+        how = (f"ask the developer which ticket this is and run `{stage} start <ticket>` (or `{drive} join "
+               f"<spec>` for a spec); work without a ticket names the run in a few words")
     return Denial(rule, (
         f"{what} in a workflow repository needs a run, and this session hasn't joined one: "
         f"{how}. For ad hoc work, ask the developer to type `adhoc` in their next message; never write the "

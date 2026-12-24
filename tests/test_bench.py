@@ -1,4 +1,4 @@
-"""Tests for scripts/bench.py: the seeded fixtures, what today's Python paths write, and the comparison."""
+"""Tests for scripts/bench.py: the seeded fixtures, the paths it times and the comparison."""
 import contextlib
 import importlib.util
 import io
@@ -42,38 +42,16 @@ class Fixtures(Scratch):
                 self.assertEqual(a.read(), b.read(), name)
 
     def test_specs_have_the_agreed_sizes(self):
+        bench.setup_repo(self.root)
         for name, size in (("bench10", 10), ("bench1000", 1000)):
-            with open(os.path.join(bench.FIXTURES, f"state-{name}.json")) as f:
+            with open(os.path.join(self.root, ".claude", "workflow-runs", "runs", f"{name}-state.json")) as f:
                 self.assertEqual(len(json.load(f)["tickets"]), size)
+        self.assertNotIn("state-bench1000.json", os.listdir(bench.FIXTURES))
 
     def test_the_ten_ticket_spec_has_every_status_the_scheduler_prints(self):
         with open(os.path.join(bench.FIXTURES, "state-bench10.json")) as f:
             statuses = {t["status"] for t in json.load(f)["tickets"].values()}
         self.assertTrue({"merged", "pending", "running", "pass", "issues", "conflict", "blocked"} <= statuses, statuses)
-
-
-@needs_jig
-class Inventory(Scratch):
-    """What today's Python paths write when they only read: pinned, so the contradiction stays visible."""
-
-    def run_current(self, *args):
-        bench.setup_repo(self.root)
-        before = bench.snapshot(self.root, self.home)
-        env = dict(bench.base_env(self.home), CLAUDE_CODE_SESSION_ID="bench-session")
-        r = subprocess.run([sys.executable, bench.DRIVE, *args], cwd=self.root, env=env, capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        return bench.changed(before, bench.snapshot(self.root, self.home))
-
-    def test_status_writes_state_agents_lock_and_the_session_marker(self):
-        self.assertEqual(self.run_current("status", "bench10"), [
-            "home:run-sessions/bench-session.json",
-            "repo:.claude/workflow-runs/runs/bench10-agents.md",
-            "repo:.claude/workflow-runs/runs/bench10-state.json",
-            "repo:.claude/workflow-runs/runs/bench10-state.lock",
-        ])
-
-    def test_next_writes_only_the_session_marker(self):
-        self.assertEqual(self.run_current("next", "bench10"), ["home:run-sessions/bench-session.json"])
 
 
 class StageGuard(Scratch):
@@ -90,12 +68,20 @@ class StageGuard(Scratch):
 
 STATUS_CASE = {"name": "status bench10", "kind": "status", "spec": "bench10", "implement": "active"}
 CURRENT = {"python-current": bench.PATHS["python-current"]}
+RUST = {"rust": bench.PATHS["rust"]}
 COLUMNS = ["Case", "Path", "Result", "Warm median ms", "Warm p95 ms", "Cold median ms", "Peak RSS MB",
            "Processes", "Writes"]
 
 
 def fake_path(code):
     return lambda case: [[sys.executable, "-c", code]]
+
+
+def status_then(code):
+    """A path that prints what `jig status bench10` does, as `out`, after running <code>."""
+    start = ("import subprocess; out = subprocess.run([%r, 'status', 'bench10'], capture_output=True, "
+             "text=True).stdout; " % bench.BINARY)
+    return fake_path(start + code)
 
 
 class Harness(Scratch):
@@ -107,27 +93,41 @@ class Harness(Scratch):
 
     @needs_jig
     def test_a_path_whose_output_differs_is_refused_and_never_timed(self):
-        paths = dict(CURRENT, fake=fake_path("print('x')"))
+        paths = dict(RUST, fake=fake_path("print('x')"))
         with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [STATUS_CASE]):
             code, out = self.run_main(["--check"])
             self.assertEqual(code, 1)
             self.assertRegex(out, r"status bench10 \| fake: refused: output differs")
-            self.assertRegex(out, r"status bench10 \| python-current: ok")
+            self.assertRegex(out, r"status bench10 \| rust: ok")
             code, out = self.run_main(["--samples", "1", "--cold", "0", "--out", self.tmp])
         self.assertEqual(code, 1)
         with open(os.path.join(self.tmp, "bench.json")) as f:
             rows = {r["path"]: r for r in json.load(f)["rows"]}
         self.assertTrue(rows["fake"]["result"].startswith("refused"))
         self.assertEqual(rows["fake"]["warm"], [])
-        self.assertEqual(len(rows["python-current"]["warm"]), 1)
+        self.assertEqual(len(rows["rust"]["warm"]), 1)
 
     @needs_jig
     def test_a_path_that_writes_is_refused_even_when_its_output_matches(self):
-        paths = dict(CURRENT, writer=bench.PATHS["python-current"])
-        with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [STATUS_CASE]):
+        writer = status_then("open('written', 'w').write('1'); print(out, end='')")
+        with mock.patch.object(bench, "PATHS", dict(RUST, writer=writer)), \
+                mock.patch.object(bench, "CASES", [STATUS_CASE]):
             code, out = self.run_main(["--check"])
         self.assertEqual(code, 1)
-        self.assertRegex(out, r"writer: refused: writes .*bench10-state.json")
+        self.assertIn("writer: refused: writes repo:written", out)
+
+    def test_jig_may_not_write_on_a_read_only_case_when_nothing_is_there_to_compare_it_with(self):
+        writer = {"rust": fake_path("open('written', 'w').write('1'); print('x')")}
+        with mock.patch.object(bench, "PATHS", writer), mock.patch.object(bench, "CASES", [STATUS_CASE]):
+            code, out = self.run_main(["--check"])
+        self.assertEqual(code, 1)
+        self.assertIn("rust: refused: writes repo:written", out)
+
+    def test_the_drivers_commands_run_as_python_only_from_an_older_ref(self):
+        self.assertEqual(bench.PATHS["python-current"](STATUS_CASE), [])
+        [argv] = bench.python(STATUS_CASE, self.tmp)
+        self.assertEqual(argv[2:], ["status", "bench10"])
+        self.assertTrue(argv[1].startswith(self.tmp))
 
     def test_a_claim_must_write_what_the_reference_does(self):
         case, = (c for c in bench.CASES if c["kind"] == "claim")
@@ -171,16 +171,14 @@ class Harness(Scratch):
 
     @needs_jig
     def test_a_path_that_differs_only_by_fixing_a_flagged_defect_is_flagged_and_timed(self):
-        rewrite = ("import subprocess, sys; out = subprocess.run([%r, 'status', 'bench10'], "
-                   "capture_output=True, text=True).stdout; print(out.replace('bench10', %r), end='')")
-        paths = dict(CURRENT, fixer=fake_path(rewrite % (bench.BINARY, "BENCH10")),
-                     other=fake_path(rewrite % (bench.BINARY, "elsewhere")))
+        rewrite = "print(out.replace('bench10', %r), end='')"
+        paths = dict(RUST, fixer=status_then(rewrite % "BENCH10"), other=status_then(rewrite % "elsewhere"))
         defects = {"status bench10": ("drive.py names the spec in lower case", "bench10", "BENCH10")}
         with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [STATUS_CASE]), \
                 mock.patch.object(bench, "DEFECTS", defects):
             code, out = self.run_main(["--check"])
             self.assertEqual(code, 1)
-            self.assertIn("fixer: flagged: fixes a known defect in python-current: drive.py names the spec in "
+            self.assertIn("fixer: flagged: fixes a known defect in rust: drive.py names the spec in "
                           "lower case", out)
             self.assertIn("other: refused: output differs", out)
             del paths["other"]
@@ -210,7 +208,7 @@ class Harness(Scratch):
 
     @needs_jig
     def test_a_matching_read_only_path_passes_the_check(self):
-        paths = dict(CURRENT, reader=bench.PATHS["rust"])
+        paths = dict(RUST, reader=bench.PATHS["rust"])
         with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [STATUS_CASE]):
             code, out = self.run_main(["--check"])
         self.assertEqual(code, 0, out)
@@ -318,6 +316,10 @@ class OffTheProductionPath(unittest.TestCase):
         self.assertLess(text.index("dtolnay/rust-toolchain"), text.index("scripts/check.sh"))
 
 
+def paths_of(case):
+    return ["python-current", "rust"] if case["kind"] == "pre-tool" else ["rust"]
+
+
 @needs_jig
 class RealPaths(Scratch):
     """The real paths, end to end."""
@@ -326,7 +328,7 @@ class RealPaths(Scratch):
         r = subprocess.run([sys.executable, bench.__file__, "--check"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         for case in bench.CASES:
-            for path in bench.PATHS:
+            for path in paths_of(case):
                 self.assertIn(f"{case['name']} | {path}: ok", r.stdout)
 
     def test_one_sample_times_every_path_and_writes_the_report(self):
@@ -339,7 +341,7 @@ class RealPaths(Scratch):
         timed = {(row["case"], row["path"]) for row in report["rows"]
                  if row["result"] in ("timed", "baseline") or row["result"].startswith("timed; flagged")}
         for case in bench.CASES:
-            for path in bench.PATHS:
+            for path in paths_of(case):
                 self.assertIn((case["name"], path), timed)
             if case["kind"] == "pre-tool":
                 self.assertIn((case["name"], "python-chain"), timed)

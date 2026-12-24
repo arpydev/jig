@@ -80,12 +80,12 @@ class CodexLimits(test_codex_guard.GuardBase):
         self.assertEqual(started.returncode, 0, started.stderr)
         state = self.runs / "ex-implement.json"
         state.write_text(json.dumps(json.loads(state.read_text()) | {"phase": "build", "stage": "B"}))
-        advance = f"python3 {STAGE} advance ex deploy {SESSION} --to codex"
-        (self.runs.parent / "grades.md").write_text("**Current autonomy level: 1.**")
-        self.assertEqual(self.call(advance, cwd=str(linked)), {})
+        done = f"python3 {STAGE} done ex a {SESSION}"
+        self.assertEqual(self.call(done, cwd=str(linked)), {})
         (self.root / "shortcut").symlink_to(linked)
-        self.assertEqual(self.call(advance, cwd=str(self.root / "shortcut")), {})
-        result = stage("advance", "ex", "deploy", "--to", "codex")
+        self.assertEqual(self.call(done, cwd=str(self.root / "shortcut")), {})
+        result = subprocess.run([jig_binary.BINARY, "advance", "ex", "deploy", "--approved", "--to", "codex"], cwd=linked,
+                                env=dict(env, JIG_SESSION_ID="parent"), capture_output=True, text=True)
         named = re.search(r"Overwrite (\S+-handoff\.md)", result.stderr)
         self.assertTrue(named, result.stdout + result.stderr)
         self.assertEqual(self.edit(add(named.group(1), "+next"), cwd=str(linked)), {})
@@ -171,18 +171,6 @@ class CodexLimits(test_codex_guard.GuardBase):
     def test_the_start_command_names_its_session_flag(self):
         self.assertIn('start ex --session "$CODEX_THREAD_ID"', self.denied(f"python3 {STAGE} start ex"))
         self.assertNotIn("--session", self.denied("touch file"))
-
-    def test_only_the_owner_advances_from_its_worktree(self):
-        (self.runs.parent / "grades.md").write_text("**Current autonomy level: 1.**")
-        advance = f"python3 {STAGE} advance ex deploy {SESSION} --to codex"
-        self.state(phase="build")
-        self.assertEqual(self.call(advance), {})
-        for owner in ({"worktree": str(self.root / "linked")}, {"host": "claude"}):
-            self.state(phase="build", owner=owner)
-            self.assertIn("Unsupported workflow transition", self.denied(advance))
-        self.state(phase="build")
-        for skip in ("review --session parent --to claude", "review --session parent --to codex"):
-            self.assertIn("Unsupported workflow transition", self.denied(f"python3 {STAGE} advance ex {skip}"))
 
     def test_only_the_owner_saves_what_is_done_from_its_worktree(self):
         done = f"python3 {STAGE} done ex 'Domain layer - make test passes' {SESSION}"

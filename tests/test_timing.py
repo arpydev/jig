@@ -14,7 +14,7 @@ sys.path.insert(0, HERE)
 import lookups  # noqa: E402
 import timing  # noqa: E402
 
-SCRIPTS = {"drive.py": {"checks", "merge", "done"}, "lookups.py": set()}
+SCRIPTS = {"drive.py": {"cleanup", "gate", "done"}, "lookups.py": set()}
 SECRET = "sk-Fake9f8e7d6c5b4a"
 PRIVATE = "/home/someone/private/notes.txt"
 
@@ -127,7 +127,7 @@ class LanesTest(Fixture):
     def test_each_call_is_timed_and_put_in_one_lane_leaving_out_long_gaps(self):
         path = self.session(
             developer("09:00:00", "Build it"),
-            bash("09:00:10", "c1", "python3 -I /x/skills/implement-spec/scripts/drive.py checks 32"),
+            bash("09:00:10", "c1", "python3 -I /x/skills/implement-spec/scripts/drive.py cleanup 32"),
             result("09:00:40", "c1"),
             call("09:00:45", "c2", "Read", {"file_path": "/x/a.py"}),
             result("09:00:47", "c2"),
@@ -143,7 +143,7 @@ class LanesTest(Fixture):
             ("model", "model", 5.0),
             ("model", "model", 10.0),
             ("model", "model", 13.0),
-            ("script", "drive.py checks", 30.0),
+            ("script", "drive.py cleanup", 30.0),
             ("tool", "Grep", 1.0),
             ("tool", "Read", 2.0),
         ], "the 55-minute think before the Grep is an idle gap, left out")
@@ -186,14 +186,14 @@ class SubagentTest(Fixture):
         )
         self.subagent("s1", "abc12345", "c4",
                       developer("09:00:12", "Build ticket 1"),
-                      bash("09:00:20", "d1", "python3 drive.py merge 32 1"),
+                      bash("09:00:20", "d1", "python3 drive.py gate 32 1"),
                       result("09:00:50", "d1"))
         found = timing.analyse([main], SCRIPTS)
         self.assertEqual(len(found["agents"]), 2)
         sub = [a for a in found["agents"] if a["parent"]][0]
         self.assertEqual(sub["parent"], (found["agents"][0]["name"], "c4"))
-        self.assertEqual(sorted(c["label"] for c in sub["calls"]), ["drive.py merge", "model"])
-        self.assertNotIn("drive.py merge", [c["label"] for c in found["agents"][0]["calls"]])
+        self.assertEqual(sorted(c["label"] for c in sub["calls"]), ["drive.py gate", "model"])
+        self.assertNotIn("drive.py gate", [c["label"] for c in found["agents"][0]["calls"]])
         self.assertEqual(sub["seconds"], 38.0, "8 s of model time, then the 30 s merge; the prompt isn't developer time")
 
     def test_a_foreground_agent_call_is_left_out_of_the_lanes_as_its_subagent_counts_there(self):
@@ -204,7 +204,7 @@ class SubagentTest(Fixture):
         )
         self.subagent("s1", "abc12345", "c4",
                       developer("09:00:12", "Build ticket 1"),
-                      bash("09:00:20", "d1", "python3 drive.py merge 32 1"),
+                      bash("09:00:20", "d1", "python3 drive.py gate 32 1"),
                       result("09:00:50", "d1"))
         found = timing.analyse([main], SCRIPTS)
         self.assertEqual(found["lanes"], {"model": 18.0, "script": 30.0, "tool": 0, "developer": 0})
@@ -215,40 +215,40 @@ class BackgroundTest(Fixture):
     def test_a_background_call_runs_to_its_notification_and_is_not_the_waiting_agents_time(self):
         path = self.session(
             developer("09:00:00", "Check"),
-            bash("09:00:10", "c3", "python3 drive.py checks 32", background=True),
+            bash("09:00:10", "c3", "python3 drive.py cleanup 32", background=True),
             result("09:00:11", "c3", "Command running in background with ID: bg1"),
             reply("09:00:20", "Waiting."),
             notification("09:02:11", "bg1", "c3"),
             reply("09:02:15", "Checks passed."),
         )
         found = timing.analyse([path], SCRIPTS)
-        [checks] = [c for c in self.calls(found) if c["label"] == "drive.py checks"]
+        [checks] = [c for c in self.calls(found) if c["label"] == "drive.py cleanup"]
         self.assertEqual((checks["seconds"], checks["background"]), (121.0, True))
         self.assertEqual(found["agents"][0]["seconds"], 10.0 + 9.0 + 4.0, "model time only")
         self.assertNotIn("developer", [c["lane"] for c in self.calls(found)], "a notification isn't the developer")
-        self.assertEqual(found["scripts"]["drive.py checks"], {"calls": 1, "seconds": 121.0})
+        self.assertEqual(found["scripts"]["drive.py cleanup"], {"calls": 1, "seconds": 121.0})
 
     def test_a_notification_with_only_a_task_id_is_matched_through_the_launch_result(self):
         path = self.session(
             developer("09:00:00", "Check"),
-            bash("09:00:10", "c3", "python3 drive.py checks 32", background=True),
+            bash("09:00:10", "c3", "python3 drive.py cleanup 32", background=True),
             result("09:00:11", "c3", "Command running in background with ID: bg7"),
             notification("09:01:10", "bg7"),
         )
-        [checks] = [c for c in self.calls(timing.analyse([path], SCRIPTS)) if c["label"] == "drive.py checks"]
+        [checks] = [c for c in self.calls(timing.analyse([path], SCRIPTS)) if c["label"] == "drive.py cleanup"]
         self.assertEqual(checks["seconds"], 60.0)
 
 
     def test_a_notification_queued_as_an_attachment_ends_the_background_call(self):
         path = self.session(
             developer("09:00:00", "Check"),
-            bash("09:00:10", "c3", "python3 drive.py checks 32", background=True),
+            bash("09:00:10", "c3", "python3 drive.py cleanup 32", background=True),
             result("09:00:11", "c3", "Command running in background with ID: bg2"),
             call("09:00:20", "r1", "Read", {"file_path": "a"}),
             queued_notification("09:02:30", "bg2"),
             result("09:02:40", "r1"),
         )
-        [checks] = [c for c in self.calls(timing.analyse([path], SCRIPTS)) if c["label"] == "drive.py checks"]
+        [checks] = [c for c in self.calls(timing.analyse([path], SCRIPTS)) if c["label"] == "drive.py cleanup"]
         self.assertEqual(checks["seconds"], 140.0)
 
 
@@ -269,7 +269,7 @@ class BackgroundTest(Fixture):
         """The first notification is an interim one; the call runs to the last, after the resume."""
         first = self.session(
             developer("09:00:00", "Check"),
-            bash("09:00:10", "c6", "python3 drive.py checks 32", background=True),
+            bash("09:00:10", "c6", "python3 drive.py cleanup 32", background=True),
             result("09:00:11", "c6", "Command running in background with ID: bg9"),
             notification("09:01:00", "bg9", "c6"),
             name="s1")
@@ -277,7 +277,7 @@ class BackgroundTest(Fixture):
             developer("09:04:00", "Carry on"),
             notification("09:05:10", "bg9"),
             name="s2")
-        [checks] = [c for c in self.calls(timing.analyse([first, second], SCRIPTS)) if c["label"] == "drive.py checks"]
+        [checks] = [c for c in self.calls(timing.analyse([first, second], SCRIPTS)) if c["label"] == "drive.py cleanup"]
         self.assertEqual(checks["seconds"], 300.0)
 
 
@@ -285,14 +285,14 @@ class ScriptsTest(Fixture):
     def test_script_runs_are_totalled_by_script_and_subcommand(self):
         path = self.session(
             developer("09:00:00", "Go"),
-            bash("09:00:01", "a", "python3 -I /x/drive.py --quiet checks 32"), result("09:00:11", "a"),
-            bash("09:00:12", "b", "cd /repo && python3 drive.py -v merge 32 1"), result("09:00:32", "b"),
-            bash("09:00:33", "c", "drive.py checks 32"), result("09:00:53", "c"),
+            bash("09:00:01", "a", "python3 -I /x/drive.py --quiet cleanup 32"), result("09:00:11", "a"),
+            bash("09:00:12", "b", "cd /repo && python3 drive.py -v gate 32 1"), result("09:00:32", "b"),
+            bash("09:00:33", "c", "drive.py cleanup 32"), result("09:00:53", "c"),
             bash("09:00:54", "d", f"python3 lookups.py {PRIVATE}"), result("09:00:55", "d"),
         )
         self.assertEqual(timing.analyse([path], SCRIPTS)["scripts"], {
-            "drive.py checks": {"calls": 2, "seconds": 30.0},
-            "drive.py merge": {"calls": 1, "seconds": 20.0},
+            "drive.py cleanup": {"calls": 2, "seconds": 30.0},
+            "drive.py gate": {"calls": 1, "seconds": 20.0},
             "lookups.py": {"calls": 1, "seconds": 1.0},
         })
 
@@ -304,24 +304,24 @@ class ScriptsInTest(unittest.TestCase):
         self.scripts = lookups.workflow_scripts(lookups.skills_root())
 
     def test_each_script_knows_the_subcommands_its_source_defines(self):
-        self.assertLessEqual({"checks", "merge", "done"}, set(self.scripts["drive.py"]))
+        self.assertLessEqual({"red", "cleanup", "done"}, set(self.scripts["drive.py"]))
         self.assertLessEqual({"status", "record", "path"}, set(self.scripts["knowledge.py"]))
         self.assertEqual(set(self.scripts["parallel_tests.py"]), set())
         self.assertLessEqual({"check", "lower", "list"}, set(self.scripts["ratchet.py"]), "added in a loop")
-        self.assertLessEqual({"next", "status"}, set(self.scripts["drive.py"]), "added in a loop")
+        self.assertLessEqual({"done", "skip"}, set(self.scripts["drive.py"]), "added in a loop")
 
     def test_a_subcommand_is_only_a_word_the_script_defines(self):
         for command, expected in [
             ("python3 parallel_tests.py tests", ("parallel_tests.py", None)),
             ("python3 knowledge.py password hunter", ("knowledge.py", None)),
-            ("python3 drive.py --run abc checks 32", ("drive.py", "checks")),
+            ("python3 drive.py --run abc cleanup 32", ("drive.py", "cleanup")),
             ("python3 knowledge.py --repo x status", ("knowledge.py", "status")),
         ]:
             self.assertEqual(lookups.scripts_in(command, self.scripts), [expected], command)
 
 
     def test_a_heredoc_body_that_names_a_script_is_not_a_run(self):
-        command = ("python3 drive.py note 32 - <<'EOF'\n| step | python3 drive.py merge 32 1 |\nEOF\n"
+        command = ("python3 drive.py note 32 - <<'EOF'\n| step | python3 drive.py gate 32 1 |\nEOF\n"
                    "cat > notes.md <<-END\n| python3 drive.py done 32 review |\n\tEND")
         self.assertEqual(lookups.scripts_in(command, self.scripts), [("drive.py", "note")])
         self.assertIsNone(timing.step_of(command))
@@ -333,7 +333,7 @@ class PhasesTest(Fixture):
     def test_phases_end_at_each_drive_done_step(self):
         path = self.session(
             developer("09:00:00", "Go"),
-            bash("09:00:10", "a", "python3 drive.py checks 32"), result("09:01:10", "a"),
+            bash("09:00:10", "a", "python3 drive.py cleanup 32"), result("09:01:10", "a"),
             bash("09:01:20", "b", "python3 drive.py done 32 tickets"), result("09:01:30", "b"),
             reply("09:02:00", "Stage A done."),
             developer("09:03:00", "Carry on"),
@@ -357,13 +357,13 @@ class PhasesTest(Fixture):
     def test_a_done_after_another_script_in_one_call_still_ends_a_phase(self):
         path = self.session(
             developer("09:00:00", "Go"),
-            bash("09:00:10", "a", "python3 drive.py checks 32 && python3 drive.py done 32 tickets"),
+            bash("09:00:10", "a", "python3 drive.py cleanup 32 && python3 drive.py done 32 tickets"),
             result("09:01:10", "a"),
             reply("09:01:20", "Done."),
         )
         found = timing.analyse([path], SCRIPTS)
         self.assertEqual(found["phases"], [("tickets", 70.0), ("after tickets", 10.0)])
-        self.assertEqual(found["scripts"], {"drive.py checks": {"calls": 1, "seconds": 60.0}},
+        self.assertEqual(found["scripts"], {"drive.py cleanup": {"calls": 1, "seconds": 60.0}},
                          "a call that runs several scripts is labelled by its first")
 
     def test_only_the_orchestrators_done_calls_end_a_phase(self):
@@ -453,12 +453,12 @@ class HistoryTest(Fixture):
         self.assertEqual(sorted(os.listdir(self.folder)), ["timing.jsonl"])
 
     def test_the_flag_skips_lines_and_entries_it_cannot_read(self):
-        lines = [5, "text", {"run": "r1", "scripts": {"drive.py checks": {"calls": 1}}},
-                 {"run": "r2", "scripts": "x"}, {"run": "r3", "scripts": {"drive.py checks": 7}},
-                 {"run": "r4", "scripts": {"drive.py checks": {"calls": 0, "seconds": 3}}},
-                 {"run": "r5", "scripts": {"drive.py checks": {"calls": 1, "seconds": 10}}}]
-        line = {"run": "32", "scripts": {"drive.py checks": {"calls": 1, "seconds": 20}}}
-        self.assertEqual(timing.flags(line, lines), [("drive.py checks", 20.0, 10.0)])
+        lines = [5, "text", {"run": "r1", "scripts": {"drive.py cleanup": {"calls": 1}}},
+                 {"run": "r2", "scripts": "x"}, {"run": "r3", "scripts": {"drive.py cleanup": 7}},
+                 {"run": "r4", "scripts": {"drive.py cleanup": {"calls": 0, "seconds": 3}}},
+                 {"run": "r5", "scripts": {"drive.py cleanup": {"calls": 1, "seconds": 10}}}]
+        line = {"run": "32", "scripts": {"drive.py cleanup": {"calls": 1, "seconds": 20}}}
+        self.assertEqual(timing.flags(line, lines), [("drive.py cleanup", 20.0, 10.0)])
 
 
 class TokensTest(Fixture):
@@ -555,7 +555,7 @@ class CommandTest(Fixture):
     def fixture_run(self):
         main = self.session(
             developer("09:00:00", "Go"),
-            bash("09:00:10", "a", f"python3 -I /x/drive.py --token={SECRET} checks 32 {PRIVATE}"),
+            bash("09:00:10", "a", f"python3 -I /x/drive.py --token={SECRET} cleanup 32 {PRIVATE}"),
             result("09:01:00", "a", "RESULT-CONTENT-checks"),
             call("09:01:05", "b", "Read", {"file_path": PRIVATE}), result("09:01:06", "b", "RESULT-CONTENT-read"),
             bash("09:01:10", "c", f"python3 drive.py {SECRET} 32"), result("09:01:11", "c"),
@@ -566,7 +566,7 @@ class CommandTest(Fixture):
         )
         self.subagent("s1", "abc12345", "d",
                       developer("09:01:21", "Build ticket 1"),
-                      with_usage(bash("09:01:25", "e", "python3 drive.py merge 32 1"), "mS", 500, 4000, 20),
+                      with_usage(bash("09:01:25", "e", "python3 drive.py gate 32 1"), "mS", 500, 4000, 20),
                       result("09:01:55", "e"))
         return main
 
@@ -595,9 +595,9 @@ class CommandTest(Fixture):
             self.assertIn(f">{name}</text>", page)
         for heading in ("Phases", "Scripts", "Trend", "Tokens"):
             self.assertIn(f"<h2>{heading}", page)
-        self.assertIn("<title>drive.py merge · 30 s</title>", page, "a bar in the subagent's lane")
+        self.assertIn("<title>drive.py gate · 30 s</title>", page, "a bar in the subagent's lane")
         self.assertIn("<title>part 1: 2.5 min</title>", page, "the phase chart")
-        self.assertIn("<title>drive.py checks: 50 s · 1 call</title>", page, "the script chart")
+        self.assertIn("<title>drive.py cleanup: 50 s · 1 call</title>", page, "the script chart")
         self.assertIn("<title>32 · total: 2.5 min</title>", page, "the trend")
         self.assertEqual(page.count('class="token-bar"'), 2, "a token bar per agent")
         self.assertIn("<title>s1 · cache read: 4,000</title>", page, "the token chart, split by kind")
@@ -613,7 +613,7 @@ class CommandTest(Fixture):
     def test_the_swimlane_axis_closes_up_an_idle_gap_and_marks_it(self):
         main = self.session(
             developer("09:00:00", "Go"),
-            bash("09:00:10", "a", "python3 drive.py checks 32"), result("09:01:00", "a"),
+            bash("09:00:10", "a", "python3 drive.py cleanup 32"), result("09:01:00", "a"),
             reply("09:01:10", "Checked."),
             developer("11:01:10", "And now?"),
             call("11:01:20", "b", "Read", {"file_path": "a"}), result("11:01:30", "b"),
@@ -631,7 +631,7 @@ class CommandTest(Fixture):
         for text in (self.page(), r.stdout, json.dumps(self.lines())):
             for secret in (SECRET, "/home/someone", "private/", "RESULT-CONTENT", "--token"):
                 self.assertNotIn(secret, text)
-        self.assertIn("drive.py checks", r.stdout)
+        self.assertIn("drive.py cleanup", r.stdout)
 
     def test_each_run_has_one_line_with_the_listed_fields_and_a_rerun_replaces_it(self):
         with open(os.path.join(self.run_data, "timing.jsonl"), "w") as f:
@@ -647,8 +647,8 @@ class CommandTest(Fixture):
         self.assertEqual(line["tokens"], {"cache_read": 4500, "cache_write": 4200, "output": 80,
                                           "orchestrators": 4260, "subagents": 4520})
         self.assertEqual((line["date"], line["skill"]), ("2026-12-10", "implement-spec"))
-        self.assertEqual(line["scripts"]["drive.py merge"], {"calls": 1, "seconds": 30.0})
-        self.assertEqual(line["scripts"]["drive.py checks"], {"calls": 1, "seconds": 50.0})
+        self.assertEqual(line["scripts"]["drive.py gate"], {"calls": 1, "seconds": 30.0})
+        self.assertEqual(line["scripts"]["drive.py cleanup"], {"calls": 1, "seconds": 50.0})
         self.assertEqual(line["lanes"]["script"], round((50 + 1 + 30) / 60, 1))
         self.assertEqual(line["minutes"], 2.5)
         self.assertIn("<title>31 · total: 5 min</title>", self.page(), "the trend reads every run's line")
@@ -658,9 +658,9 @@ class CommandTest(Fixture):
                 ("r4", {"calls": 1, "seconds": 10}), ("r5", {"calls": 1, "seconds": 10}), ("r6", {"calls": 2, "seconds": 80})]
         with open(os.path.join(self.run_data, "timing.jsonl"), "w") as f:
             for run, checks in rows:
-                scripts = {"drive.py checks": checks}
+                scripts = {"drive.py cleanup": checks}
                 if run != "r6":
-                    scripts["drive.py merge"] = {"calls": 1, "seconds": 20}
+                    scripts["drive.py gate"] = {"calls": 1, "seconds": 20}
                 f.write(json.dumps({"run": run, "date": "2026-12-01", "skill": "implement-spec", "minutes": 9,
                                     "lanes": {}, "phases": {}, "scripts": scripts}) + "\n")
 
@@ -670,11 +670,11 @@ class CommandTest(Fixture):
         self.assertEqual(r.returncode, 0, r.stderr)
         top = r.stdout.split("Slowest:")[1].split("\n\n")[0].strip().splitlines()
         self.assertEqual([row.split(". ", 1)[1].split(":")[0] for row in top],
-                         ["drive.py checks", "drive.py merge", "Read", "drive.py"],
+                         ["drive.py cleanup", "drive.py gate", "Read", "drive.py"],
                          "scripts and tools only; the Agent call's time is its subagent's")
         flagged = r.stdout.split("Slower than usual")[1]
-        self.assertIn("drive.py merge", flagged, "30 s against a median of 20 s: exactly 50% above")
-        self.assertNotIn("drive.py checks", flagged, "50 s against a median of 40 s over the last five runs")
+        self.assertIn("drive.py gate", flagged, "30 s against a median of 20 s: exactly 50% above")
+        self.assertNotIn("drive.py cleanup", flagged, "50 s against a median of 40 s over the last five runs")
 
     def test_the_token_summary_names_the_biggest_spenders_the_sessions_and_the_forks(self):
         r = self.timing("32", *self.run_paths())

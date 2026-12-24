@@ -37,3 +37,26 @@ def install(home):
     os.makedirs(os.path.join(home, ".jig", "bin"))
     shutil.copy2(BINARY, os.path.join(home, ".jig", "bin", "jig"))
     return install_skills(home)
+
+
+MOVES = {"advance": ["--approved"], "reopen": ["--reopen"], "check": ["--check"]}
+
+
+def as_session(args, session):
+    """A `jig` command, run as <session>."""
+    named = [f"JIG_SESSION_ID={session}"] if session else []
+    return ["env", *named, BINARY, *args]
+
+
+class Commands:
+    """For a test case with `root` and `env`: `jig` run on its repository."""
+
+    program = BINARY
+
+    def jig(self, *args):
+        return subprocess.run([self.program, *args], cwd=self.root, capture_output=True, text=True, env=self.env)
+
+    def jig_ok(self, *args):
+        r = self.jig(*args)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout

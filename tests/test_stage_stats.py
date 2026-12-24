@@ -269,10 +269,10 @@ class SpecRun(test_drive.RunRepo):
         self.ok("done", "s1", "tickets")
         saved = self.state()["stats"]
         self.started_ticket("1")
-        self.ok("checks", "s1", "1")
-        self.ok("merge", "s1", "1", "--approved")
+        self.jig_ok("checks", "s1", "1")
+        self.jig_ok("merge", "s1", "1", "--approved")
         self.ok("note", "s1", "open", "nothing")
-        self.ok("status", "s1")
+        self.jig_ok("status", "s1", "--spec")
         self.assertEqual(self.state()["tickets"]["1"]["status"], "merged")
         self.assertEqual(self.state()["stats"], saved)
 

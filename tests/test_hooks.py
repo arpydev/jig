@@ -891,7 +891,7 @@ class StageGuard(unittest.TestCase):
         self.assertEqual(self.call("Bash", {"command": "make test"}), "deny")
         self.assertEqual(self.call("Grep", {"pattern": "x"}), "deny")
         out = reason(self.H, "Read", {"file_path": os.path.join(self.repo, "a.py")}, self.repo)
-        self.assertIn("stage.py check 7", out["permissionDecisionReason"])
+        self.assertIn("~/.jig/bin/jig advance 7 --check", out["permissionDecisionReason"])
 
     def test_ended_session_allows_the_handoff(self):
         self.state("7-implement.json")
@@ -914,7 +914,7 @@ class StageGuard(unittest.TestCase):
         self.state("7-implement.json", ended=())
         self.assertEqual(self.call("SendMessage", {"to": "local_abc", "message": "build this"}), "deny")
         self.assertEqual(self.call("mcp__ccd_session_mgmt__send_message", {"session_id": "local_abc"}), "deny")
-        self.assertIn("stage.py reopen 7", reason(self.H, "SendMessage", {"to": "local_abc"}, self.repo)["permissionDecisionReason"])
+        self.assertIn("~/.jig/bin/jig advance 7 <phase> --reopen", reason(self.H, "SendMessage", {"to": "local_abc"}, self.repo)["permissionDecisionReason"])
         self.assertIsNone(self.call("SendMessage", {"to": "a123", "message": "subagent follow-up"}))
 
     def test_run_session_starts_only_staged_sessions_for_the_run(self):

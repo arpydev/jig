@@ -13,11 +13,9 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jig_binary  # noqa: E402
-
 CORE, setUpModule = jig_binary.CORE, jig_binary.setUpModule
 STAGE = os.path.join(CORE, "skills", "implement", "scripts", "stage.py")
 DRIVE = os.path.join(CORE, "skills", "implement-spec", "scripts", "drive.py")
-
 FIXTURES = os.path.join(CORE, "tests", "fixtures", "diagram", "run")
 SETTINGS = {"version": 1, "committed": True, "tracker": {"kind": "github", "tickets": "gh issue view"},
             "checks": "true", "docs": {"glossary": "GLOSSARY.md", "adr": "docs/adr"},
@@ -89,6 +87,8 @@ class StageBase(unittest.TestCase):
         self.ok("done", "7", "Domain layer: `make test` passes", session=session)
 
     def command(self, args, repo, session):
+        if args[0] in jig_binary.MOVES:
+            return jig_binary.as_session(["advance", *args[1:], *jig_binary.MOVES[args[0]]], session)
         return [sys.executable, "-I", STAGE, *args, "--repo", repo, *(["--session", session] if session else [])]
 
     def stage(self, *args, session="s1"):
@@ -472,7 +472,7 @@ class RetroNeedsPrTest(StageBase):
 
     def test_reason_flags_need_a_reason_and_the_right_command(self):
         self.assertIn("needs the reason", self.refused("advance", "7", "retro", "--no-pr", " "))
-        self.assertIn("go with", self.refused("finish", "7", "--no-pr", "x"))
+        self.assertIn("unrecognized arguments", self.refused("finish", "7", "--no-pr", "x"))
 
 
 class RetroNeedsSignOffTest(StageBase):

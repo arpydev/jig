@@ -1,4 +1,4 @@
-"""Tests for `jig status`: the same answers as drive.py and stage.py on the same runs, and nothing written."""
+"""Tests for `jig status`: the same answers as `jig next` and `brief` on the same runs, and nothing written."""
 import fcntl
 import json
 import os
@@ -75,8 +75,8 @@ class Repo(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout), (code, ""), r.stderr)
         return r.stderr
 
-    def drive(self, *args):
-        return self.ok([sys.executable, bench.DRIVE, *args])
+    def jig_says(self, *args):
+        return self.ok([BINARY, *args])
 
     def set_level(self, level):
         with open(os.path.join(self.data, "grades.md"), "w") as f:
@@ -86,34 +86,28 @@ class Repo(unittest.TestCase):
         write_json(os.path.join(self.runs, name), state)
 
     def fixture(self, spec):
-        with open(os.path.join(bench.FIXTURES, f"state-{spec}.json")) as f:
-            return json.load(f)
+        return json.loads(bench_fixtures.state_text(spec))
 
 
 class SpecRuns(Repo):
-    def test_the_text_is_what_drive_status_prints(self):
-        for spec in bench.SPECS:
-            with self.subTest(spec=spec):
-                self.assertEqual(self.text(spec), self.drive("status", spec))
-
     def test_tickets_to_start_stop_at_the_implementer_limit(self):
         state = self.fixture("benchdone")
         state["tickets"] = {str(n): {"title": "T", "status": "pending" if n else "running", "blockedBy": [],
                                      "touches": [f"area{n}"]} for n in range(9)}
         self.save("wide-state.json", state)
-        started = re.findall(r"^start (\w+):", self.drive("next", "wide"), re.M)
+        started = re.findall(r"^start (\w+):", self.jig_says("next", "wide"), re.M)
         self.assertEqual(started, ["1", "2", "3", "4", "5"])
         self.assertEqual(self.json("wide")["next"], [{"action": "start", "ticket": t} for t in started]
                          + [{"action": "wait", "ticket": "0"}])
 
-    def test_the_next_steps_are_the_ones_drive_next_and_brief_give(self):
+    def test_the_next_steps_are_the_ones_next_and_brief_give(self):
         for spec in bench.SPECS:
             with self.subTest(spec=spec):
-                printed = self.drive("next", spec)
+                printed = self.jig_says("next", spec)
                 expected = [{"action": ACTIONS[what], "ticket": tid} for what, tid in
                             re.findall(rf"^({'|'.join(ACTIONS)}):? (\w+)", printed, re.M)]
                 if "stage A over" in printed:
-                    step = re.search(r" at (\S+) \(step", self.drive("brief", spec)).group(1)
+                    step = re.search(r" at (\S+) \(step", self.jig_says("brief", spec)).group(1)
                     expected.append({"action": "step", "step": step})
                 self.assertTrue(expected)
                 self.assertEqual(self.json(spec)["next"], expected)
@@ -122,7 +116,7 @@ class SpecRuns(Repo):
         for spec in ("bench10", "bench1000"):
             with self.subTest(spec=spec):
                 tickets = self.fixture(spec)["tickets"]
-                behind = re.findall(r"^blocked by a blocked ticket: (\w+)", self.drive("next", spec), re.M)
+                behind = re.findall(r"^blocked by a blocked ticket: (\w+)", self.jig_says("next", spec), re.M)
                 shown = self.json(spec)["tickets"]
                 self.assertEqual([(t["id"], t["status"], t["blockedBy"], t["blockedWhy"]) for t in shown],
                                  [(i, t["status"], t["blockedBy"], t.get("blockedWhy")) for i, t in tickets.items()])
@@ -142,7 +136,7 @@ class SpecRuns(Repo):
             self.set_level(level)
             for spec, checkpoint, approval in cases:
                 with self.subTest(level=level, spec=spec):
-                    answer = self.drive("gate", spec, checkpoint, "--what", "x").strip()
+                    answer = self.ok([sys.executable, bench.DRIVE, "gate", spec, checkpoint, "--what", "x"]).strip()
                     self.assertEqual(self.json(spec)["approvals"], [approval] if answer == "wait" else [])
 
     def test_nothing_is_left_once_every_step_is_settled(self):
@@ -220,7 +214,7 @@ class Places(Repo):
         shutil.move(self.data, data)
         shutil.rmtree(os.path.join(self.root, ".claude"))
         write_json(os.path.join(self.root, ".jig", "workflow.json"), dict(bench_fixtures.SETTINGS, runData=data))
-        self.assertEqual(self.text("bench10", self.link()), self.drive("status", "bench10"))
+        self.assertEqual(self.text("bench10", self.link()), self.text("bench10"))
 
     def test_two_settings_files_that_differ_stop_it(self):
         write_json(os.path.join(self.root, ".jig", "workflow.json"), {"runData": "elsewhere"})

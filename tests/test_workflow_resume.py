@@ -264,8 +264,10 @@ class EndToEnd(test_switch.Switch):
 
     def asked(self, prompt):
         """What the driver command a brief names prints, run as the session that got the brief."""
-        [command] = re.findall(r"`(python3 \S+drive\.py status s1)`", prompt)
-        r = subprocess.run(["bash", "-c", command], cwd=self.root, env=self.env, capture_output=True, text=True)
+        [join] = re.findall(r"`(python3 \S+drive\.py join s1)`", prompt)
+        [status] = re.findall(r"`(~/\.jig/bin/jig status s1 --spec)`", prompt)
+        r = subprocess.run(["bash", "-c", f"{join} >/dev/null && {status}"], cwd=self.root,
+                           env=dict(self.env, CLAUDE_CODE_SESSION_ID="resumed"), capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout
 
@@ -276,14 +278,14 @@ class EndToEnd(test_switch.Switch):
         before = self.state()["tickets"]["1"]
         again = self.drive("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.assertIn("already started", again.stderr)
-        self.assertNotEqual(self.drive("worktree", "s1", "1").returncode, 0)
+        self.assertNotEqual(self.jig("claim", "s1", "1").returncode, 0)
         self.finish(["2"])
         self.assertEqual(self.state()["tickets"]["1"], before)
 
     def begin(self, session):
         self.as_session(session)
         self.start(tickets=[dict(t, touches=[t["touches"][0]]) for t in test_claim.TWO])
-        self.ok("worktree", "s1", "1")
+        self.jig_ok("claim", "s1", "1")
         self.build("1", "a1")
 
     def test_a_run_begun_in_a_session_carries_on_from_a_terminal(self):

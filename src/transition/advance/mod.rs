@@ -243,7 +243,10 @@ impl Step<'_> {
 
     fn leaving(&self, state: &mut Value) -> Result<Next, String> {
         if stage_over(state, self.session) {
-            return Err("this session's stage is over; write the handoff, run `stage.py check`, and offer a fresh session".to_string());
+            return Err(format!(
+                "this session's stage is over; write the handoff, run `~/.jig/bin/jig advance {} --check`, and offer a fresh session",
+                self.asked.ticket
+            ));
         }
         self.in_its_worktree(state)?;
         let bends = self.bends(state)?;

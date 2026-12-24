@@ -15,4 +15,4 @@ After each layer, extract the real graph and run the plan/proof compare, so a dr
 
 ## Tests
 
-Every new test catches something real, shown by a break table: follow [implement-spec's tests.md](../../implement-spec/references/tests.md). For a UI change that includes the plan's accessibility tests.
+Every new test catches something real, and a break table covers at most 10 breaks a ticket: follow [implement-spec's tests.md](../../implement-spec/references/tests.md). For a UI change that includes the plan's accessibility tests.

@@ -7,10 +7,7 @@ Usage (run from the repository, or pass --repo):
   stage.py knowledge <ticket> <path...>  in the grill: the knowledge map's status for the paths the work touches
   stage.py criteria <ticket> <file>  save the acceptance criteria as agreed, replacing the saved ones
   stage.py done    <ticket> "<text>"  add one line to what is done: the layer or criterion, and what passed
-  stage.py advance <ticket> <phase>  at each approved checkpoint (<phase> is the phase starting)
-  stage.py check   <ticket>          check the handoff and print the brief
   stage.py stay    <ticket>          only when the developer says to stay in this session
-  stage.py reopen  <ticket> <phase>  a scope change after a later stage: back to <phase> in fresh sessions
   stage.py finish  <ticket>          at the end of the retro: close the run
 Options: --session <id> (default JIG_SESSION_ID, then CLAUDE_CODE_SESSION_ID), --repo <path> (default the current folder).
 
@@ -18,15 +15,9 @@ The criteria and what is done live in the run's state, the plan in <ticket>-plan
 in the handoff. Without the `jig` program, the commands that need it stop and say how to install it. A brief over the size
 limit is refused; `--oversized` accepts it when the developer says so.
 
-`advance`, `reopen` and `check` turn into `jig advance`, which owns every rule for leaving a stage, saves the move and prints
-the brief. `advance` brings the developer's yes (`--approved`): run it only at a checkpoint they approved. What it asks for:
-  - out of the grill: that `knowledge` has run;
-  - deploy or later: a proof diagram that matches the plan diagram, if there is one (`--skip-diagram "<reason>"` gets past a
-    check that can't run);
-  - retro: an open or merged pull request for the work (`--no-pr "<reason>"`) and, when the project sets `signedOff` (a command
-    given the run key), exit 0 from it (`--not-signed-off "<reason>"`). Each reason is logged to the overrides log;
-  - a new stage: the handoff, written first for the new phase, and everything committed. It then ends this session, and the
-    stage-guard hook blocks every tool except writing the friction log, running this script and offering a fresh session.
+Leaving a stage, reopening one and checking a handoff are `jig advance <ticket> <phase>`, `--reopen` and `--check`, which own
+every rule for it; `jig advance --help` lists the flags.
+
 Stages: A = grill, plan; B = build; C = deploy, verify; D = review, retro. Going back to an earlier phase (a loop) never ends
 a session. A scope change found after a later stage (new behaviour, not a review fix) uses `reopen`: it also needs the handoff
 first and ends this session, so the change re-runs build, verify, review and retro in fresh sessions with their own checks.
@@ -417,70 +408,49 @@ def cmd_stay(run, session):
 
 def main(argv):
     p = argparse.ArgumentParser(prog="stage.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["start", "knowledge", "criteria", "done", "advance", "check", "stay", "reopen", "finish"])
+    p.add_argument("command", choices=["start", "knowledge", "criteria", "done", "stay", "finish"])
     p.add_argument("ticket")
-    p.add_argument("rest", nargs="*", metavar="phase|path|text")
+    p.add_argument("rest", nargs="*", metavar="path|file|text")
     p.add_argument("--session")
     p.add_argument("--repo", default=os.getcwd())
-    p.add_argument("--no-pr", metavar="REASON", help="advance to retro without a pull request (logged)")
-    p.add_argument("--skip-diagram", metavar="REASON", help="advance past a diagram check that can't run (logged)")
-    p.add_argument("--not-signed-off", metavar="REASON", help="advance to retro before the signedOff check passes (logged)")
     p.add_argument("--host", choices=HOSTS, help="start: the host running this, when the environment can't say")
     p.add_argument("--take", metavar="REASON", help="start: take over a run owned by another host (logged)")
-    p.add_argument("--to", choices=HOSTS, help="advance: the host that runs the next stage (default: the owner)")
     p.add_argument("--accept-unmerged", metavar="REASON", help="finish with this run's retro fixes unmerged (logged)")
     p.add_argument("--oversized", action="store_true",
-                   help="start, advance, check, reopen: accept a brief over the size limit (only when the developer says so)")
+                   help="start: accept a brief over the size limit (only when the developer says so)")
     a = p.parse_args(argv)
-    reasons = {k: v for k, v in (("no_pr", a.no_pr), ("skip_diagram", a.skip_diagram),
-                                 ("accept_unmerged", a.accept_unmerged),
-                                 ("not_signed_off", a.not_signed_off)) if v is not None}
+    reasons = {} if a.accept_unmerged is None else {"accept_unmerged": a.accept_unmerged}
     if any(not v.strip() for v in reasons.values()):
         fail("a reason flag needs the reason itself")
-    allowed = {"advance": {"no_pr", "skip_diagram", "not_signed_off"}, "finish": {"accept_unmerged"}}.get(a.command, set())
-    if set(reasons) - allowed:
-        fail("--no-pr, --skip-diagram and --not-signed-off go with advance, --accept-unmerged with finish")
+    if reasons and a.command != "finish":
+        fail("--accept-unmerged goes with finish")
     if not re.fullmatch(r"[A-Za-z0-9._-]+", a.ticket) or a.ticket.startswith("."):
         fail(f"'{a.ticket}' is not a run name: use letters, digits, dot, dash or underscore")
-    if (a.host or a.take) and a.command != "start" or a.to and a.command != "advance":
-        fail("--host and --take go with start, --to with advance")
-    if a.oversized and a.command not in ("start", "advance", "check", "reopen"):
-        fail("--oversized goes with start, advance, check and reopen")
+    if (a.host or a.take) and a.command != "start":
+        fail("--host and --take go with start")
+    if a.oversized and a.command != "start":
+        fail("--oversized goes with start")
     if a.take is not None and not a.take.strip():
         fail("--take needs the reason itself")
     check_rest(a.command, a.rest)
-    a.session = resolve.command_session(a.session, required=a.command != "check")
+    a.session = resolve.command_session(a.session, required=True)
     dispatch(a, reasons)
 
 
 def check_rest(command, rest):
     """Refuse the words after the ticket unless they are what <command> takes."""
     one = rest[0] if len(rest) == 1 else ""
-    if command in ("advance", "reopen") and one not in PHASES:
-        fail(f"{command} takes one phase: {', '.join(PHASES)}")
     if command == "knowledge" and not rest:
         fail("knowledge takes the paths the work touches")
     if command == "criteria" and not one:
         fail("criteria takes one file, holding the criteria as agreed")
     if command == "done" and (not one.strip() or "\n" in one.strip()):
         fail("done takes one line of text, in quotes")
-    if rest and command not in ("advance", "reopen", "knowledge", "criteria", "done"):
-        fail("advance and reopen take a phase, knowledge takes paths, criteria a file, done its text, and only they do")
-
-
-def hand_over(a, reasons):
-    """Turn into `jig advance`, which decides and saves the move, or checks the handoff. An advance is made at a
-    checkpoint the developer approved, so it brings their yes."""
-    args = {"advance": [*a.rest, "--approved"], "reopen": [*a.rest, "--reopen"], "check": ["--check"]}[a.command]
-    for name in ("no_pr", "skip_diagram", "not_signed_off"):
-        args += [f"--{name.replace('_', '-')}", reasons[name]] if name in reasons else []
-    args += (["--to", a.to] if a.to else []) + (["--oversized"] if a.oversized else [])
-    jig.become(a.repo, a.session, "advance", a.ticket, *args)
+    if rest and command not in ("knowledge", "criteria", "done"):
+        fail("knowledge takes paths, criteria a file, done its text, and only they do")
 
 
 def dispatch(a, reasons):
-    if a.command in ("advance", "reopen", "check"):
-        hand_over(a, reasons)
     run = Run(a.repo, a.ticket, a.oversized)
     if a.command == "start":
         cmd_start(run, a.session, a.repo, detect_host(os.environ, a.host), a.take)

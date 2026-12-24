@@ -26,8 +26,6 @@ cd jig
 python3 scripts/doctor.py
 ```
 
-Already have Jig v1.9.0? Follow [Upgrade from v1.9.0](#upgrade-from-v190) instead.
-
 **What you should see.**
 
 - The dry run prints a `would link …` line for each skill, agent and hook, and changes nothing.
@@ -103,7 +101,7 @@ Open [`/hooks`](https://learn.chatgpt.com/docs/hooks) in a fresh local Codex ses
 
 For a delivery check, opt in a disposable workflow repository. In a fresh session confirm the Jig startup reminder, then request `pwd` and a direct `touch jig-smoke` call. Check the hook log for an allowed read and a Jig denial and confirm the file is absent. A sandbox denial alone proves nothing about the hook. Repeat after changes. If controls are unavailable, stop and hand the run to Claude through the existing stage and project checkpoints. A denial grants no approval.
 
-This preview accepts a limited set of read commands, patches inside the project, Jira issue reads and Jig stage commands. A patch into the project or its run data from any other folder is denied, but shell commands run from outside it are not checked, so start Codex in the project. From a linked worktree, Codex can also write its own run's handoff and friction log, though Codex's sandbox may ask you first. Codex can't patch project settings, a `.codex/` folder in the project, or the guard code in the checkout that runs it: develop Jig's guards from a linked worktree. Only `user` and `agent_created_thread` chats are accepted. Commits stay with you, and `stage.py advance` needs a clean worktree, so commit before a stage ends. An override you type covers one whole patch and is spent only when a call goes ahead, so after a denial it waits for the next call that guard stops. Use `stage.py start` and `stage.py check` with `--session "$CODEX_THREAD_ID"`. The hook checks session ownership and the project gate on stage advances. Unsupported actions including shell writes stop for Claude.
+This preview accepts a limited set of read commands, patches inside the project, Jira issue reads and Jig stage commands. A patch into the project or its run data from any other folder is denied, but shell commands run from outside it are not checked, so start Codex in the project. From a linked worktree, Codex can also write its own run's handoff and friction log, though Codex's sandbox may ask you first. Codex can't patch project settings, a `.codex/` folder in the project, or the guard code in the checkout that runs it: develop Jig's guards from a linked worktree. Only `user` and `agent_created_thread` chats are accepted. Commits stay with you. With these guards on, Codex can't end a stage until #141 and #142: the guard refuses `jig advance`, so carry the ticket on with `jig implement --host claude <ticket>` and tell Claude to take the run over. An override you type covers one whole patch and is spent only when a call goes ahead, so after a denial it waits for the next call that guard stops. Use `stage.py start` with `--session "$CODEX_THREAD_ID"`. Unsupported actions including shell writes stop for Claude.
 
 #### Supervise one read-only Desktop worker
 
@@ -316,85 +314,13 @@ Jig ships as tagged releases (`v1.2.0`). Once a day, the first session you start
 
 `update.sh` moves the core to the latest release, pulls each installed pack that has a remote, removes links to skills a release dropped, and reruns `install.sh` with your packs. It stops if you have changed the core's files. If you own the core, it fast-forwards your current branch instead, and the session-start check stays quiet. Start a new session afterwards.
 
-### Upgrade from v1.9.0
-
-`./update.sh` works from v1.9.0 and takes no backup. These steps do the same move with a preview, a backup and a rollback, and an agent can follow them. They need a release newer than v1.9.0. Paste this to Claude to have it done for you:
-
-```text
-Upgrade my Jig from v1.9.0. Follow "Upgrade from v1.9.0" in docs/guide.md of https://github.com/arpydev/jig. Show me the preview, and apply it only once I say yes. If a step prints STOPPED, show me the message and wait.
-```
-
-Each block stands alone, so it can run in a new shell. If Claude Code keeps its files somewhere other than `~/.claude`, set `CLAUDE_HOME` first and use that folder in place of `~/.claude`.
-
-**1. Get the upgrade scripts.** v1.9.0 doesn't have them, so take them from the new tag. This adds tags to your clone of Jig and moves nothing.
-
-```bash
-JIG="$(dirname "$(dirname "$(readlink ~/.claude/skills/implement)")")"
-git -C "$JIG" fetch --tags
-NEW="$(git -C "$JIG" tag -l 'v[0-9]*' --sort=-v:refname | grep -v -e - | head -n 1)"
-mkdir -p ~/.jig/upgrade
-git -C "$JIG" archive "$NEW" scripts | tar -x -C ~/.jig/upgrade --strip-components=1
-echo "Upgrade scripts from $NEW are in ~/.jig/upgrade"
-```
-
-**2. Preview.** Finish your runs and close other Claude Code sessions first. The script stops for an unfinished run in `~/.jig/runs`, or anywhere a session's record in `~/.claude/run-sessions/` points. If a project's `runData` (in its `.claude/workflow.json`) is outside `~/.jig/runs`, look in its `runs/` folder yourself: a run is unfinished if its `-implement.json` file has no `finished` date, or its `-state.json` file has a step still `pending` (other than `explore`).
-
-```bash
-python3 -I ~/.jig/upgrade/upgrade.py preview
-```
-
-It lists each link and file it would `add`, `change` or `remove`, each hook registration that changes in `settings.json`, what happens to the `jig` program, and where the backup goes. If your clone of Jig is on a branch, a `leave` line says that the upgrade takes it off that branch and onto the release tag. If you own the core, that means you are no longer on `main`: once the upgrade is done, run `git checkout main` in the clone, then `./update.sh`. After that, `rollback` may ask you to check out the release tag first. The preview ends with `Nothing was changed.` Read it, or show it to the developer, before going on.
-
-**3. Apply.**
-
-```bash
-python3 -I ~/.jig/upgrade/upgrade.py apply
-```
-
-It prints the same list, saves the old files in `~/.claude/upgrade-backup/`, makes the changes and runs `doctor.py`. It ends with `Upgraded to` and the version, then the rollback command. Packs stay at their commit; run `./update.sh` later to pull them. Runs, grades, project settings and worktrees aren't touched, and nothing is sent anywhere.
-
-**4. Check it in a fresh session.**
-
-```bash
-JIG="$(dirname "$(dirname "$(readlink ~/.claude/skills/implement)")")"
-git -C "$JIG" describe --tags
-python3 "$JIG/scripts/doctor.py"
-```
-
-Expect the new version and `Guards registered and replayed.` Then start a new Claude Code session and run the [fresh-session smoke test](#check-the-guards), which proves Claude Code delivers events to the guards.
-
-**When it stops.** A line starting `STOPPED` gives the reason and what to do, and the exit code is 1. These stop it before it changes anything:
-
-| It says | Do this |
-|---|---|
-| A run is not finished, or can't be read | Finish the run. If you have given up on it, move the file it names to another folder. |
-| It starts only from v1.9.0 | Check out v1.9.0 and run its `install.sh`, as the message shows. |
-| The core has uncommitted changes, or a file git doesn't track is in the way | Stash or move them. |
-| The v1.9.0 install is incomplete | Run the `install.sh` command it prints. This is how a broken old installer shows up. |
-| The guards fail their check | Read the `FAIL` lines. If one names `disableAllHooks`, take that setting out of `settings.json`, since no guard runs while it is on. If one names an entry or a link, run the `install.sh` command it prints. Then run the same step again. |
-| The hooks in `settings.json` are in a shape that can't be read | Fix it: each event is a list of groups, and each group's `hooks` is a list. |
-| The saved plan is damaged | `plan.json` in `upgrade-backup/` can't be read, so nothing can be finished or rolled back from it. Move `upgrade-backup/` away and run `doctor.py`. To go back by hand, run `git checkout v1.9.0` in the clone of Jig, then its `install.sh` with a `--pack <folder>` for each pack. |
-| Your own files are in the way | Move each one it names. |
-
-If it stops part-way, or is interrupted, it prints two commands: one finishes the upgrade, the other goes back. If a file changed in between, only going back is allowed, and it keeps your change. An upgrade that stopped part-way won't be finished while a run is active, but going back is allowed even then, as the way out.
-
-If you can't give a file its old group because you aren't in that group, the new `settings.json` gets your own group, and nobody can read it who couldn't before.
-
-**5. Go back.** Only if you need to:
-
-```bash
-python3 -I ~/.claude/upgrade-backup/upgrade.py rollback
-```
-
-It puts back v1.9.0 and the files the upgrade changed, then runs v1.9.0's `doctor.py`. What you changed since stays: in a file you edited, only the upgrade's own change comes out. A hook the upgrade added goes with its file, even if you edited its entry in `settings.json`; if you put your own file in its place, both stay. If the branch your clone was on has moved, or another worktree has it checked out, the clone stays on v1.9.0's commit without it, and the script prints the command to get back on it. It ends with `Rolled back to v1.9.0`. Start a new session afterwards. Once you are happy with the new version, you can delete `upgrade-backup/`, which holds a copy of your `settings.json`, and `~/.jig/upgrade`.
-
 ### Repair
 
 If a guard stops firing, a link breaks or a hook entry goes missing, run `python3 scripts/doctor.py`, then rerun `./install.sh` (add `--pack <pack folder>` for each pack) and `doctor.py` again. Installing is safe to rerun.
 
 ### Remove
 
-To remove Jig, run `./uninstall.sh --dry-run`, then `./uninstall.sh`. It removes the links that point into the core or an installed pack, the hook entries `hooks.py` recorded, the `preferences.md` import, the `workflow-*` record files and `guard-errors.log`. It keeps `skills-backup/`, `agents-backup/` and `upgrade-backup/`, and never touches a repository's settings, verification skill or run data.
+To remove Jig, run `./uninstall.sh --dry-run`, then `./uninstall.sh`. It removes the links that point into the core or an installed pack, the hook entries `hooks.py` recorded, the `preferences.md` import, the `workflow-*` record files and `guard-errors.log`. It keeps `skills-backup/` and `agents-backup/`, and never touches a repository's settings, verification skill or run data.
 
 It also removes the `jig` program from `~/.jig/bin` (or `JIG_BIN_DIR`) if `install.sh` put it there and it hasn't changed since. Every Claude home shares that one program, so uninstalling a second Claude home removes it for the first too; run `./install.sh` for the home you keep to get it back.
 
@@ -408,10 +334,9 @@ Nothing here is in a release, so do not rely on it. The `jig` commands are built
 - **`jig report` and `jig checks`: move a ticket on safely (#75).** Will read a ticket's report and run its checks, and pick up again when either was interrupted. Checks on one ticket will no longer hold up commands for the others.
 - **`jig merge`: finish an interrupted merge (#140).** Will merge a ticket that passed, keep your approval for the commit you gave it on, and carry on when an earlier try was interrupted. It will stop, rather than undo, when it finds work of yours in the integration worktree. Needs Git 2.38 or newer.
 - **`jig brief`: see what a stage's session starts from (#108).** Will show the agreed criteria, the plan, what is done and the open questions, read from the run's saved files, with the size and every source listed first.
-- **The skills use them (#128).** `drive.py worktree`, `next`, `report`, `checks`, `merge`, `status` and `brief` hand over to `jig`, and `stage.py start` prints the brief. The handoff holds only decisions and open questions, up to 2 KB; the agreed criteria and what is done are saved in the run. A run started before the change can be finished after it.
+- **The skills use them (#128).** They call `jig next`, `claim`, `report`, `checks`, `merge`, `status`, `brief` and `advance` directly, and `stage.py start` prints the brief. The handoff holds only decisions and open questions, up to 2 KB; the agreed criteria and what is done are saved in the run. A run started before the change can be finished after it.
 - **`jig grill`: start a grill from the terminal (#77).** Will open the same design interview as the `grill-me` skill in your terminal, on the host you pick, or in the session you run it from. The skill itself will never need the command. `jig launch` will run one brief unattended on either host.
 - **`jig init` and `jig doctor`: install a verified binary (#79).** Releases after v1.9.0 are published with the `jig` program attached for Linux, and `install.sh` checks and installs it without a Rust toolchain. `jig init` will write a repository's settings, and `jig doctor` will name each problem with its fix.
-- **Upgrade a legacy installation (#80).** The first release after v1.9.0 will carry `upgrade.py`, which moves an install to it with a preview, a backup and a rollback, keeping packs, safeguards, history and autonomy. The walkthrough is [Upgrade from v1.9.0](#upgrade-from-v190).
 - **Opt-in Codex workflow (#69).** The verified subset of Jig from Codex alongside an existing Claude installation, with explicit enforcement limits. See [Hosts](#hosts).
 - **The whole loop from a terminal or a session (#82).** `jig spec`, `jig tickets`, `jig implement-spec`, `jig review` and `jig retro` will open the matching skill, `jig resume` will carry a run on, and `jig gate` will say whether it waits for you. See below.
 - **`jig implement`: one ticket from grill to retro (#78).** Will run every stage in its own fresh session without you starting one, pasting a brief or typing a command between them. See [One ticket, start to finish](#one-ticket-start-to-finish).
@@ -468,8 +393,6 @@ Nothing moves on without your yes at a checkpoint. A finished stage, a handoff o
 | It says to commit files, and the session you started in can't | Run `jig implement 12` in a terminal and finish the stage there. |
 | No push is offered | The pull request is already merged, it or the remote couldn't be read, the remote has commits yours doesn't, or the worktree's path has a semicolon, a pipe, `&&` or a line break in it. The message says which. |
 
-The older `stage.py advance`, `reopen` and `check` still work, and hand over to `jig advance`. `stage.py advance` always counts as your yes, so sessions Jig opens use `jig advance` instead, which asks first.
-
 ## Commands
 
 Each command and where it is explained.
@@ -478,7 +401,6 @@ Each command and where it is explained.
 |---|---|---|
 | `./install.sh [--dry-run] [--backup] [--pack <folder>] [--owner yes\|no]` | Links skills, agents and hooks into `~/.claude` and registers the hooks. | [Install](#install) |
 | `./update.sh [--dry-run]` | Moves the core to the latest release and reinstalls with your packs. | [Update](#update) |
-| `python3 -I ~/.jig/upgrade/upgrade.py preview\|apply\|rollback [--to <tag>]` | Moves a v1.9.0 install to a newer release with a backup, and back. | [Upgrade from v1.9.0](#upgrade-from-v190) |
 | `./uninstall.sh [--dry-run]` | Removes what `install.sh` added. | [Remove](#remove) |
 | `python3 scripts/doctor.py` | Checks hook registration and replays guarded calls. | [Check the guards](#check-the-guards) |
 | `python3 ~/.claude/skills/setup-workflow/scripts/settings.py check` | Checks a repository's settings. | [Set up a repository](#set-up-a-repository) |

@@ -1,4 +1,4 @@
 running: 3
-ready to merge: 4  (`drive.py merge bench10 4`)
+ready to merge: 4  (`~/.jig/bin/jig merge bench10 4`)
 fix agent needed: 5 (1 of 2 fixes used), worktree /work/t5
 merger needed: 6 conflicts with the integration branch; resolve it in /work/t6 by merging bench/integration into bench/t6, then merge again

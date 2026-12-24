@@ -62,7 +62,7 @@ class Interrupted(test_transition_merge.Merging):
         kept = self.everything()
         r = self.run_it(way, "merge", "s1", "1", "--approved")
         self.assertEqual((r.returncode, r.stdout), (1, ""), r.stderr)
-        for text in (*found, "Nothing was changed.", "then run `drive.py merge s1 1` again"):
+        for text in (*found, "Nothing was changed.", "then run `~/.jig/bin/jig merge s1 1` again"):
             self.assertIn(text, r.stderr)
         self.assertEqual(self.everything(), kept)
 
@@ -95,7 +95,7 @@ class BeforeTheChecks(Interrupted):
         self.crash(way, "commit", AFTER)
         commit = self.tip()
         self.assertEqual(self.subjects(), ["Model (#1)"])
-        self.assertIn("ready to merge: 1", self.ok("next", "s1"))
+        self.assertIn("ready to merge: 1", self.jig_ok("next", "s1"))
         self.assertEqual(self.says(way, "merge", "s1", "1"), self.carried_on() + self.merged())
         self.is_merged()
         self.assertEqual(self.tip(), commit)
@@ -175,7 +175,7 @@ class BeforeTheChecks(Interrupted):
         self.passing("2", "src/form/a.py")
         self.crash("jig", "commit", AFTER)
         self.says("jig", "merge", "s1", "2", "--approved", code=1, out="",
-                  err="ticket 1's merge was interrupted: finish it first with `drive.py merge s1 1`\n")
+                  err="ticket 1's merge was interrupted: finish it first with `~/.jig/bin/jig merge s1 1`\n")
         self.says("jig", "merge", "s1", "1")
         self.says("jig", "merge", "s1", "2", "--approved")
         self.is_merged("2", commits=("Form (#2)", "Model (#1)"))
@@ -193,8 +193,8 @@ class BeforeTheChecks(Interrupted):
         self.edit_state(lambda s: s["tickets"]["1"].update(replannedAfter=s["tickets"]["1"]["report"]))
         r = self.run_it("jig", "merge", "s1", "1", "--approved", "--replanned", env=self.with_git("commit", AFTER))
         self.assertEqual(r.returncode, -signal.SIGKILL)
-        self.assertIn("ready to merge: 1", self.ok("next", "s1"))
-        self.assertNotIn("fix agent needed", self.ok("next", "s1"))
+        self.assertIn("ready to merge: 1", self.jig_ok("next", "s1"))
+        self.assertNotIn("fix agent needed", self.jig_ok("next", "s1"))
         self.says("jig", "merge", "s1", "1")
         self.is_merged()
 
@@ -241,7 +241,7 @@ class DuringTheChecks(Interrupted):
         self.ok("started", "s1", "1", "--agent", "a1")
         self.ok("note", "s1", "open", "look at the form")
         self.says("jig", "report", "s1", "1", self.write("r.md", "ISSUES\n"), code=1, out="",
-                  err="ticket 1 is being merged, so it takes no report: finish that with `drive.py merge s1 1`\n")
+                  err="ticket 1 is being merged, so it takes no report: finish that with `~/.jig/bin/jig merge s1 1`\n")
         self.assertIsNone(call.poll())
         self.released(call)
         self.is_merged()
@@ -305,7 +305,7 @@ class SomeoneElsesWork(Interrupted):
 
     def stopped(self, call, word, *found):
         said = self.released(call, code=1)
-        for text in (f"checks {word} after merging 1, but ", *found, "then run `drive.py merge s1 1` again"):
+        for text in (f"checks {word} after merging 1, but ", *found, "then run `~/.jig/bin/jig merge s1 1` again"):
             self.assertIn(text, said)
         self.assertEqual((self.ticket()["status"], self.ticket()["fixes"], self.ticket()["merged"]), ("pass", 0, None))
 
@@ -388,7 +388,7 @@ class SomeoneElsesWork(Interrupted):
     def test_a_commit_on_the_ticket_branch_is_not_left_out(self):
         call = self.checking()
         self.write("src/model/b.py", "b = 1\n", base=self.path(), commit=True)
-        self.assertIn("claude/s1-1 changed while its merge was checked, so the merge was undone. Run `drive.py merge "
+        self.assertIn("claude/s1-1 changed while its merge was checked, so the merge was undone. Run `~/.jig/bin/jig merge "
                       "s1 1` again\n", self.released(call, code=1))
         self.not_merged("pass")
         self.says("jig", "merge", "s1", "1", code=3, err=self.asks(changed=True))

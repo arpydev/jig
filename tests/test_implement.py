@@ -167,10 +167,6 @@ class DevelopersYes(Tickets):
             r = self.piped(*args, cwd=self.tree, CLAUDE_CODE_SESSION_ID=stage)
             self.assertEqual((r.returncode, r.stdout), (1, ""), args)
             self.assertIn("in the background", r.stderr)
-        script = os.path.join(CORE, "skills", "implement", "scripts", "stage.py")
-        r = subprocess.run(["python3", script, "advance", "7", "verify"], cwd=self.tree, capture_output=True, text=True,
-                           env={**self.env, "CLAUDE_CODE_SESSION_ID": stage, "CLAUDECODE": "1"})
-        self.assertEqual((r.returncode, "in the background" in r.stderr), (1, True), r.stdout)
         self.assertEqual(self.state(), before)
 
     def test_an_answer_nobody_waits_for_is_refused(self):

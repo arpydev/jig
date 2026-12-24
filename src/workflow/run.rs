@@ -35,7 +35,8 @@ impl<'a> Run<'a> {
 
     pub fn join_spec(&self) -> String {
         let drive = script("implement-spec", "drive.py");
-        format!("`python3 {drive} status {}`", self.name)
+        let name = self.name;
+        format!("`python3 {drive} join {name}`, then `~/.jig/bin/jig status {name} --spec`")
     }
 
     pub fn join_ticket(&self) -> String {
