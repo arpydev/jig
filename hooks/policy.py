@@ -6,6 +6,7 @@ claude_events.Call lists the ones a call can have.
 """
 import os
 import re
+import shlex
 from collections import namedtuple
 
 import resolve
@@ -63,8 +64,8 @@ def stage_denial(call, session, runs, states):
         f"session). Only the handoff is left: write {os.path.join(runs, f'{ticket}-handoff.md')}, run "
         f"`python3 {resolve.script('implement', 'stage.py')} check {ticket}`, then offer "
         f"the fresh session with the brief it prints. `jig implement {ticket}` carries the run on from here; it, "
-        f"`jig advance`, `git push` and `gh pr create` are allowed too, each as a command on its own. If the "
-        f"developer says to stay in this session, run "
+        f"`jig advance`, `git push` and `gh pr create` are allowed too, each as a command on its own with "
+        f"those words unquoted. If the developer says to stay in this session, run "
         f"`stage.py stay {ticket}`; never run it on your own."))
 
 
@@ -91,17 +92,19 @@ def _hands_over(call, runs, ticket):
     return call.offers_session or call.runs_stage or call.opens in own or _carries_on(call.runs_alone or [])
 
 
-def _carries_on(words):
-    """True for the one command words is, when it carries the run on or sends its work out: `jig implement`,
-    `jig advance`, `git push` or `gh pr create`. A push from a folder with a sign in its name that ends a command
-    is refused: outbound-guard splits a command there, quoted or not, and so wouldn't ask. src/policy follows the
-    same rule."""
-    if words[:1] == ["git"]:
-        folder = "".join(words[2:3]) if words[1:2] == ["-C"] else ""
-        args = words[3:] if folder and not any(sign in folder for sign in ENDS_A_COMMAND) else words[1:]
-        return args[:1] == ["push"] and all(arg in PUSH_FLAGS or arg[0:1] != "-" for arg in args)
-    if words[:1] == ["gh"]:
-        return words[1:3] == ["pr", "create"]
+def _carries_on(written):
+    """True for the one command written is, when it carries the run on or sends its work out: `jig implement`,
+    `jig advance`, `git push` or `gh pr create`. outbound-guard must ask about all it lets out, so it refuses what
+    that guard misses: a quote in or around `git`, `-C`, `push`, `gh`, `pr` or `create`, and a push from a folder
+    with a sign in its name that ends a command. src/policy follows the same rule."""
+    words = ["".join(shlex.split(word)) for word in written]
+    if written[:1] == ["git"]:
+        folder = "".join(words[2:3]) if written[1:2] == ["-C"] else ""
+        verb = 3 if folder and not any(sign in folder for sign in ENDS_A_COMMAND) else 1
+        return written[verb:verb + 1] == ["push"] and all(
+            arg in PUSH_FLAGS or arg[0:1] != "-" for arg in words[verb + 1:])
+    if written[:1] == ["gh"]:
+        return written[1:3] == ["pr", "create"]
     return os.path.basename("".join(words[:1])) == "jig" and words[1:2] in (["implement"], ["advance"])
 
 

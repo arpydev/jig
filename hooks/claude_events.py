@@ -29,9 +29,8 @@ VALUE = r"""(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"\\])+"""
 GIT_OPTIONS = re.compile(rf"^git((?:\s+-[Cc]\s+{VALUE}|\s+--[\w-]+(?:={VALUE})?)*)(?=\s)")
 COMMITS = {value: re.compile(
     rf"(?:^\s*|[;&|(]\s*|\bcd\s+(?P<cd>\S+)\s*&&\s*)git((?:\s+-[Cc]\s+{value})*)\s+commit\b") for value in (r"\S+", VALUE)}
-PART = re.compile(r"""'[^']*'|"[^"$`\\]*"|[^\s'"\\$`;&|<>(){}*?!\[\]#]""")
-WORD = re.compile(f"(?:{PART.pattern})+")
-ALONE = re.compile(rf"(?:{PART.pattern})+(?:[ \t]+(?:{PART.pattern})+)*")
+WORD = re.compile(r"""(?:'[^']*'|"[^"$`\\]*"|[^\s'"\\$`;&|<>(){}*?!\[\]#])+""")
+ALONE = re.compile(rf"{WORD.pattern}(?:[ \t]+{WORD.pattern})*")
 LOG_MAX_BYTES = 64_000
 
 
@@ -105,10 +104,9 @@ class Call:
     @property
     def commits_in(self):
         """The folders a `git commit` in this command may run in: one, unless a quoted path can be read two ways."""
-        command = self.input.get("command", "") if self.tool == "Bash" else ""
         folders = []
         for value_is, pattern in COMMITS.items():
-            found = pattern.search(command)
+            found = pattern.search(self.command)
             if found:
                 start = os.path.expanduser((found["cd"] or "").strip("'\""))
                 folders.append(git_folder(found[2], os.path.join(self.folder, start) if start else self.folder, value_is))
@@ -117,17 +115,14 @@ class Call:
     @property
     def runs_stage(self):
         """It runs implement's stage.py."""
-        return self.tool == "Bash" and "implement/scripts/stage.py" in self.input.get("command", "")
+        return "implement/scripts/stage.py" in self.command
 
     @property
     def runs_alone(self):
-        """The words of the one command this runs, or None when the shell would do anything else: run a second
-        command, redirect, expand a variable or a command, or carry on past an open quote."""
-        command = self.input.get("command", "").strip() if self.tool == "Bash" else ""
-        if not ALONE.fullmatch(command):
-            return None
-        return ["".join(part[1:-1] if part[0] in "'\"" else part for part in PART.findall(word.group()))
-                for word in WORD.finditer(command)]
+        """The words of the one command this runs, each with its quotes as written, or None when the shell would do
+        anything else: run a second command, redirect, expand a variable or a command, or carry on past an open quote."""
+        command = self.command.strip()
+        return WORD.findall(command) if ALONE.fullmatch(command) else None
 
     @property
     def grill(self):

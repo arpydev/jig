@@ -8,15 +8,21 @@ fn quoted(rest: &str, quote: char) -> Option<(&str, &str)> {
     (!expands).then_some((inside, after))
 }
 
-pub fn words(command: &str) -> Option<Vec<String>> {
-    let mut words = vec![String::new()];
+#[derive(Default)]
+pub struct Word {
+    text: String,
+    quoted: bool,
+}
+
+pub fn words(command: &str) -> Option<Vec<Word>> {
+    let mut words = vec![Word::default()];
     let mut rest = command.trim();
     let mut between = true;
     while let Some(next) = rest.chars().next() {
         rest = &rest[next.len_utf8()..];
         if next == ' ' || next == '\t' {
             if !between {
-                words.push(String::new());
+                words.push(Word::default());
             }
             between = true;
             continue;
@@ -25,12 +31,13 @@ pub fn words(command: &str) -> Option<Vec<String>> {
         let word = words.last_mut()?;
         if next == '\'' || next == '"' {
             let (inside, after) = quoted(rest, next)?;
-            word.push_str(inside);
+            word.text.push_str(inside);
+            word.quoted = true;
             rest = after;
         } else if next.is_whitespace() || SHELL_READS.contains(next) {
             return None;
         } else {
-            word.push(next);
+            word.text.push(next);
         }
     }
     Some(words)
@@ -45,12 +52,15 @@ pub fn asked_about(folder: &str) -> bool {
     !folder.is_empty() && !ENDS_A_COMMAND.iter().any(|sign| folder.contains(sign))
 }
 
-pub fn carries_on(words: &[String]) -> bool {
-    let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    match words[..] {
-        ["git", "-C", folder, "push", ref args @ ..] => asked_about(folder) && plain_push(args),
-        ["git", "push", ref args @ ..] => plain_push(args),
-        ["gh", "pr", "create", ..] => true,
+pub fn carries_on(words: &[Word]) -> bool {
+    let unquoted = |places: &[usize]| places.iter().all(|&place| !words[place].quoted);
+    let texts: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
+    match texts[..] {
+        ["git", "-C", folder, "push", ref args @ ..] => {
+            unquoted(&[0, 1, 3]) && asked_about(folder) && plain_push(args)
+        }
+        ["git", "push", ref args @ ..] => unquoted(&[0, 1]) && plain_push(args),
+        ["gh", "pr", "create", ..] => unquoted(&[0, 1, 2]),
         [program, "implement" | "advance", ..] => program.rsplit('/').next() == Some("jig"),
         _ => false,
     }

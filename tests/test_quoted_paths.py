@@ -42,10 +42,10 @@ class Outbound(unittest.TestCase):
         for command in ("git -C '/x push", 'git -c "a push', "git -C it's push"):
             self.assertEqual(bash(self.H, command), "ask", command)
 
-    def test_every_push_an_ended_session_may_make_asks(self):
-        pushes = [command for command in CARRIES_ON["allowed"] if command.startswith("git")]
-        self.assertGreater(len(pushes), 6)
-        for command in pushes:
+    def test_every_push_and_pull_request_an_ended_session_may_send_asks(self):
+        sent = [command for command in CARRIES_ON["allowed"] if command.startswith(("git", "gh"))]
+        self.assertGreater(len(sent), 10)
+        for command in sent:
             self.assertEqual(bash(self.H, command), "ask", command)
 
 
