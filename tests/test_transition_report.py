@@ -17,7 +17,7 @@ import test_drive  # noqa: E402
 import test_switch  # noqa: E402
 
 setUpModule, git = jig_binary.setUpModule, test_drive.git
-WAYS = ("jig", "drive.py")
+WAYS = ("jig",)
 UNSEEN = ("warning: no red run before the code changed for 1: the tests weren't seen failing first (`drive.py red`). "
           "The grader reads this.\n")
 PASSED = UNSEEN + "1: PASS. Next: `~/.jig/bin/jig merge s1 1`\n"
@@ -118,7 +118,7 @@ class Results(Report):
         self.says("jig", "report", "s1", "1", self.report("BLOCKED"))
         self.says("jig", "report", "s1", "1", self.report("PASS"), out=PASSED)
         self.assertNotIn("blockedWhy", self.ticket())
-        self.assertIn("1 pass - Model", self.ok("status", "s1"))
+        self.assertIn("1 pass - Model", self.jig_ok("status", "s1", "--spec"))
 
     def test_a_report_already_in_the_runs_folder_under_its_own_name_is_kept(self):
         self.running()
@@ -169,7 +169,7 @@ class Refused(Report):
         good = self.report("PASS")
         self.write("src/model/a.py", "a = 1\n", base=self.path(), commit=True)
         self.says("jig", "report", "s1", "1", good)
-        self.ok("merge", "s1", "1", "--approved")
+        self.jig_ok("merge", "s1", "1", "--approved")
         self.claimed("2")
         before = self.state()
         kept = sorted(os.listdir(self.runs))
@@ -301,9 +301,10 @@ class Interrupted(Report):
 
 
 class OneOwner(Report):
-    def test_drive_report_joins_the_session_it_is_given(self):
+    def test_a_report_joins_the_session_that_makes_it(self):
         self.running()
-        self.ok("report", "s1", "1", self.report("PASS"), "--session", "reporter")
+        self.env["JIG_SESSION_ID"] = "reporter"
+        self.jig_ok("report", "s1", "1", self.report("PASS"))
         self.assertIn("reporter", self.state()["sessions"])
         marker = self.saved(self.home, ".claude", "run-sessions", "reporter.json")
         self.assertEqual(json.loads(marker), {"run": os.path.join(self.runs, "s1-state.json")})

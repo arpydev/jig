@@ -31,6 +31,7 @@ class Switch(test_claim.ClaimRepo):
         self.runs = os.path.join(self.root, "data", "runs")
         self.home = os.path.join(os.path.dirname(self.root), "home")
         self.skills = jig_binary.install(self.home)
+        self.program = os.path.join(self.home, ".jig", "bin", "jig")
         self.env = {k: v for k, v in test_drive.ENV.items() if k not in ("CLAUDE_HOME", "JIG_BIN_DIR")}
         self.env.update(HOME=self.home)
         self.values = {"tmp": os.path.dirname(self.root), "today": str(datetime.date.today())}
@@ -94,24 +95,24 @@ class SpecRun(Switch):
         wt = self.state()["tickets"][tid]["worktree"]
         self.ok("started", "s1", tid, "--agent", agent)
         self.write(self.state()["tickets"][tid]["touches"][0] + f"/t{tid}.txt", "x\n", base=wt, commit=True)
-        self.ok("report", "s1", tid, self.write(f"r{tid}.md", "AC 1: passes\n\nPASS\n"))
-        self.ok("merge", "s1", tid, "--approved")
+        self.jig_ok("report", "s1", tid, self.write(f"r{tid}.md", "AC 1: passes\n\nPASS\n"))
+        self.jig_ok("merge", "s1", tid, "--approved")
 
     def finish(self, left):
         """Build each ticket as `next` offers it, then hand over to stage B and close the steps."""
         while left:
-            offered = re.findall(r"^start (\S+):", self.ok("next", "s1"), re.M)
+            offered = re.findall(r"^start (\S+):", self.jig_ok("next", "s1"), re.M)
             self.assertTrue(offered, "the run is stuck")
             for tid in offered:
-                self.ok("worktree", "s1", tid)
+                self.jig_ok("claim", "s1", tid)
             for tid in offered:
                 self.build(tid, f"agent-{tid}")
                 left.remove(tid)
-        self.assertIn("stage A over: every ticket is merged.", self.ok("next", "s1"))
+        self.assertIn("stage A over: every ticket is merged.", self.jig_ok("next", "s1"))
         self.ok("done", "s1", "tickets")
         self.as_session("reviewer")
-        self.assertIn("at review (step 7", self.ok("brief", "s1"))
-        self.assertIn("[done] tickets", self.ok("status", "s1"))
+        self.assertIn("at review (step 7", self.jig_ok("brief", "s1"))
+        self.assertIn("[done] tickets", self.jig_ok("status", "s1", "--spec"))
         for step in ("review", "e2e", "grade", "pr"):
             self.ok("done", "s1", step)
         self.ok("cleanup", "s1")
@@ -129,7 +130,7 @@ class SpecRun(Switch):
     def test_one_started_before_the_switch_finishes_after_it(self):
         self.started_before()
         self.as_session("later")
-        self.assertIn("running: 2", self.ok("next", "s1"))
+        self.assertIn("running: 2", self.jig_ok("next", "s1"))
         self.build("2", "a2b")
         state = self.finish(["3", "4"])
         self.assertEqual(state["sessions"], ["starter", "claimer", "later", "reviewer"])
@@ -153,8 +154,12 @@ class TicketRun(Switch):
 
     def stage(self, session, *args, code=0):
         path = os.path.join(self.skills, "implement", "scripts", "stage.py")
-        r = subprocess.run([sys.executable, path, *args, "--session", session], cwd=self.root, env=self.env,
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        command = [sys.executable, path, *args, "--session", session]
+        env = dict(self.env)
+        if args[0] in jig_binary.MOVES:
+            command = [self.program, "advance", *args[1:], *jig_binary.MOVES[args[0]]]
+            env.update(JIG_SESSION_ID=session, JIG_SKILLS=self.skills)
+        r = subprocess.run(command, cwd=self.root, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
         self.assertEqual(r.returncode, code, r.stdout + r.stderr)
         return r.stdout + r.stderr
 

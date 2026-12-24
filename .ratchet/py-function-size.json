@@ -6,7 +6,7 @@
     "hooks/context-guard.py": 1,
     "scripts/skill_refs.py": 33,
     "skills/grade-run/scripts/ledger.py": 11,
-    "skills/implement-spec/scripts/drive.py": 41,
+    "skills/implement-spec/scripts/drive.py": 25,
     "skills/retro/scripts/lookups.py": 10,
     "skills/setup-workflow/scripts/settings.py": 22,
     "skills/track-record/scripts/track_record.py": 5

@@ -34,19 +34,19 @@ Skills use Matt Pocock's names where he has one for the step (`grill-with-docs`,
 
 ### Scripts drive the mechanical steps
 
-In spec to PR, `drive.py` owns the order of the run: the ticket graph, worktrees, checks, merges, gates and records. The agent starts subagents and makes the judgement calls, and does what the driver prints. The run's state is one file, so any session can pick it up. Rust takes over this ownership [one command at a time](#where-a-change-belongs-rust-python-or-a-pack-71); `drive.py` holds it until the skills switch.
+In spec to PR, `drive.py` owns the order of the run: the ticket graph, worktrees, checks, merges, gates and records. The agent starts subagents and makes the judgement calls, and does what the driver prints. The run's state is one file, so any session can pick it up. Rust takes over this ownership [one command at a time](#where-a-change-belongs-rust-python-or-a-pack-71); `drive.py` keeps what hasn't moved.
 
 **Why:** a script does the same steps the same way every time, costs no tokens, and can't skip a step it was told about.
 
 ### One module decides which tickets start (#65)
 
-The Rust `schedule` module owns ticket eligibility, implementer slots and when stage A is over. It decides from the run's tickets and the implementer limit alone. `jig next` and `jig claim` ask it, and `drive.py next` and `worktree` hand over to those, so what one offers the other accepts. A new rule about eligibility or slots adds a case to `tests/fixtures/schedule/cases.json` first.
+The Rust `schedule` module owns ticket eligibility, implementer slots and when stage A is over. It decides from the run's tickets and the implementer limit alone. `jig next` and `jig claim` both ask it, so what one offers the other accepts. A new rule about eligibility or slots adds a case to `tests/fixtures/schedule/cases.json` first.
 
 **Why:** the rules can be tested without Git, processes or disk, and one scheduler can't disagree with itself.
 
 ### The skills stop without `jig` (#128)
 
-`drive.py worktree`, `next`, `report`, `checks`, `merge`, `status` and `brief`, and `stage.py advance`, `reopen`, `check` and the brief `start` prints, hand over to `jig`. The Python that made those decisions is gone. With no program, or one too old, the command stops before it changes anything and says how to install one. What stays in Python is listed under [`jig merge`](#a-merge-is-saved-before-it-is-made-140) and, for a ticket run, [`jig advance`](#a-checkpoint-waits-in-the-run-until-the-developer-says-yes-152).
+The skills call `jig next`, `claim`, `report`, `checks`, `merge`, `status`, `brief` and `advance` directly, and `stage.py start` prints its brief through `jig`. The Python that made those decisions is gone. With no program, or one too old, `drive.py start` and `join` and `stage.py start` stop before they change anything and say how to install one. What stays in Python is listed under [`jig merge`](#a-merge-is-saved-before-it-is-made-140) and, for a ticket run, [`jig advance`](#a-checkpoint-waits-in-the-run-until-the-developer-says-yes-152).
 
 - `jig --needs <n>` runs a command only if the program is new enough. Both sides hold the number, and it goes up when the skills start to rely on something a released `jig` doesn't do. A program that is too old answers it with the usage text and exit 2, which is what one from before the flag does.
 - Python still writes the session marker and the agents file for the commands it keeps, so both languages render them until those commands move too. A test compares the two.
@@ -87,7 +87,7 @@ Reference run before the switch (i5-13600K under WSL2, Python 3.14, release buil
 | all six PreToolUse hooks on one Bash call | 104–107 ms | | |
 | peak memory | 13–22 MB | 13–18 MB | 2.5–7.5 MB |
 
-Trade-offs: most of today's status and next cost is process launches, not work, so one Python process already cuts it by about four times with no new language. Rust cuts it a further 70 times at 10 tickets and 9 times at 1000, and makes the hook chain affordable, at the cost of a second language, a toolchain in CI and a port that must stay equal to the Python it replaces. `drive.py status` also writes (session marker, state file, lock, agents file) to join its session to the run; `jig status` only reads.
+Trade-offs: most of today's status and next cost is process launches, not work, so one Python process already cuts it by about four times with no new language. Rust cuts it a further 70 times at 10 tickets and 9 times at 1000, and makes the hook chain affordable, at the cost of a second language, a toolchain in CI and a port that must stay equal to the Python it replaces. The Python `status` also wrote (session marker, state file, lock, agents file) to join its session to the run; `jig status` only reads.
 
 **Regression budget:** a replacement path is accepted only if its warm median is no slower than today's Python median for the same case on the reference machine, for each hook and for the whole PreToolUse chain. No machine-specific gate enforces it: run `bench.py` before switching a path over.
 
@@ -95,7 +95,7 @@ Trade-offs: most of today's status and next cost is process launches, not work, 
 
 ### `jig status` reads a run and writes nothing (#73)
 
-`jig status <run>` shows a spec run or a single-ticket run from any worktree. `drive.py status` joins the session to the run, then prints it.
+`jig status <run>` shows a spec run or a single-ticket run from any worktree. `jig status`, `next` and `brief` only read; `drive.py join` signs a session into a spec run.
 
 - It takes no lock, joins no run and reads no session ID, so looking never competes with work.
 - `--json` carries `schemaVersion`, and adds what the text leaves out for a spec run: next actions and approvals. A single-ticket run shows its phase's approval only while a session is working on that phase: one that joined it and hasn't ended its stage. A session left behind at an earlier phase doesn't count. The version goes up when a field is removed or changes meaning, not when one is added.
@@ -175,7 +175,7 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 ### `jig claim` records a claim before it makes the worktree (#74)
 
-`jig claim <run> <ticket>` decides, makes the branch and worktree, runs `worktreeSetup`, marks the ticket running, joins the calling session to the run and refreshes the agents file. `drive.py worktree` is this command, and takes no lock of its own. A `worktreeSetup` command that outlives a crash isn't waited for, so the next try can start a second one in the same worktree.
+`jig claim <run> <ticket>` decides, makes the branch and worktree, runs `worktreeSetup`, marks the ticket running, joins the calling session to the run and refreshes the agents file. A `worktreeSetup` command that outlives a crash isn't waited for, so the next try can start a second one in the same worktree.
 
 - It holds the lock `drive.py` uses (`<run>-state.lock`) from the decision to the last save, so the two never write one run at once. Each run has its own lock. Git holds it too, so a retry waits for a Git command that outlived its claim.
 - Before Git runs, the ticket gets a `claim`: the branch, worktree and commit it is about to make. The ticket stays pending, and the record goes when it is running. The field is optional and older readers ignore it, so the run format stays 1.
@@ -186,7 +186,7 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 ### A report or a checks run can be stopped and tried again (#75)
 
-`jig report` and `jig checks`, in `src/transition`, take a claimed ticket through its report and its checks. `drive.py report` and `checks` turn into them (`exec`), so whatever stops the old command stops the new one.
+`jig report` and `jig checks`, in `src/transition`, take a claimed ticket through its report and its checks.
 
 - **A report is counted once.** The result is saved with a `reporting` record before anything is printed: the report's fingerprint and the status and fix count it led to. The record goes once the result is out. A retry that matches all three shows the saved result again; anything else is a new report. The same words reported twice, with nothing interrupted, count twice.
 - A pending or merged ticket takes no report.
@@ -200,7 +200,7 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 ### A merge is saved before it is made (#140)
 
-`jig merge <run> <ticket>`, in `src/transition`, takes a ticket that passed through its approval, its squash commit and the checks on it. `drive.py merge` turns into it (`exec`), with the same exit codes: 2 for a conflict, 3 when the developer has to approve.
+`jig merge <run> <ticket>`, in `src/transition`, takes a ticket that passed through its approval, its squash commit and the checks on it. It exits 2 for a conflict and 3 when the developer has to approve.
 
 - **The merge is worked out before anything moves.** `git merge-tree` gives the merged tree, or the files in conflict, without touching the worktree. It needs Git 2.38. A conflict therefore leaves nothing to reset.
 - **The ticket gets a `merging` record before the worktree changes:** the ticket branch's commit, the integration commit it goes onto, the tree, the message, who approved it, and the merge commit once it exists. The status changes only when the checks have finished. The record then goes.
@@ -226,10 +226,10 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 ### A checkpoint waits in the run until the developer says yes (#152)
 
-`jig advance <ticket> <phase>`, in `src/transition/advance`, owns every rule for leaving a stage of a ticket run, and saves the move. `stage.py advance`, `reopen` and `check` turn into it (`exec`), so whatever stops the old command stops the new one.
+`jig advance <ticket> <phase>`, in `src/transition/advance`, owns every rule for leaving a stage of a ticket run, and saves the move.
 
 - **The state says what the run waits for.** `checkpoint` holds the phase that would start and `waiting` or `approved`. No field means nothing waits. `jig advance` exits 3 when it leaves one waiting.
-- **Only the developer's yes, or their autonomy level, passes a checkpoint.** `--approved` is that yes. The rules come first, so the developer is asked only when the run is otherwise ready, and a valid handoff alone leaves it waiting. `stage.py advance` is run at an approved checkpoint, so it brings `--approved`. That yes is tied to the commit too.
+- **Only the developer's yes, or their autonomy level, passes a checkpoint.** `--approved` is that yes. The rules come first, so the developer is asked only when the run is otherwise ready, and a valid handoff alone leaves it waiting. That yes is tied to the commit too.
 - **A jump waits for every checkpoint between the two phases.** Going back, and `--reopen`, pass none: what was approved runs again. Leaving deploy has none.
 - **A yes counts for one phase and one commit.** It is saved before anything else happens, so an interrupted move doesn't ask again. `waiting` holds the commit the developer was asked about, so a yes given after another commit moves nothing: `jig` says the work changed and asks again. Once the worktree is removed, the branch's last commit is compared instead. A run saved without the commit takes the yes as before.
 - **A move is saved in one write** that ends the stage, drops the checkpoint and leaves an `advancing` record: the session, what was asked for, and what to print. The record goes once that is printed and the stats are saved. A rerun that matches it exactly prints it again. Anything else is judged as a new move, and a session whose stage ended is refused. The next session's `start` drops the record.
@@ -251,7 +251,7 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 - **In a terminal, a stage is a conversation.** Claude Code runs a `Stop` hook from `--settings` that marks the end of each turn. When the run says that session's stage is over, `jig` sends the process SIGTERM and opens the next stage. Codex has no such hook, so the developer closes it.
 - **In a session, the later stages run in the background**, as turns of `claude -p`. A turn ends at a question, a checkpoint or a phase change. Its report is saved in the launch record, so running the command again prints it without another turn, also once the run is finished.
-- **`--approved <phase>` passes on the developer's yes.** It must name the phase the run waits for, and `jig` makes the move for the stage's session. A background session is refused `--approved` itself, through `stage.py advance` too. `--say` passes on any other answer, and is saved until the turn that read it ends.
+- **`--approved <phase>` passes on the developer's yes.** It must name the phase the run waits for, and `jig` makes the move for the stage's session. A background session is refused `--approved` itself. `--say` passes on any other answer, and is saved until the turn that read it ends.
 - **A background build, verify, review or retro runs in auto mode,** because nobody can answer a prompt there. The mode is set for each turn from the phase. Each of these stages still starts only after the yes at the checkpoint before it. Deploy, and every conversation in a terminal, keep the developer's own permission settings.
 - **A session whose stage is over may carry the run on.** `stage-guard` lets it run `jig implement`, `jig advance`, `git push` and `gh pr create`, each as one plain command: no second command, redirect or expansion, and no push flag beyond `-u` and `--force-with-lease`. The push and the pull request are allowed only when `git`, `-C`, `push`, `gh`, `pr` and `create` are written without quotes, because `outbound-guard` misses a quoted one. Edits stay blocked, and `outbound-guard` still asks. That guard splits a command at `;`, `|`, `&&` and line breaks, quoted or not, so a push from a folder with one of those in its name stays blocked.
 - **A background stage can't push or open a pull request.** `stage-guard` refuses any shell command there that mentions `git` and `push`, or `gh pr create`, however it is written. `outbound-guard` would only ask, with nobody to answer, and it misses forms such as `bash -c 'git push'`. The words alone decide, so a few harmless commands are refused too, such as `git stash push`. No override lifts it: the session the ticket was started in makes the push and the pull request after the developer's yes. `stage-guard` knows a background stage by its launch record, as `jig advance` does. This stops a push made by mistake or habit. It is not a sandbox: a script file that pushes isn't covered. The developer wants automated pull requests later, so the rule sits in one place, `push_denial` in `hooks/policy.py`. It has no Rust copy, because no hook calls `jig` yet.
@@ -275,7 +275,7 @@ Known gap: a Codex session can be recorded under its launch's ID instead of Code
 
 ### A stage end saves its session's stats (#93)
 
-`stage.py advance`, `reopen` and `finish`, and `drive.py done`, end by saving the calling session's tokens and timing in the run's state. `timing.py` and `cost.py` read those first, and the transcript of any session with none, so one run can mix both. Python does this, in the retro's `stage_stats.py`: it collects evidence and decides nothing.
+`jig advance`, `stage.py finish` and `drive.py done` end by saving the calling session's tokens and timing in the run's state. `timing.py` and `cost.py` read those first, and the transcript of any session with none, so one run can mix both. Python does this, in the retro's `stage_stats.py`: it collects evidence and decides nothing.
 
 - **An entry covers one session from its start,** with its subagents, on either host. A later stage end replaces it, so a session that spans several stages has one entry and is never counted twice. A run's other sessions each save their own. One that never ended a stage is read from its transcript.
 - **The readers are the retro's own.** `timing.py` reads the transcripts as before, and what it found is saved before it is added up, so the reports come out the same. The run's other transcripts are read too, because a message a forked session repeats counts once.

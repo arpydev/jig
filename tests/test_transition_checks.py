@@ -295,7 +295,7 @@ class PartWay(Waiting):
                 before = len(self.ticket().get("red", []))
                 self.ok("started", "s1", "1", "--agent", way)
                 self.ok("red", "s1", "1", "--", "false")
-                self.ok("report", "s1", "1", self.write("r.md", "ISSUES\n"))
+                self.jig_ok("report", "s1", "1", self.write("r.md", "ISSUES\n"))
                 fixes = self.ticket()["fixes"]
                 self.assertIsNone(call.poll())
                 self.write("release", "")
@@ -310,7 +310,7 @@ class PartWay(Waiting):
         self.waiting()
         self.write("a", "a", base=self.path(), commit=True)
         first = self.begin("jig", "1")
-        second = self.popen(*self.call("drive.py", "checks", "s1", "1"))
+        second = self.popen(*self.call("jig", "checks", "s1", "1"))
         self.still_waiting(second)
         self.write("release", "")
         self.ends(first)
@@ -320,12 +320,12 @@ class PartWay(Waiting):
     def test_a_merge_waits_for_checks_of_the_integration_worktree(self):
         self.waiting(where="integration")
         self.write("src/model/a.py", "a = 1\n", base=self.path(), commit=True)
-        self.ok("report", "s1", "1", self.write("r.md", "PASS\n"))
+        self.jig_ok("report", "s1", "1", self.write("r.md", "PASS\n"))
         integration = self.state()["worktree"]
         before, tree = self.tip(), self.tree(integration)
         self.edit_state(lambda s: s.update(passedTrees=[]))
         call = self.begin("jig")
-        merge = self.popen(*self.call("drive.py", "merge", "s1", "1", "--approved"))
+        merge = self.popen(*self.call("jig", "merge", "s1", "1", "--approved"))
         self.still_waiting(merge)
         self.assertEqual((self.tip(), git("status", "--porcelain", cwd=integration)), (before, ""))
         self.write("release", "")

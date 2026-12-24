@@ -44,7 +44,7 @@ class Merging(test_transition_checks.Waiting):
         self.report(tid, result)
 
     def report(self, tid="1", result="PASS"):
-        self.ok("report", "s1", tid, self.write(f"r{tid}.md", f"{result}\n"))
+        self.jig_ok("report", "s1", tid, self.write(f"r{tid}.md", f"{result}\n"))
 
     def level(self, n):
         self.write("data/grades.md", f"**Current autonomy level: {n}.**\n")
@@ -133,7 +133,8 @@ class Allowed(Merging):
 
     def test_the_session_that_merges_joins_the_run(self):
         self.passing()
-        self.ok("merge", "s1", "1", "--approved", "--session", "merger")
+        self.env["JIG_SESSION_ID"] = "merger"
+        self.jig_ok("merge", "s1", "1", "--approved")
         self.assertIn("merger", self.state()["sessions"])
 
 
@@ -227,7 +228,7 @@ class Conflict(Merging):
                         f"conflict: merger needed for 2 in shared file.txt. In {self.path('2')}, merge claude/s1 into "
                         f"claude/s1-2 and resolve, then run `~/.jig/bin/jig merge s1 2` again\n"))
                     self.not_merged("conflict", before, "2")
-                    self.assertIn("merger needed: 2", self.ok("next", "s1"))
+                    self.assertIn("merger needed: 2", self.jig_ok("next", "s1"))
                     self.resolve_and_merge(way, level)
 
     def resolve_and_merge(self, way, level):
@@ -309,7 +310,7 @@ class FailedChecks(Merging):
             self.not_merged(status)
             self.assertEqual((self.ticket()["fixes"], self.ticket().get("blockedWhy")),
                              (fixes, "still ISSUES after 2 fixes" if status == "blocked" else None))
-        self.assertIn("still ISSUES after 2 fixes", self.ok("status", "s1"))
+        self.assertIn("still ISSUES after 2 fixes", self.jig_ok("status", "s1", "--spec"))
         self.assertEqual(self.passed(), [self.tree(self.place())])
 
     @both

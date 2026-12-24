@@ -11,7 +11,7 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from jig_binary import CORE, FOLDER, setUpModule  # noqa: E402, F401
+from jig_binary import BINARY, CORE, FOLDER, Commands, setUpModule  # noqa: E402, F401
 DRIVE = os.path.join(CORE, "skills", "implement-spec", "scripts", "drive.py")
 FIXTURES = os.path.join(CORE, "tests", "fixtures", "diagram", "run")
 SETTINGS = {"version": 1, "committed": True, "tracker": {"kind": "github", "tickets": "gh issue view"},
@@ -25,16 +25,16 @@ TICKETS = [
     {"id": "4", "title": "Page", "blockedBy": ["1"], "touches": ["src/page"]},
 ]
 ENV = {name: value for name, value in os.environ.items() if name not in ("JIG_SESSION_ID", "CLAUDE_CODE_SESSION_ID")}
-ENV.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t", JIG_BIN_DIR=FOLDER)
+ENV.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t", JIG_BIN_DIR=FOLDER,
+           JIG_SKILLS=os.path.join(CORE, "skills"))
 
 
 def git(*args, cwd):
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True, env=ENV).stdout.strip()
 
 
-class RunRepo(unittest.TestCase):
+class RunRepo(Commands, unittest.TestCase):
     """A throwaway repository with workflow settings, and helpers to drive a run in it."""
-
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.env = dict(ENV)
@@ -72,11 +72,11 @@ class RunRepo(unittest.TestCase):
             return json.load(f)
 
     def started_ticket(self, tid, text="x = 1\n", rel=None):
-        self.ok("worktree", "s1", tid)
+        self.jig_ok("claim", "s1", tid)
         wt = self.state()["tickets"][tid]["worktree"]
         self.write(rel or f"src/t{tid}.py", text, base=wt, commit=True)
         report = self.write(f"report-{tid}.md", "AC 1: test_x passes\n\n**PASS**\n")
-        self.ok("report", "s1", tid, report)
+        self.jig_ok("report", "s1", tid, report)
         return wt
 
 
@@ -94,10 +94,10 @@ class DriveTest(RunRepo):
 
     def test_brief_names_the_next_pending_step_for_a_fresh_session(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
-        self.assertIn("run s1 at tickets (step 4-6", self.ok("brief", "s1"))
+        self.assertIn("run s1 at tickets (step 4-6", self.jig_ok("brief", "s1"))
         self.ok("done", "s1", "tickets")
         self.ok("done", "s1", "review")
-        out = self.ok("brief", "s1")
+        out = self.jig_ok("brief", "s1")
         self.assertIn("run s1 at e2e (step 7", out)
         self.assertIn("drive.py join s1`, then `~/.jig/bin/jig status s1 --spec`", out)
 
@@ -106,7 +106,7 @@ class DriveTest(RunRepo):
         self.write(".claude/workflow.json", json.dumps(dict(SETTINGS, worktreeSetup=setup)), commit=True)
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         cmd = [sys.executable, DRIVE]
-        with subprocess.Popen(cmd + ["worktree", "s1", "1", "--repo", self.root], stdin=subprocess.PIPE,
+        with subprocess.Popen([BINARY, "claim", "s1", "1"], cwd=self.root, stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=ENV) as create:
             try:
                 deadline = time.monotonic() + 10
@@ -134,31 +134,31 @@ class DriveTest(RunRepo):
     def test_worktree_refuses_when_all_implementers_are_busy(self):
         self.write(".claude/workflow.json", json.dumps(dict(SETTINGS, implementers=1)), commit=True)
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
-        self.ok("worktree", "s1", "1")
-        self.assertNotIn("start 2:", self.ok("next", "s1"))
-        self.assertNotEqual(self.drive("worktree", "s1", "2").returncode, 0)
+        self.jig_ok("claim", "s1", "1")
+        self.assertNotIn("start 2:", self.jig_ok("next", "s1"))
+        self.assertNotEqual(self.jig("claim", "s1", "2").returncode, 0)
         self.assertEqual(self.state()["tickets"]["2"]["status"], "pending")
         self.assertFalse(os.path.exists(os.path.join(self.worktrees, "s1-2")))
 
     def test_next_respects_blockers_overlap_and_the_cap(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.assertEqual(git("rev-parse", "claude/s1", cwd=self.root), git("rev-parse", "main", cwd=self.root))
-        out = self.ok("next", "s1")
+        out = self.jig_ok("next", "s1")
         self.assertEqual(re.findall(r"^start (\d+)", out, re.M), ["1", "2"])
-        self.ok("worktree", "s1", "2")
-        out = self.ok("next", "s1")
+        self.jig_ok("claim", "s1", "2")
+        out = self.jig_ok("next", "s1")
         self.assertEqual(re.findall(r"^start (\d+)", out, re.M), ["1"])
-        self.assertNotEqual(self.drive("worktree", "s1", "3").returncode, 0)
-        self.assertNotEqual(self.drive("worktree", "s1", "4").returncode, 0)
+        self.assertNotEqual(self.jig("claim", "s1", "3").returncode, 0)
+        self.assertNotEqual(self.jig("claim", "s1", "4").returncode, 0)
 
     def test_a_ticket_with_no_areas_runs_alone(self):
         tickets = [{"id": "1", "title": "a"}, {"id": "2", "title": "b", "touches": ["x"]}]
         self.ok("start", "s1", "--tickets", self.write("t.json", json.dumps(tickets)), "--base", "main")
-        self.assertEqual(re.findall(r"^start (\d+)", self.ok("next", "s1"), re.M), ["1"])
+        self.assertEqual(re.findall(r"^start (\d+)", self.jig_ok("next", "s1"), re.M), ["1"])
 
     def test_worktree_is_cut_from_the_integration_tip_and_set_up(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
-        self.ok("worktree", "s1", "1")
+        self.jig_ok("claim", "s1", "1")
         t = self.state()["tickets"]["1"]
         with open(os.path.join(t["worktree"], "setup-ran")) as f:
             self.assertEqual(f.read().strip(), self.root)
@@ -174,44 +174,44 @@ class DriveTest(RunRepo):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         wt = self.started_ticket("1")
         self.write("src/t1b.py", "y = 2\n", base=wt, commit=True)
-        r = self.drive("merge", "s1", "1")
+        r = self.jig("merge", "s1", "1")
         self.assertEqual(r.returncode, 3)
         self.assertIn("--approved", r.stderr)
         self.assertEqual(self.state()["tickets"]["1"]["status"], "pass")
-        self.ok("merge", "s1", "1", "--approved")
+        self.jig_ok("merge", "s1", "1", "--approved")
         log = git("log", "--format=%s", "claude/s1", cwd=self.root).splitlines()
         self.assertEqual(log, ["Model (#1)", "change .gitignore", "change .claude/workflow.json"])
         t = self.state()["tickets"]["1"]
         self.assertEqual(t["merged"], git("rev-parse", "claude/s1", cwd=self.root))
-        self.assertIn("start 4", self.ok("next", "s1"))
+        self.assertIn("start 4", self.jig_ok("next", "s1"))
         self.assertFalse(os.path.exists(os.path.join(self.runs, "s1-decisions.md")))
 
     def test_level_1_merges_without_asking_and_logs_the_decision(self):
         self.write(".claude/workflow-runs/grades.md", "**Current autonomy level: 1.**\n")
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.started_ticket("1")
-        self.ok("merge", "s1", "1")
+        self.jig_ok("merge", "s1", "1")
         with open(os.path.join(self.runs, "s1-decisions.md")) as f:
             self.assertIn("passed the merge checkpoint without asking: merge 1. Why: autonomy level 1", f.read())
         self.assertEqual(self.ok("gate", "s1", "pr-ready", "--what", "x").strip(), "wait")
 
     def test_issues_twice_then_blocked_and_dependents_leave_the_frontier(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
-        self.ok("worktree", "s1", "1")
+        self.jig_ok("claim", "s1", "1")
         issues = self.write("r.md", "AC 2 unmet\nISSUES\n")
-        self.ok("report", "s1", "1", issues)
-        self.ok("report", "s1", "1", issues)
+        self.jig_ok("report", "s1", "1", issues)
+        self.jig_ok("report", "s1", "1", issues)
         self.assertEqual(self.state()["tickets"]["1"]["status"], "issues")
-        self.ok("report", "s1", "1", issues)
+        self.jig_ok("report", "s1", "1", issues)
         self.assertEqual(self.state()["tickets"]["1"]["status"], "blocked")
-        out = self.ok("next", "s1")
+        out = self.jig_ok("next", "s1")
         self.assertIn("blocked by a blocked ticket: 4", out)
         self.assertNotIn("start 4", out)
 
     def test_a_report_without_a_result_line_is_blocked(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
-        self.ok("worktree", "s1", "2")
-        self.ok("report", "s1", "2", self.write("r.md", "All done, I think.\n"))
+        self.jig_ok("claim", "s1", "2")
+        self.jig_ok("report", "s1", "2", self.write("r.md", "All done, I think.\n"))
         self.assertIn("not PASS, ISSUES or BLOCKED", self.state()["tickets"]["2"]["blockedWhy"])
 
     def test_a_conflict_asks_for_a_merger_and_leaves_the_integration_branch_clean(self):
@@ -219,19 +219,19 @@ class DriveTest(RunRepo):
         self.ok("start", "s1", "--tickets", self.write("t.json", json.dumps(tickets)), "--base", "main")
         self.started_ticket("1", "one\n", rel="shared.txt")
         self.started_ticket("2", "two\n", rel="shared.txt")
-        self.ok("merge", "s1", "1", "--approved")
-        r = self.drive("merge", "s1", "2", "--approved")
+        self.jig_ok("merge", "s1", "1", "--approved")
+        r = self.jig("merge", "s1", "2", "--approved")
         self.assertEqual(r.returncode, 2)
         self.assertIn("merger needed", r.stderr)
         integ = self.state()["worktree"]
         self.assertEqual(git("status", "--porcelain", cwd=integ), "")
-        self.assertIn("merger needed: 2", self.ok("next", "s1"))
+        self.assertIn("merger needed: 2", self.jig_ok("next", "s1"))
 
     def test_failing_checks_after_a_merge_undo_it(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.started_ticket("1", "bad\n", rel="broken")
         before = git("rev-parse", "claude/s1", cwd=self.root)
-        r = self.drive("merge", "s1", "1", "--approved")
+        r = self.jig("merge", "s1", "1", "--approved")
         self.assertEqual(r.returncode, 1)
         self.assertIn("merge was undone", r.stderr)
         self.assertEqual(git("rev-parse", "claude/s1", cwd=self.root), before)
@@ -243,7 +243,7 @@ class DriveTest(RunRepo):
         self.assertNotEqual(self.drive("skip", "s1", "explore", "--reason", " ").returncode, 0)
         self.ok("skip", "s1", "explore", "--reason", "tickets name the code")
         self.ok("decide", "s1", "kept the auto-match", "--why", "the developer asked")
-        out = self.ok("status", "s1")
+        out = self.jig_ok("status", "s1", "--spec")
         self.assertIn("[skipped] explore, step 2: exploration subagent (optional): tickets name the code", out)
         self.assertIn("[pending] grade", out)
         self.assertIn("[pending] retro, step 10: the retro", out)
@@ -252,17 +252,17 @@ class DriveTest(RunRepo):
     def test_stage_a_ends_when_every_ticket_is_merged_or_blocked(self):
         tickets = [{"id": "1", "title": "a", "touches": ["a"]}, {"id": "2", "title": "b", "blockedBy": ["1"]}]
         self.ok("start", "s1", "--tickets", self.write("t.json", json.dumps(tickets)), "--base", "main")
-        self.assertNotIn("stage A over", self.ok("next", "s1"))
-        self.ok("worktree", "s1", "1")
-        self.ok("report", "s1", "1", self.write("r.md", "BLOCKED\n"))
-        out = self.ok("next", "s1")
+        self.assertNotIn("stage A over", self.jig_ok("next", "s1"))
+        self.jig_ok("claim", "s1", "1")
+        self.jig_ok("report", "s1", "1", self.write("r.md", "BLOCKED\n"))
+        out = self.jig_ok("next", "s1")
         self.assertIn("stage A over", out)
         self.assertIn("fresh session", out)
 
     def test_cleanup_removes_worktrees_and_keeps_branches(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         wt = self.started_ticket("1")
-        self.ok("merge", "s1", "1", "--approved")
+        self.jig_ok("merge", "s1", "1", "--approved")
         self.ok("done", "s1", "grade")
         os.remove(os.path.join(wt, "setup-ran"))
         self.ok("cleanup", "s1")
@@ -283,9 +283,9 @@ class DriveTest(RunRepo):
         self.started_ticket("2", rel="src/form/a.py")
         self.assertEqual([t["status"] for t in self.state()["tickets"].values()][:2], ["pass", "pass"])
         # Both slots are free, but 3 overlaps 2 (still unmerged) and 4 waits for 1.
-        self.assertEqual(re.findall(r"^start (\d+)", self.ok("next", "s1"), re.M), [])
-        self.ok("merge", "s1", "1", "--approved")
-        self.assertEqual(re.findall(r"^start (\d+)", self.ok("next", "s1"), re.M), ["4"])
+        self.assertEqual(re.findall(r"^start (\d+)", self.jig_ok("next", "s1"), re.M), [])
+        self.jig_ok("merge", "s1", "1", "--approved")
+        self.assertEqual(re.findall(r"^start (\d+)", self.jig_ok("next", "s1"), re.M), ["4"])
 
     def test_tickets_check_warns_about_missing_and_empty_touches(self):
         self.write("src/model/m.py", "", commit=True)
@@ -345,7 +345,7 @@ Skill: implement-spec
         self.ok("note", "s1", "ships", "run the migration in production")
         self.assertNotEqual(self.drive("note", "s1", "lunch", "x").returncode, 0)
         self.assertNotEqual(self.drive("note", "s1", "open", " ").returncode, 0)
-        out = self.ok("status", "s1")
+        out = self.jig_ok("status", "s1", "--spec")
         self.assertIn("Draft PR:\n  - https://example.test/pr/1", out)
         self.assertIn("Ships with:\n  - run the migration in production", out)
         self.assertNotIn("Open items", out)
@@ -392,7 +392,7 @@ class RetroLeversTest(RunRepo):
 
     def test_a_red_run_must_fail_and_report_warns_without_one_before_the_code(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
-        self.ok("worktree", "s1", "1")
+        self.jig_ok("claim", "s1", "1")
         wt = self.state()["tickets"]["1"]["worktree"]
         r = self.drive("red", "s1", "1", "--", "true")
         self.assertEqual(r.returncode, 1)
@@ -400,18 +400,18 @@ class RetroLeversTest(RunRepo):
         self.write("tests/test_model.py", "assert False\n", base=wt, commit=True)
         self.ok("red", "s1", "1", "--", "false")
         self.write("src/model.py", "x = 1\n", base=wt, commit=True)
-        out = self.ok("report", "s1", "1", self.write("r1.md", "**PASS**\n"))
+        out = self.jig_ok("report", "s1", "1", self.write("r1.md", "**PASS**\n"))
         self.assertNotIn("no red run", out)
-        self.ok("worktree", "s1", "2")
+        self.jig_ok("claim", "s1", "2")
         wt2 = self.state()["tickets"]["2"]["worktree"]
         self.write("src/form.py", "x = 1\n", base=wt2, commit=True)
         self.ok("red", "s1", "2", "--", "false")
-        out = self.ok("report", "s1", "2", self.write("r2.md", "**PASS**\n"))
+        out = self.jig_ok("report", "s1", "2", self.write("r2.md", "**PASS**\n"))
         self.assertIn("warning: no red run before the code changed", out)
 
     def test_red_ignores_test_runner_and_package_config_but_not_source(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
-        self.ok("worktree", "s1", "1")
+        self.jig_ok("claim", "s1", "1")
         wt = self.state()["tickets"]["1"]["worktree"]
         for rel in ("package.json", "pnpm-workspace.yaml", "tsconfig.json", "vitest.config.ts",
                     "packages/a/package.json", "packages/a/tsconfig.build.json", "pyproject.toml", "conftest.py"):
@@ -426,9 +426,9 @@ class RetroLeversTest(RunRepo):
 
     def test_report_and_keep_copy_records_into_the_runs_folder(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
-        self.ok("worktree", "s1", "1")
+        self.jig_ok("claim", "s1", "1")
         elsewhere = tempfile.mkdtemp(dir=self.root)
-        self.ok("report", "s1", "1", self.write("report.md", "**PASS**\n", base=elsewhere))
+        self.jig_ok("report", "s1", "1", self.write("report.md", "**PASS**\n", base=elsewhere))
         kept = os.path.join(self.runs, "s1-1-report.md")
         self.assertTrue(os.path.exists(kept))
         self.assertEqual(self.state()["tickets"]["1"]["report"], kept)
@@ -457,18 +457,18 @@ class SpeedupsTest(RunRepo):
     def test_checks_skip_a_tree_that_already_passed_and_rerun_on_any_change(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.started_ticket("1")
-        self.assertNotIn("already passed", self.ok("checks", "s1", "1"))
-        self.assertIn("already passed", self.ok("checks", "s1", "1"))
-        self.assertIn("already passed", self.ok("merge", "s1", "1", "--approved"))
-        self.assertIn("already passed", self.ok("checks", "s1"))
+        self.assertNotIn("already passed", self.jig_ok("checks", "s1", "1"))
+        self.assertIn("already passed", self.jig_ok("checks", "s1", "1"))
+        self.assertIn("already passed", self.jig_ok("merge", "s1", "1", "--approved"))
+        self.assertIn("already passed", self.jig_ok("checks", "s1"))
         integ = self.state()["worktree"]
         self.write("broken", "x\n", base=integ)
-        r = self.drive("checks", "s1")
+        r = self.jig("checks", "s1")
         self.assertEqual(r.returncode, 1, "an uncommitted change is checked, not skipped")
         git("add", "broken", cwd=integ)
         git("commit", "-q", "-m", "break", cwd=integ)
-        self.assertEqual(self.drive("checks", "s1").returncode, 1, "a failing tree is never recorded as passed")
-        self.assertEqual(self.drive("checks", "s1").returncode, 1)
+        self.assertEqual(self.jig("checks", "s1").returncode, 1, "a failing tree is never recorded as passed")
+        self.assertEqual(self.jig("checks", "s1").returncode, 1)
 
     def test_tickets_check_warns_about_bare_shared_folders_and_index_files(self):
         for rel in ("tests/test_a.py", "docs/a.md", "README.md", "GLOSSARY.md", "src/a.py"):
@@ -489,11 +489,11 @@ class SpeedupsTest(RunRepo):
                    {"id": "4", "title": "d", "touches": ["a/x.py"]}]
         self.ok("start", "s1", "--tickets", self.write("t.json", json.dumps(tickets)), "--base", "main")
         self.write(".claude/workflow.json", json.dumps(dict(SETTINGS, implementers=4)), commit=True)
-        self.assertEqual(re.findall(r"^start (\d+)", self.ok("next", "s1"), re.M), ["1", "2", "3"])
+        self.assertEqual(re.findall(r"^start (\d+)", self.jig_ok("next", "s1"), re.M), ["1", "2", "3"])
         self.started_ticket("1", "one\n", rel="README.md")
         self.started_ticket("2", "two\n", rel="README.md")
-        self.ok("merge", "s1", "1", "--approved")
-        r = self.drive("merge", "s1", "2", "--approved")
+        self.jig_ok("merge", "s1", "1", "--approved")
+        r = self.jig("merge", "s1", "2", "--approved")
         self.assertEqual(r.returncode, 2)
         self.assertIn("merger needed for 2 in README.md", r.stderr)
 
@@ -501,7 +501,7 @@ class SpeedupsTest(RunRepo):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.started_ticket("1")
         self.started_ticket("2", rel="src/form/a.py")
-        self.ok("merge", "s1", "1", "--approved")
+        self.jig_ok("merge", "s1", "1", "--approved")
         self.ok("done", "s1", "grade")
         out = self.ok("cleanup", "s1", "--branches")
         branches = git("branch", "--list", "claude/*", "--format=%(refname:short)", cwd=self.root).split()
@@ -515,7 +515,7 @@ class SpeedupsTest(RunRepo):
     def test_cleanup_branches_deletes_a_squash_merged_integration_branch_after_main_moves_on(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.started_ticket("1")
-        self.ok("merge", "s1", "1", "--approved")
+        self.jig_ok("merge", "s1", "1", "--approved")
         self.ok("done", "s1", "grade")
         git("merge", "-q", "--squash", "claude/s1", cwd=self.root)
         git("commit", "-q", "-m", "Squashed PR", cwd=self.root)
@@ -566,7 +566,7 @@ class DiagramTest(RunRepo):
         for page in (plan_page, proof_page):
             self.assertIn(f"Show the developer: {page}" if os.path.exists(page) else "can't draw the diagram page", out)
         self.ok("diagram", "s1", "plan", self.graph("current.json"), self.graph("after-mismatch.json"), "--ticket", "1")
-        r = self.drive("merge", "s1", "1")
+        r = self.jig("merge", "s1", "1")
         self.assertEqual(r.returncode, 3, r.stderr)
         shown = proof_page if os.path.exists(proof_page) else os.path.join(self.runs, "s1-1-pr.md")
         self.assertIn(shown, r.stderr)
@@ -577,18 +577,18 @@ class DiagramTest(RunRepo):
         wt = self.started_ticket("1")
         self.plan()
         before = git("rev-parse", "claude/s1", cwd=self.root)
-        self.assertNotEqual(self.drive("merge", "s1", "1").returncode, 0, "no proof yet")
+        self.assertNotEqual(self.jig("merge", "s1", "1").returncode, 0, "no proof yet")
         r = self.proof("after-mismatch.json")
         self.assertEqual(r.returncode, 1)
         self.assertIn("changed edge Start -> Finish: mark removed, now unchanged", r.stdout)
         for args in (("merge", "s1", "1"), ("merge", "s1", "1", "--approved"), ("checks", "s1", "1")):
-            r = self.drive(*args)
+            r = self.jig(*args)
             self.assertEqual(r.returncode, 1, args)
             self.assertIn("proof diagram doesn't match the plan diagram", r.stderr + r.stdout)
         self.assertEqual(git("rev-parse", "claude/s1", cwd=self.root), before)
         self.assertEqual(self.proof("after-match.json").returncode, 0)
-        self.ok("checks", "s1", "1")
-        self.ok("merge", "s1", "1")
+        self.jig_ok("checks", "s1", "1")
+        self.jig_ok("merge", "s1", "1")
         self.assertNotEqual(git("rev-parse", "claude/s1", cwd=self.root), before)
         self.assertTrue(os.path.isdir(wt))
 
@@ -603,7 +603,7 @@ class DiagramTest(RunRepo):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.started_ticket("1")
         self.plan()
-        r = self.drive("checks", "s1", "1")
+        r = self.jig("checks", "s1", "1")
         self.assertEqual(r.returncode, 1)
         self.assertIn("fix the code, or agree a new plan diagram with the developer", r.stderr + r.stdout)
 
@@ -618,17 +618,17 @@ class DiagramTest(RunRepo):
         self.assertTrue(os.path.exists(os.path.join(self.runs, "s1-1-pr.md")))
         self.plan()
         self.assertFalse(os.path.exists(os.path.join(self.runs, "s1-1-pr.md")))
-        r = self.drive("merge", "s1", "1", "--approved")
+        r = self.jig("merge", "s1", "1", "--approved")
         self.assertEqual(r.returncode, 1)
         self.assertIn("proof diagram doesn't match the plan diagram", r.stderr)
 
     def issues_ticket(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
-        self.ok("worktree", "s1", "1")
+        self.jig_ok("claim", "s1", "1")
         self.write("src/t1.py", "x = 1\n", base=self.state()["tickets"]["1"]["worktree"], commit=True)
         self.plan()
         self.assertEqual(self.proof("after-mismatch.json").returncode, 1)
-        self.ok("report", "s1", "1", self.write("r1.md", "proof differs by a node name\n\nISSUES\n"))
+        self.jig_ok("report", "s1", "1", self.write("r1.md", "proof differs by a node name\n\nISSUES\n"))
 
     def replan(self):
         return self.ok("diagram", "s1", "plan", self.graph("current.json"), self.graph("after-mismatch.json"),
@@ -636,12 +636,12 @@ class DiagramTest(RunRepo):
 
     def test_an_issues_report_on_the_diagram_alone_merges_on_a_re_recorded_plan(self):
         self.issues_ticket()
-        r = self.drive("merge", "s1", "1", "--approved", "--replanned")
+        r = self.jig("merge", "s1", "1", "--approved", "--replanned")
         self.assertEqual(r.returncode, 1)
         self.assertIn("no plan diagram re-recorded since its report", r.stderr)
         self.assertIn("--replanned", self.replan())
-        self.assertEqual(self.drive("merge", "s1", "1", "--approved").returncode, 1, "ISSUES needs --replanned")
-        self.ok("merge", "s1", "1", "--approved", "--replanned")
+        self.assertEqual(self.jig("merge", "s1", "1", "--approved").returncode, 1, "ISSUES needs --replanned")
+        self.jig_ok("merge", "s1", "1", "--approved", "--replanned")
         self.assertEqual(self.state()["tickets"]["1"]["status"], "merged")
         with open(os.path.join(self.runs, "s1-decisions.md")) as f:
             self.assertIn("merged ticket 1 on its re-recorded plan diagram", f.read())
@@ -649,15 +649,15 @@ class DiagramTest(RunRepo):
     def test_a_report_after_the_new_plan_needs_its_own_pass(self):
         self.issues_ticket()
         self.replan()
-        self.ok("report", "s1", "1", self.write("r2.md", "a test still fails\n\nISSUES\n"))
-        r = self.drive("merge", "s1", "1", "--approved", "--replanned")
+        self.jig_ok("report", "s1", "1", self.write("r2.md", "a test still fails\n\nISSUES\n"))
+        r = self.jig("merge", "s1", "1", "--approved", "--replanned")
         self.assertEqual(r.returncode, 1)
         self.assertIn("no plan diagram re-recorded since its report", r.stderr)
 
     def test_a_ticket_without_a_plan_diagram_merges_as_before(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         self.started_ticket("1")
-        self.ok("merge", "s1", "1", "--approved")
+        self.jig_ok("merge", "s1", "1", "--approved")
 
     def test_a_match_writes_the_pr_section_from_the_template(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
@@ -745,7 +745,7 @@ class CertifyTest(RunRepo):
     def test_a_ticket_whose_checks_need_an_untracked_file_is_not_certified(self):
         wt = self.use_checks("test ! -e broken && { test ! -e src/t1.py || test -e needed; }")
         self.write("needed", "local\n", base=wt)
-        r = self.drive("checks", "s1", "1")
+        r = self.jig("checks", "s1", "1")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("worktreeSetup", r.stdout, "a missing setup step is named as a possible cause")
         self.assertEqual(self.push(wt), "deny")
@@ -754,19 +754,19 @@ class CertifyTest(RunRepo):
     def test_a_ticket_with_an_unrelated_untracked_file_is_certified(self):
         wt = self.use_checks("test ! -e broken && test -e .gitignore")
         self.write("notes.md", "local\n", base=wt)
-        self.ok("checks", "s1", "1")
+        self.jig_ok("checks", "s1", "1")
         self.assertIsNone(self.push(wt))
         self.assertEqual(self.status(wt), "?? notes.md", "user files and the index are left untouched")
 
     def test_a_failure_after_a_pass_on_the_same_tree_withdraws_the_pass(self):
         wt = self.use_checks("test ! -e broken && test ! -e flag", ignore="flag")
-        self.ok("checks", "s1", "1")
+        self.jig_ok("checks", "s1", "1")
         self.assertIsNone(self.push(wt))
         self.write("flag", "x\n", base=wt)
         failed = subprocess.run([sys.executable, self.CHECKS_PY, wt], capture_output=True, text=True, env=ENV)
         self.assertEqual(failed.returncode, 1, failed.stdout + failed.stderr)
         self.assertEqual(self.push(wt), "deny", "stale evidence no longer authorizes the tree")
-        r = self.drive("checks", "s1", "1")
+        r = self.jig("checks", "s1", "1")
         self.assertNotIn("already passed", r.stdout, "a tree that failed since is checked again, not skipped")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertEqual(self.push(wt), "deny")
@@ -777,7 +777,7 @@ class CertifyTest(RunRepo):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
         wt = self.started_ticket("1")
         self.write("notes.md", "local\n", base=wt)
-        r = self.drive("checks", "s1", "1")
+        r = self.jig("checks", "s1", "1")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("worktreeSetup failed", r.stdout)
         self.assertNotIn("left out of the commit", r.stdout)
@@ -790,14 +790,14 @@ class CertifyTest(RunRepo):
 
     def test_a_tree_that_failed_in_the_run_is_not_skipped_once_trimmed_from_the_failed_list(self):
         wt = self.use_checks("test ! -e broken && test ! -e flag", ignore="flag")
-        self.ok("checks", "s1", "1")
+        self.jig_ok("checks", "s1", "1")
         tree = git("rev-parse", "HEAD^{tree}", cwd=wt)
         self.write("flag", "x\n", base=wt)
         subprocess.run([sys.executable, self.CHECKS_PY, wt], capture_output=True, env=ENV)
-        self.assertEqual(self.drive("checks", "s1", "1").returncode, 1)
+        self.assertEqual(self.jig("checks", "s1", "1").returncode, 1)
         self.assertNotIn(tree, self.state()["passedTrees"])
         os.remove(git("rev-parse", "--path-format=absolute", "--git-path", "workflow-checks-failed", cwd=wt))
-        r = self.drive("checks", "s1", "1")
+        r = self.jig("checks", "s1", "1")
         self.assertNotIn("already passed", r.stdout)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertEqual(self.push(wt), "deny")
@@ -834,37 +834,37 @@ class BootstrapTest(RunRepo):
         self.assertIn("skipped the base checks once", self.decisions())
         self.assertIn("3 now blocked by bootstrap ticket 1", self.decisions())
         self.assertEqual(self.state()["tickets"]["3"]["blockedBy"], ["2", "1"])
-        self.assertEqual(re.findall(r"^start (\d+)", self.ok("next", "s1"), re.M), ["1"])
+        self.assertEqual(re.findall(r"^start (\d+)", self.jig_ok("next", "s1"), re.M), ["1"])
         self.assertFalse(os.path.exists(os.path.join(self.integ, "setup-ran")))
-        self.ok("worktree", "s1", "1")
+        self.jig_ok("claim", "s1", "1")
         wt = self.state()["tickets"]["1"]["worktree"]
         self.assertFalse(os.path.exists(os.path.join(wt, "setup-ran")))
-        self.assertEqual(self.drive("checks", "s1", "1").returncode, 1)
+        self.assertEqual(self.jig("checks", "s1", "1").returncode, 1)
         check = self.write("check", "#!/bin/sh\ntest -e setup-ran\n", base=wt)
         os.chmod(check, 0o755)
         git("add", "check", cwd=wt)
         git("commit", "-q", "-m", "check", cwd=wt)
         self.write("setup-ran", "by hand\n", base=wt)
-        self.ok("checks", "s1", "1")
-        self.ok("report", "s1", "1", self.write("r.md", "PASS\n"))
-        self.ok("merge", "s1", "1", "--approved")
+        self.jig_ok("checks", "s1", "1")
+        self.jig_ok("report", "s1", "1", self.write("r.md", "PASS\n"))
+        self.jig_ok("merge", "s1", "1", "--approved")
         with open(os.path.join(self.integ, "setup-ran")) as f:
             self.assertEqual(f.read().strip(), self.root)
-        self.ok("worktree", "s1", "2")
+        self.jig_ok("claim", "s1", "2")
         self.assertTrue(os.path.exists(os.path.join(self.state()["tickets"]["2"]["worktree"], "setup-ran")))
 
     def test_the_bootstrap_tickets_tracked_tree_is_checked_without_worktree_setup(self):
         self.write(".claude/workflow.json", json.dumps(dict(SETTINGS, checks="./check", worktreeSetup="exit 3")),
                    commit=True)
         self.ok("start", "s1", "--tickets", self.scaffold, "--base", "main", "--bootstrap", "1")
-        self.ok("worktree", "s1", "1")
+        self.jig_ok("claim", "s1", "1")
         wt = self.state()["tickets"]["1"]["worktree"]
         check = self.write("check", "#!/bin/sh\ntrue\n", base=wt)
         os.chmod(check, 0o755)
         git("add", "check", cwd=wt)
         git("commit", "-q", "-m", "check", cwd=wt)
         self.write("notes.md", "local\n", base=wt)
-        self.ok("checks", "s1", "1")
+        self.jig_ok("checks", "s1", "1")
 
     def test_bootstrap_is_refused_when_the_base_already_passes(self):
         self.write(".claude/workflow.json", json.dumps(SETTINGS), commit=True)

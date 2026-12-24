@@ -6,6 +6,8 @@
     "'/home/me/my jig/jig' implement 7 --say \"It's fine\nCarry on\"",
     "jig implement 7 --say 'Don'\"'\"'t rename it'",
     "jig advance 7 build --approved",
+    "jig advance 7 --check",
+    "~/.jig/bin/jig advance 7 plan --reopen",
     "git push",
     "git push -u origin claude/7",
     "git -C /work/tree push --force-with-lease origin claude/7",

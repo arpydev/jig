@@ -85,7 +85,7 @@ class Recovery(test_claim.ClaimRepo):
         self.start()
         self.crash(DIE)
         self.assertIn("claim", self.ticket())
-        self.ok("worktree", "s1", "1")
+        self.jig_ok("claim", "s1", "1")
         self.assertEqual(self.ticket()["status"], "running")
         self.assertNotIn("claim", self.ticket())
 
@@ -98,7 +98,7 @@ class Recovery(test_claim.ClaimRepo):
         self.start()
         self.crash(f'"{GIT}" "$@"\n{DIE}')
         inode = os.stat(self.path()).st_ino
-        self.assertIn("start 1:", self.ok("next", "s1"))
+        self.assertIn("start 1:", self.jig_ok("next", "s1"))
         out = self.recovered()
         self.assertIn("reused the worktree an interrupted claim left", out)
         self.assertNotIn("has moved on", out)

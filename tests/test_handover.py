@@ -28,7 +28,6 @@ MEETS_4 = ('#!/bin/sh\nif [ "$2" -le 4 ]; then echo old; exit 0; fi\n'
 class Installed(test_switch.Switch):
     def setUp(self):
         super().setUp()
-        self.program = os.path.join(self.home, ".jig", "bin", "jig")
         self.env["CLAUDECODE"] = "1"
         self.env.pop("CODEX_THREAD_ID", None)
 
@@ -59,7 +58,7 @@ class Scheduling(Installed):
                 test_drive.SETTINGS, runData="data", implementers=case["implementers"], worktreeSetup="")))
             tickets = {tid: dict(blank, **t) for tid, t in case["tickets"].items()}
             self.save(f"c{n}", dict(base, tickets=tickets))
-            printed = self.ok("next", f"c{n}")
+            printed = self.jig_ok("next", f"c{n}")
             with self.subTest(case["name"]):
                 self.assertEqual(re.findall(r"^start (\S+):", printed, re.M), case["start"])
                 self.assertEqual(re.findall(r"^blocked by a blocked ticket: (\S+)", printed, re.M), case["stuck"])
@@ -68,7 +67,7 @@ class Scheduling(Installed):
                     run = f"c{n}-{tid}"
                     git("branch", f"int-{run}", cwd=self.root)
                     self.save(run, dict(base, branch=f"int-{run}", tickets=tickets))
-                    r = self.drive("worktree", run, tid)
+                    r = self.jig("claim", run, tid)
                     why = test_schedule.refusal(tid, case["refused"].get(tid))
                     self.assertEqual((r.returncode, r.stderr), (1, why + "\n") if why else (0, ""))
 
@@ -78,27 +77,28 @@ class Scheduling(Installed):
         for name in sorted(os.listdir(os.path.join(test_switch.FIXTURES, "printed"))):
             with self.subTest(name):
                 command, run = name.removesuffix(".txt").split("-")
-                self.assertEqual(self.ok(command, run), self.recorded(f"printed/{name}"))
+                flags = ["--spec"] if command == "status" else []
+                self.assertEqual(self.jig_ok(command, run, *flags), self.recorded(f"printed/{name}"))
 
     def test_next_names_the_step_that_is_really_next(self):
         bench.setup_repo(self.root)
         self.assertIn("at e2e (step 7: the full end-to-end suite on the integration branch)",
-                      self.ok("next", "benchreviewed"))
-        self.assertIn("for run benchreviewed at e2e", self.ok("brief", "benchreviewed"))
+                      self.jig_ok("next", "benchreviewed"))
+        self.assertIn("for run benchreviewed at e2e", self.jig_ok("brief", "benchreviewed"))
 
     def test_a_blocked_report_names_the_tickets_behind_it(self):
         self.start()
-        self.ok("worktree", "s1", "1")
-        out = self.ok("report", "s1", "1", self.write("r.md", "BLOCKED\n"))
+        self.jig_ok("claim", "s1", "1")
+        out = self.jig_ok("report", "s1", "1", self.write("r.md", "BLOCKED\n"))
         self.assertIn("Also stuck behind it: 4", out)
 
     def test_a_ticket_run_of_the_same_name_does_not_get_in_the_drivers_way(self):
         self.start(run="7")
         self.write("data/runs/7-implement.json", json.dumps({"phase": "build", "sessions": []}))
-        self.assertIn("claude/7", self.ok("status", "7"))
-        self.assertIn("run 7 at tickets", self.ok("brief", "7"))
-        self.ok("worktree", "7", "1")
-        self.assertIn("Also stuck behind it: 4", self.ok("report", "7", "1", self.write("r.md", "BLOCKED\n")))
+        self.assertIn("claude/7", self.jig_ok("status", "7", "--spec"))
+        self.assertIn("run 7 at tickets", self.jig_ok("brief", "7"))
+        self.jig_ok("claim", "7", "1")
+        self.assertIn("Also stuck behind it: 4", self.jig_ok("report", "7", "1", self.write("r.md", "BLOCKED\n")))
 
 
 class Joining(Installed):
@@ -123,10 +123,10 @@ class Interrupted(Installed):
                 self.start(run=run)
                 state = os.path.join(self.runs, f"{run}-state.json")
                 path = f'{self.with_git(fault)["PATH"]}'
-                self.script("implement-spec", "drive.py", "worktree", run, "1", PATH=path)
+                subprocess.run([self.program, "claim", run, "1"], cwd=self.root, env=dict(self.env, PATH=path), capture_output=True)
                 left = json.loads(self.saved(state))["tickets"]["1"]
                 self.assertEqual((left["status"], "claim" in left), ("pending", True))
-                out = self.ok("worktree", run, "1")
+                out = self.jig_ok("claim", run, "1")
                 self.assertIn(says, out)
                 ticket = json.loads(self.saved(state))["tickets"]["1"]
                 self.assertEqual((ticket["status"], "claim" in ticket), ("running", False))
@@ -134,8 +134,7 @@ class Interrupted(Installed):
 
 
 class WithoutTheProgram(Installed):
-    SPEC = (("join", "s1"), ("next", "s1"), ("worktree", "s1", "1"), ("status", "s1"), ("brief", "s1"),
-            ("report", "s1", "1", "r.md"), ("checks", "s1"), ("checks", "s1", "1"), ("merge", "s1", "1", "--approved"))
+    SPEC = (("join", "s1"),)
 
     def stops(self, call, *args, says):
         r = call(*args)
@@ -149,8 +148,7 @@ class WithoutTheProgram(Installed):
                 self.stops(self.drive, *args, says=says)
         with self.subTest("start"):
             self.stops(self.drive, "start", "s2", "--tickets", self.tickets, "--base", "main", says=says)
-            for args in (("start", "7"), ("advance", "7", "plan"), ("reopen", "7", "grill"), ("check", "7")):
-                self.stops(self.stage, *args, says=says)
+            self.stops(self.stage, "start", "7", says=says)
         self.assertEqual(self.state()["tickets"]["1"]["status"], "pending")
         self.assertEqual([name for name in os.listdir(self.runs) if not name.startswith(("s1", "s2-state.lock"))], [])
         self.assertEqual(git("branch", "--list", "claude/s2", cwd=self.root), "")
@@ -175,7 +173,7 @@ class WithoutTheProgram(Installed):
     def test_with_one_that_does_not_run_they_stop(self):
         self.start()
         os.chmod(self.program, 0o644)
-        self.stops(self.drive, "next", "s1", says="none runs at")
+        self.stops(self.drive, "join", "s1", says="none runs at")
 
     def test_a_program_that_wants_more_than_it_has_says_what_an_old_one_says(self):
         for needs, code in (("4", 0), ("999", 2), ("x", 2)):

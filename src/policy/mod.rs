@@ -143,7 +143,7 @@ mod tests {
             decision(
                 &bash(
                     &root,
-                    "python3 ~/.claude/skills/implement/scripts/stage.py check 72"
+                    "python3 ~/.claude/skills/implement/scripts/stage.py stay 72"
                 ),
                 &root
             ),

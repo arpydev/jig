@@ -69,6 +69,12 @@ class Project(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r.stdout
 
+    def jig(self, *args, cwd=None, **env):
+        r = subprocess.run([jig_binary.BINARY, *args], cwd=cwd or self.root, capture_output=True, text=True,
+                           env={**self.env, "JIG_SKILLS": SKILLS, **env}, stdin=subprocess.DEVNULL)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout
+
     def refused(self, script, *args, cwd=None, **env):
         r = self.run_py(script, *args, cwd=cwd, **env)
         self.assertNotEqual(r.returncode, 0, r.stdout)
@@ -122,7 +128,7 @@ class SessionIdentity(Project):
         for session, args, env in self.CASES:
             with self.subTest(session=session):
                 self.assertEqual(self.edit(session)[0], "deny")
-                self.ok(DRIVE, "status", "spec", *args, **env)
+                self.ok(DRIVE, "join", "spec", *args, **env)
                 self.assertIn(session, self.state("spec-state.json")["sessions"])
                 self.assertIsNone(self.edit(session)[0])
 
@@ -136,7 +142,7 @@ class SessionIdentity(Project):
 
     def test_a_session_id_that_cannot_name_a_marker_is_refused(self):
         self.start_spec()
-        for script, args in ((STAGE, ("start", "7")), (DRIVE, ("status", "spec"))):
+        for script, args in ((STAGE, ("start", "7")), (DRIVE, ("join", "spec"))):
             for bad in ("", "../escape"):
                 with self.subTest(script=os.path.basename(script), bad=bad):
                     out = self.refused(script, *args, "--session", bad, CLAUDE_CODE_SESSION_ID="claude")
@@ -151,7 +157,7 @@ class SessionIdentity(Project):
 
     def test_a_red_command_keeps_its_own_session_flag(self):
         self.start_spec("--session", "s1")
-        self.ok(DRIVE, "worktree", "spec", "1", "--session", "s1")
+        self.jig("claim", "spec", "1", JIG_SESSION_ID="s1")
         script = os.path.join(self.top, "echo args.py")
         with open(script, "w") as f:
             f.write("import sys\nprint(sys.argv[1:])\nsys.exit(1)\n")
@@ -183,7 +189,7 @@ class CommandSettings(Project):
     def test_a_spec_run_works_from_the_neutral_layout(self):
         self.put(NEUTRAL)
         self.start_spec("--session", "s1")
-        self.assertIn("start 1", self.ok(DRIVE, "next", "spec", "--session", "s1", cwd=self.linked))
+        self.assertIn("start 1", self.jig("next", "spec", JIG_SESSION_ID="s1", cwd=self.linked))
 
     def test_identical_files_are_no_conflict_and_a_saved_setting_reaches_both(self):
         paths = [self.put(LEGACY), self.put(NEUTRAL)]
@@ -343,13 +349,13 @@ class ClaudeHome(Project):
 
     def test_the_spec_brief_runs_as_printed_from_a_custom_or_default_home(self):
         self.start_spec("--session", "s1")
-        command = self.generated(self.ok(DRIVE, "brief", "spec"), "drive.py")
+        command = self.generated(self.jig("brief", "spec"), "drive.py")
         self.assertIn(self.home, command)
         self.assertIn("session s2 is in run spec", self.sh(command, CLAUDE_CODE_SESSION_ID="s2"))
         self.assertIn(os.path.join(self.home, "projects"), self.read("spec-agents.md"))
         os.rename(self.home, os.path.join(self.top, ".claude"))
         self.env.pop("CLAUDE_HOME")
-        command = self.generated(self.ok(DRIVE, "brief", "spec"), "drive.py")
+        command = self.generated(self.jig("brief", "spec"), "drive.py")
         self.assertEqual(command, "python3 ~/.claude/skills/implement-spec/scripts/drive.py join spec")
         self.sh(command, CLAUDE_CODE_SESSION_ID="s3")
         self.assertIn("`~/.claude/projects/", self.read("spec-agents.md"))
@@ -363,7 +369,8 @@ class ClaudeHome(Project):
         self.ok(installed, "start", "7", "--session", "s1")
         with open(os.path.join(self.runs, "7-handoff.md"), "w") as f:
             f.write("# 7 handoff: next is grill\n\n## Decisions\n\n## Open questions\n")
-        command = self.generated(self.ok(installed, "check", "7"), "stage.py")
+        command = self.generated(self.jig("advance", "7", "--check", JIG_SESSION_ID="s1",
+                                          JIG_SKILLS=os.path.join(self.home, "skills")), "stage.py")
         self.assertIn(self.home, command)
         self.assertIn("grill phase", self.sh(command, JIG_SESSION_ID="s2"))
 

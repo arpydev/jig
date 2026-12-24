@@ -17,14 +17,9 @@ import jig_binary  # noqa: E402
 import test_stage  # noqa: E402
 
 setUpModule = jig_binary.setUpModule
-WAYS = ("jig", "stage.py")
+WAYS = ("jig",)
 ASK = 3
 STAGES = {"grill": "A", "plan": "A", "build": "B", "deploy": "C", "verify": "C", "review": "D", "retro": "D"}
-
-
-def jig(args, session):
-    as_session = [f"JIG_SESSION_ID={session}"] if session else []
-    return ["env", *as_session, jig_binary.BINARY, *args]
 
 
 class Moving(test_stage.StageBase):
@@ -37,8 +32,8 @@ class Moving(test_stage.StageBase):
         self.env["JIG_OVERRIDES_LOG"] = self.log
 
     def advance(self, *args, session="s1", way="jig", **env):
-        """One call to `jig advance`, or to stage.py, with nothing added to it."""
-        command = self.command(args, self.root, session) if way == "stage.py" else jig(["advance", *args], session)
+        """One call to `jig advance`, with nothing added to it."""
+        command = jig_binary.as_session(["advance", *args], session)
         return subprocess.run(command, cwd=self.root, env=dict(self.env, **env), capture_output=True, text=True)
 
     def moves(self, *args, **options):
@@ -90,7 +85,7 @@ class Moving(test_stage.StageBase):
         given = {"with": list(args[2:])} if args[2:] else {}
         given |= {"commit": self.head()} if self.head() else {}
         self.assertEqual(self.state()["checkpoint"], {"phase": args[1], "status": "waiting", **given})
-        gate = subprocess.run(jig(["gate", args[0]], "s1"), cwd=self.root, env=self.env, capture_output=True, text=True)
+        gate = subprocess.run(jig_binary.as_session(["gate", args[0]], "s1"), cwd=self.root, env=self.env, capture_output=True, text=True)
         self.assertEqual((gate.returncode, f"starting the {args[1]} phase" in gate.stdout), (ASK, True), gate.stderr)
 
 
@@ -158,24 +153,24 @@ class Checkpoint(Moving):
         self.assertEqual(self.state()["checkpoint"], {"phase": "build", "status": "waiting"})
 
     def test_a_yes_covers_only_the_commit_the_developer_was_asked_about(self):
-        for way, *yes in (("jig", "7", "build", "--approved"), ("stage.py", "advance", "7", "build")):
-            for saved in ("waiting", "approved"):
-                with self.subTest(way=way, saved=saved):
-                    self.commit()
-                    self.at("plan", ended_sessions=[], checkpoint=None, handoff_time=None)
-                    self.ready("build")
-                    self.waits("plan", "7", "build")
-                    self.save({**self.state(), "checkpoint": {**self.state()["checkpoint"], "status": saved}})
-                    later = self.commit()
-                    r = self.advance(*yes, way=way)
-                    self.assertEqual((r.returncode, r.stdout), (ASK, ""), r.stderr)
-                    self.assertIn("has changed since the developer was asked", r.stderr)
-                    self.assertIn("the plan checkpoint waits for the developer", r.stderr)
-                    state = self.state()
-                    self.assertEqual((state["phase"], state["ended_sessions"]), ("plan", []))
-                    self.assertEqual(state["checkpoint"], {"phase": "build", "status": "waiting", "commit": later})
-                    self.moves(*yes, way=way)
-                    self.assertEqual(self.state()["phase"], "build")
+        yes = ("7", "build", "--approved")
+        for saved in ("waiting", "approved"):
+            with self.subTest(saved=saved):
+                self.commit()
+                self.at("plan", ended_sessions=[], checkpoint=None, handoff_time=None)
+                self.ready("build")
+                self.waits("plan", "7", "build")
+                self.save({**self.state(), "checkpoint": {**self.state()["checkpoint"], "status": saved}})
+                later = self.commit()
+                r = self.advance(*yes)
+                self.assertEqual((r.returncode, r.stdout), (ASK, ""), r.stderr)
+                self.assertIn("has changed since the developer was asked", r.stderr)
+                self.assertIn("the plan checkpoint waits for the developer", r.stderr)
+                state = self.state()
+                self.assertEqual((state["phase"], state["ended_sessions"]), ("plan", []))
+                self.assertEqual(state["checkpoint"], {"phase": "build", "status": "waiting", "commit": later})
+                self.moves(*yes)
+                self.assertEqual(self.state()["phase"], "build")
 
     def test_a_checkpoint_saved_without_its_commit_takes_the_yes_as_before(self):
         self.commit()
@@ -208,37 +203,22 @@ class Checkpoint(Moving):
         self.assertEqual((r.returncode, "has no '**Current autonomy level" in r.stderr), (1, True), r.stderr)
         self.assertEqual(self.state(), before)
 
-    def test_stage_py_brings_the_developers_yes(self):
-        self.at("plan")
-        self.ready("build")
-        self.waits("plan", "7", "build")
-        self.ok("advance", "7", "build")
-        self.assertEqual(self.state()["phase"], "build")
-        self.assertNotIn("checkpoint", self.state())
+class Rules(Moving):
+    """What each rule for leaving a stage answers."""
 
-
-class Same(Moving):
-    """Every rule for leaving a stage answers word for word the same through both."""
-
-    def both_say(self, old, new, code, says):
-        before = self.read(self.state_path)
-        answers = []
-        for way, args in (("jig", new), ("stage.py", old)):
-            self.save(json.loads(before))
-            r = self.advance(*args, way=way)
-            answers.append((r.returncode, r.stdout, r.stderr, self.state()))
-        self.assertEqual(answers[0], answers[1])
-        self.assertEqual(answers[0][0], code, answers[0])
-        self.assertIn(says, answers[0][1] + answers[0][2])
+    def says_so(self, args, code, says):
+        r = self.advance(*args)
+        self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+        self.assertIn(says, r.stdout + r.stderr)
 
     def advances(self, *args, code=1, says):
-        self.both_say(("advance", "7", *args), ("7", *args, "--approved"), code, says)
+        self.says_so(("7", *args, "--approved"), code, says)
 
     def reopens(self, phase, code, says):
-        self.both_say(("reopen", "7", phase), ("7", phase, "--reopen"), code, says)
+        self.says_so(("7", phase, "--reopen"), code, says)
 
     def checks(self, code, says):
-        self.both_say(("check", "7"), ("7", "--check"), code, says)
+        self.says_so(("7", "--check"), code, says)
 
     def test_leaving_the_grill_and_the_plan(self):
         self.ok("start", "7")
@@ -297,9 +277,8 @@ class Same(Moving):
         self.reopens("plan", 0, "7: reopened at the plan phase (stage A)")
 
     def test_a_run_nobody_started(self):
-        for way, args in (("jig", ("8", "plan", "--approved")), ("stage.py", ("advance", "8", "plan"))):
-            r = self.advance(*args, way=way)
-            self.assertEqual((r.returncode, r.stderr), (1, "no run for 8; run `stage.py start 8` first\n"))
+        r = self.advance("8", "plan", "--approved")
+        self.assertEqual((r.returncode, r.stderr), (1, "no run for 8; run `stage.py start 8` first\n"))
 
     def test_wrong_usage(self):
         self.begin()
@@ -359,31 +338,6 @@ class Older(Moving):
                 self.ready(to)
                 self.moves("7", to, *flags)
                 self.assertEqual(self.state()["phase"], to)
-
-
-class OnlyHandsOver(Moving):
-    """stage.py passes its words on, and decides and saves nothing itself."""
-
-    def test_each_old_command_becomes_jig(self):
-        self.begin()
-        folder = os.path.join(self.root, "stand-in")
-        os.makedirs(folder)
-        with open(os.path.join(folder, "jig"), "w") as f:
-            f.write('#!/bin/sh\nshift 2\n[ "$1" = --version ] && exit 0\n'
-                    'printf "%s|" "$JIG_SESSION_ID" "$(pwd)" "$@"\nexit 7\n')
-        os.chmod(os.path.join(folder, "jig"), 0o755)
-        before = self.read(self.state_path)
-        reasons = ("--no-pr", "it's docs", "--skip-diagram", "no Node", "--not-signed-off", "later")
-        for args, passed in ((("advance", "7", "retro", *reasons, "--to", "codex", "--oversized"),
-                              ("7", "retro", "--approved", *reasons, "--to", "codex", "--oversized")),
-                             (("advance", "7", "build"), ("7", "build", "--approved")),
-                             (("reopen", "7", "plan", "--oversized"), ("7", "plan", "--reopen", "--oversized")),
-                             (("check", "7"), ("7", "--check"))):
-            with self.subTest(args=args):
-                r = self.advance(*args, way="stage.py", JIG_BIN_DIR=folder)
-                said = "".join(f"{word}|" for word in ("s1", self.root, "advance", *passed))
-                self.assertEqual((r.returncode, r.stdout, r.stderr), (7, said, ""))
-        self.assertEqual(self.read(self.state_path), before)
 
 
 if __name__ == "__main__":

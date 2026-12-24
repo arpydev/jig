@@ -3,11 +3,13 @@
 The rules are host-neutral, so the tests on them alone build a call from facts, never from a Claude event."""
 import json
 import os
+import subprocess
 import sys
 import unittest
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jig_binary  # noqa: E402
 import test_resolve  # noqa: E402
 
 sys.path.insert(0, test_resolve.HOOKS)
@@ -119,8 +121,8 @@ class SameAnswer(test_resolve.Project):
         for session, over in sessions.items():
             self.save(state)
             self.assertEqual(self.guard_says_over(session), over, session)
-            for command in (("start", "7"), ("knowledge", "7", "src"), ("advance", "7", "deploy"),
-                            ("reopen", "7", "plan"), ("finish", "7")):
+            for command in (("start", "7"), ("knowledge", "7", "src"), ("done", "7", "a layer"),
+                            ("finish", "7")):
                 with self.subTest(session=session, command=command[0]):
                     self.save(state)
                     r = self.run_py(test_resolve.STAGE, *command, "--session", session)
@@ -145,7 +147,7 @@ class SameAnswer(test_resolve.Project):
     def test_they_agree_on_a_state_saved_without_a_stay_list(self):
         self.save({k: v for k, v in STATE.items() if k != "stay"})
         self.assertTrue(self.guard_says_over("over"))
-        for command in (("knowledge", "7", "src"), ("advance", "7", "deploy"), ("finish", "7")):
+        for command in (("knowledge", "7", "src"), ("finish", "7")):
             with self.subTest(command[0]):
                 self.assertIn(OVER, self.refused(test_resolve.STAGE, *command, "--session", "over"))
 
@@ -161,7 +163,10 @@ class SameAnswer(test_resolve.Project):
         os.symlink(test_resolve.CORE, core)
         for stage in (test_resolve.STAGE, os.path.join(core, "skills", "implement", "scripts", "stage.py")):
             with self.subTest(stage=stage):
-                brief = self.ok(stage, "check", "7").split("Brief for the fresh session:\n")[1]
+                skills = os.path.dirname(os.path.dirname(os.path.dirname(stage)))
+                r = subprocess.run([jig_binary.BINARY, "advance", "7", "--check"], cwd=self.root, capture_output=True,
+                                   text=True, env=dict(self.env, JIG_SKILLS=skills, JIG_SESSION_ID="s1"))
+                brief = r.stdout.split("Brief for the fresh session:\n")[1]
                 self.assertIn("start 7", brief)
                 self.assertIsNone(self.hook("stage-guard.py", START_SESSION, {"prompt": brief}, "over")[0], brief)
 

@@ -22,7 +22,7 @@ class RedCommand(test_drive.RunRepo):
     def setUp(self):
         super().setUp()
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
-        self.ok("worktree", "s1", "1")
+        self.jig_ok("claim", "s1", "1")
 
     def recorded(self):
         return len(self.state()["tickets"]["1"].get("red", []))

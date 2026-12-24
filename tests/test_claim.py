@@ -118,7 +118,7 @@ class Choices(ClaimRepo):
         with open(os.path.join(self.path("2"), "setup-ran")) as f:
             self.assertEqual(f.read().strip(), self.root)
         self.ok("started", "s1", "2", "--agent", "a1")
-        self.assertIn("running: 2", self.ok("next", "s1"))
+        self.assertIn("running: 2", self.jig_ok("next", "s1"))
 
     def test_the_bootstrap_ticket_gets_its_worktree_without_the_setup(self):
         self.start()
@@ -242,7 +242,7 @@ class Together(ClaimRepo):
     def test_a_claim_and_drive_worktree_at_once_cannot_share_the_last_slot(self):
         self.start(implementers=1, worktreeSetup="sleep 1")
         self.race(self.claiming("1"),
-                  self.popen(sys.executable, test_drive.DRIVE, "worktree", "s1", "2", "--repo", self.root))
+                  self.popen(test_drive.BINARY, "claim", "s1", "2"))
 
     def test_a_note_written_during_a_claim_is_kept_with_it(self):
         self.start(worktreeSetup='touch "$MAIN/ready"; [ "${PWD##*-}" = integration ] || '
