@@ -74,7 +74,7 @@ sys.path.insert(0, os.path.join(SKILLS, "implement-spec", "scripts"))
 import jig  # noqa: E402
 sys.path.insert(0, HERE)
 from worktree import adopt, check_run_data, current_place, fail  # noqa: E402
-from for_jig import drive, log_override, pr_state  # noqa: E402
+from for_jig import Unread, drive, log_override, pull_request  # noqa: E402
 from log import log_lock  # noqa: E402
 
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
@@ -269,10 +269,10 @@ def cmd_start(run, session, repo, host, take):
         print(drift)
     if phase == "review":
         try:
-            pr = pr_state(repo, run.spec)
-        except OSError:
-            pr = None
-        print(f"PR: {pr or 'none found'}." + (" It merged before review: fixes need a follow-up PR; tell the developer." if pr == "MERGED" else ""))
+            pr = (pull_request(repo, run.spec) or ["none found"])[0]
+        except Unread as e:
+            pr = f"couldn't be read ({e})"
+        print(f"PR: {pr}." + (" It merged before review: fixes need a follow-up PR; tell the developer." if pr == "MERGED" else ""))
     jobs =os.path.join(os.path.dirname(SKILLS), "hooks", "jobs.py")
     try:
         r = subprocess.run([sys.executable, "-I", jobs, "check", "--repo", repo],

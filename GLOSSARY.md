@@ -60,7 +60,7 @@ _Avoid_: metrics, telemetry
 
 **Checkpoint**
 A point in a run that waits for the developer's yes unless the autonomy level passes it. While a ticket run waits at one, its state says which phase would start, and whether the yes has been given.
-_Avoid_: gate (the ledger's answer, go or wait), approval step
+_Avoid_: gate (the ledger's answer, go or wait, except in the command `jig gate`, which says whether a checkpoint waits), approval step
 
 **Brief**
 What a stage's session starts from, built by the driver from the run's saved state: the agreed criteria, the plan, what is done, the sections the stage needs, and the model's handoff of decisions and open questions.

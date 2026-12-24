@@ -59,7 +59,8 @@ class Player:
         return json.loads(self.read(self.file("implement.json")))
 
     def place(self):
-        return (self.state().get("owner") or {}).get("worktree") or self.cwd
+        worktree = (self.state().get("owner") or {}).get("worktree")
+        return worktree if worktree and os.path.isdir(worktree) else self.cwd
 
     def run(self, *command, cwd=None, codes=(0,)):
         r = subprocess.run(command, cwd=cwd or self.place(), env=self.env, capture_output=True, text=True)
@@ -74,6 +75,15 @@ class Player:
     def over(self):
         return self.session in self.state()["ended_sessions"]
 
+    def look_up(self, phase):
+        """Look up this project's additions as the skill `jig` named says to, and log what there is to read."""
+        for skill in re.findall(r"Read (\S.*?SKILL\.md) and follow it", self.prompt):
+            [step] = re.findall(r"Each phase starts with `settings\.py steps <(\w+)>`: read each file", self.read(skill))
+            script = os.path.join(self.env["CLAUDE_HOME"], "skills", "setup-workflow", "scripts", "settings.py")
+            found = self.run(sys.executable, script, "steps", {"phase": phase}[step]).stdout
+            with open(self.env["FAKE_LOG"] + ".steps", "a") as f:
+                f.write(json.dumps([self.session, phase, found]) + "\n")
+
     def play(self):
         """Work until the turn ends; returns the session's last message."""
         joins = re.search(r"`(python3 [^`]*stage\.py'? start 7)`", self.prompt)
@@ -81,7 +91,9 @@ class Player:
             where = self.place() if os.path.exists(self.file("implement.json")) else self.cwd
             self.run("bash", "-c", joins[1], cwd=where)
         while True:
-            said = getattr(self, self.state()["phase"])()
+            phase = self.state()["phase"]
+            self.look_up(phase)
+            said = getattr(self, phase)()
             if self.state().get("finished"):
                 return "The run is finished."
             if said or self.over() or not self.developer:
@@ -148,8 +160,7 @@ class Player:
 
     def retro(self):
         script = os.path.join(self.env["CLAUDE_HOME"], "skills", "grade-run", "scripts", "transcript.py")
-        if self.developer:
-            transcript(self.env, self.session, self.prompt, "At the retro.")
+        transcript(self.env, self.session, self.prompt, "At the retro.")
         write(self.file("grade.md"), self.run(sys.executable, script, "--run", "7").stdout)
         if not self.developer and "finish the run" not in self.prompt:
             return "Graded. I propose no changes. Shall I close the run?"

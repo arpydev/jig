@@ -452,7 +452,7 @@ If a command stops instead, it says what is missing and starts nothing: a host i
 
 Nothing moves on without your yes at a checkpoint. A finished stage, a handoff or running the command again isn't one. In the background, build, verify, review and retro run in Claude Code's auto mode, since nobody can answer a prompt there. Deploy keeps your own permission settings, so it may report that it was refused a command it needs. `jig implement 12` in a terminal then carries that stage on. Pushes and the pull request are made by the session you started in, after your yes, and it first checks what is already on the remote. A background stage is refused any command that mentions `git` and `push`, or `gh pr create`, even a harmless one such as `git stash push`. That stops a push by mistake, not one inside a script file.
 
-**If it stops part-way**, run `jig implement 12` again, in a terminal or a session. It reopens the session that was cut off, asks again only for a yes you hadn't given, and doesn't repeat a push or a pull request that already went out. If a report was lost, it prints the report again.
+**If it stops part-way**, run `jig implement 12` again, in a terminal or a session. It reopens the session that was cut off, asks again only for a yes you hadn't given, and doesn't repeat a push or a pull request that already went out. If a report was lost, it prints the report again, also once the run is finished. If the run's worktree was removed, it opens a fresh session in the main checkout and says so.
 
 | What you see | What to do |
 |---|---|
@@ -461,7 +461,9 @@ Nothing moves on without your yes at a checkpoint. A finished stage, a handoff o
 | A Codex conversation stays open when its stage is over | Close it. Jig closes only Claude Code's. |
 | The run can't be graded | A session's transcript is missing. Put it back, then run the command again. |
 | A stage is still running | Wait, or stop the process it names, then run the command again. |
-| No push is offered | The remote couldn't be read, it has commits yours doesn't, or the worktree's path has a semicolon, a pipe, `&&` or a line break in it. The message says which. |
+| Your yes is asked for again | The work got another commit after you were asked. Look at it, then answer again. |
+| It says to commit files, and the session you started in can't | Run `jig implement 12` in a terminal and finish the stage there. |
+| No push is offered | The pull request is already merged, it or the remote couldn't be read, the remote has commits yours doesn't, or the worktree's path has a semicolon, a pipe, `&&` or a line break in it. The message says which. |
 
 The older `stage.py advance`, `reopen` and `check` still work, and hand over to `jig advance`. `stage.py advance` always counts as your yes, so sessions Jig opens use `jig advance` instead, which asks first.
 

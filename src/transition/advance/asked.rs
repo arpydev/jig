@@ -1,4 +1,4 @@
-use super::Hosts;
+use super::HostRules;
 use crate::cli::Failure;
 use crate::runs::PHASES;
 use std::collections::BTreeMap;
@@ -74,7 +74,7 @@ impl<'a> Words<'a> {
 }
 
 impl Asked {
-    pub fn read(args: &[String], roster: &Hosts) -> Result<Asked, Failure> {
+    pub fn read(args: &[String], rules: &HostRules) -> Result<Asked, Failure> {
         let mut words = Words::split(args)?;
         let has = |flag: &str| words.flags.contains(&flag);
         let (reopen, approved, oversized) =
@@ -96,7 +96,7 @@ impl Asked {
             return Err(Failure::Usage);
         }
         let to = words.values.remove("--to");
-        if to.as_ref().is_some_and(|to| !roster.has(to)) {
+        if to.as_ref().is_some_and(|to| !rules.has(to)) {
             return Err(Failure::Usage);
         }
         if words.values.values().any(|reason| reason.trim().is_empty()) {

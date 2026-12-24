@@ -2,7 +2,7 @@ use super::asked::{Move, NOT_SIGNED_OFF, NO_PR, SKIP_DIAGRAM};
 use super::Step;
 use crate::repo::{quote, SKILLS_BESIDE_THE_CALLER};
 use crate::runs::place_of;
-use crate::transition::{diagram, pull_request};
+use crate::transition::{diagram, git, pull_request};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
@@ -14,26 +14,18 @@ pub struct Bend {
     pub what: String,
 }
 
-pub fn git(folder: &Path, args: &[&str]) -> Option<String> {
-    let mut git = Command::new("git");
-    let output = git.arg("-C").arg(folder).args(args).output();
-    let output = output.ok().filter(|output| output.status.success())?;
-    let said = String::from_utf8_lossy(&output.stdout);
-    Some(said.trim_end().to_string())
-}
-
 fn linked_worktree(cwd: &Path, main: &Path) -> Option<(String, String)> {
-    let top = fs::canonicalize(git(cwd, &["rev-parse", "--show-toplevel"])?).ok()?;
+    let top = fs::canonicalize(git(cwd, &["rev-parse", "--show-toplevel"]).ok()?).ok()?;
     if top == main {
         return None;
     }
-    let branch = git(cwd, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    let branch = git(cwd, &["rev-parse", "--abbrev-ref", "HEAD"]).ok()?;
     Some((branch, top.to_string_lossy().into_owned()))
 }
 
 pub fn uncommitted(state: &Value) -> Result<(), String> {
     let changes = state["owner"]["worktree"].as_str().and_then(|worktree| {
-        let changes = git(Path::new(worktree), &["status", "--porcelain"])?;
+        let changes = git(Path::new(worktree), &["status", "--porcelain"]).ok()?;
         (!changes.is_empty()).then_some((worktree, changes))
     });
     changes.map_or(Ok(()), |(worktree, changes)| {
@@ -96,14 +88,11 @@ impl Step<'_> {
 
     fn pull_request(&self) -> Result<Option<Bend>, String> {
         let ticket = &self.asked.ticket;
-        let found = pull_request(self.cwd, ticket).unwrap_or_else(|why| why);
-        if ["OPEN", "MERGED"].contains(&found.as_str()) {
-            return Ok(None);
-        }
-        let found = if found.is_empty() {
-            "none found"
-        } else {
-            &found
+        let found = match pull_request(self.cwd, ticket, None) {
+            Ok(Some(found)) if found.is(&["OPEN", "MERGED"]) => return Ok(None),
+            Ok(Some(found)) => found.state,
+            Ok(None) => "none found".to_string(),
+            Err(why) => why,
         };
         let what = format!("advance {ticket} retro");
         bent(self.asked, NO_PR, "retro-needs-pr", what).map(Some).ok_or_else(|| {

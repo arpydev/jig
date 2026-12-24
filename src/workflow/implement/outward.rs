@@ -1,41 +1,37 @@
 use super::Ticket;
 use crate::policy::asked_about;
 use crate::repo::quote;
-use crate::transition::pull_request;
+use crate::transition::{git, pull_request, PullRequest};
 use serde_json::Value;
 use std::path::Path;
-use std::process::{Command, Stdio};
 
-fn git(folder: &Path, args: &[&str]) -> Result<String, String> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(folder)
-        .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| e.to_string())?;
-    if output.status.success() {
-        return Ok(String::from_utf8_lossy(&output.stdout).trim().to_string());
-    }
-    Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+fn unread(what: &str, why: &str) -> String {
+    format!("The {what} couldn't be read, so what already went out is unknown. Push nothing and open no pull request until it can be: {why}")
 }
 
 fn needs_push(folder: &Path, branch: &str) -> Result<bool, String> {
-    let unread = |why: String| {
-        format!("The remote couldn't be read, so what already went out is unknown. Push nothing until it can be: {why}")
-    };
-    let on_remote = format!("refs/heads/{branch}");
-    let found = git(folder, &["ls-remote", "origin", &on_remote]).map_err(unread)?;
+    let name = format!("refs/heads/{branch}");
+    let found = git(folder, &["ls-remote", "origin", &name]);
+    let found = found.map_err(|why| unread("remote", &why))?;
     let Some(there) = found.split_whitespace().next() else {
         return Ok(true);
     };
-    if git(folder, &["rev-parse", "HEAD"])? == there {
+    if git(folder, &["rev-parse", &name])? == there {
         return Ok(false);
     }
-    git(folder, &["merge-base", "--is-ancestor", there, "HEAD"])
+    git(folder, &["merge-base", "--is-ancestor", there, &name])
         .map(|_| true)
         .map_err(|_| format!("Branch {branch} on the remote has commits this one doesn't. Push nothing until the developer has looked at them."))
+}
+
+fn after_the_merge(folder: &Path, branch: &str, merged: &PullRequest) -> String {
+    let name = format!("refs/heads/{branch}");
+    let gone = git(folder, &["rev-parse", "--verify", "--quiet", &name]).is_err();
+    let held = ["merge-base", "--is-ancestor", &name, &merged.head];
+    if gone || git(folder, &held).is_ok() {
+        return format!("The pull request for branch {branch} is merged: send nothing again.");
+    }
+    format!("The pull request for branch {branch} is merged, and the branch has commits it lacks. Push nothing and open nothing: tell the developer, who decides what happens to them.")
 }
 
 impl Ticket<'_> {
@@ -46,6 +42,11 @@ impl Ticket<'_> {
     }
 
     fn to_send(&self, folder: &Path, branch: &str) -> Result<Vec<String>, String> {
+        let found = pull_request(folder, self.run.name, Some(branch));
+        let found = found.map_err(|why| unread("pull request", &why))?;
+        if let Some(merged) = found.as_ref().filter(|found| found.is(&["MERGED"])) {
+            return Err(after_the_merge(folder, branch, merged));
+        }
         let mut left = Vec::new();
         if needs_push(folder, branch)? {
             let folder = folder.to_string_lossy();
@@ -58,8 +59,7 @@ impl Ticket<'_> {
                 quote(branch)
             ));
         }
-        let found = pull_request(folder, self.run.name)?;
-        if !["OPEN", "MERGED"].contains(&found.as_str()) {
+        if !found.is_some_and(|found| found.is(&["OPEN"])) {
             left.push(format!(
                 "`gh pr create --head {} --title '<title>' --body-file {}`",
                 quote(branch),

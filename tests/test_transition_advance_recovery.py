@@ -138,13 +138,11 @@ class Changed(Crash):
     """What came after the crash decides whether the retry may still use what was saved."""
 
     def test_a_yes_does_not_cover_a_commit_made_after_it(self):
-        ident = ("-c", "user.email=t@t", "-c", "user.name=t", "-C", self.root)
-        commit = ["git", *ident, "commit", "-q", "--allow-empty", "-m", "work"]
-        subprocess.run(commit, check=True)
+        self.commit()
         self.at("build")
         self.ready("retro")
         self.killed("jig", *RETRO, path=self.dying("python3", "bend"))
-        subprocess.run(commit, check=True)
+        self.commit()
         self.waits("outward", "7", *RETRO)
         self.assertEqual(self.state()["phase"], "build")
 

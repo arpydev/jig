@@ -2,10 +2,9 @@ use crate::cli::{Command, Failure, Outcome};
 use crate::repo::Settings;
 use crate::runs::{self, Kind, PHASES};
 use crate::status::Status;
+use crate::transition::WAITS;
 use serde_json::Value;
 use std::path::Path;
-
-const WAITS: u8 = 3;
 
 pub const COMMAND: Command = Command {
     name: "gate",

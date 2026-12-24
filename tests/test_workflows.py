@@ -32,6 +32,8 @@ class EitherEntryPoint(Workflows):
     def test_each_command_gives_a_terminal_and_a_session_the_same_instructions(self):
         for command, (args, skill, steps) in OPENED.items():
             for host, variable in SESSION_VARS.items():
+                if (command, host) == ("retro", "codex"):
+                    continue
                 with self.subTest(command=command, host=host):
                     before = len(self.calls())
                     code, shown = self.terminal(command, "--host", host, *args)
@@ -54,7 +56,7 @@ class EitherEntryPoint(Workflows):
 
     def test_work_that_reviews_or_grades_asks_for_fresh_agents(self):
         for command in ("implement-spec", "review", "retro"):
-            shown = self.piped(command, *OPENED[command][0], CODEX_THREAD_ID="live").stdout
+            shown = self.piped(command, *OPENED[command][0], CLAUDE_CODE_SESSION_ID="live").stdout
             self.assertIn(FRESH, shown, command)
 
     def test_a_run_command_opens_in_the_main_checkout_from_any_worktree(self):
@@ -63,7 +65,7 @@ class EitherEntryPoint(Workflows):
         linked = os.path.join(self.tmp, "linked")
         subprocess.run(["git", "worktree", "add", "-q", linked], cwd=self.root, check=True, capture_output=True)
         for command, folder in (("implement-spec", self.root), ("retro", self.root), ("review", linked)):
-            shown = self.piped(command, *OPENED[command][0], cwd=linked, CODEX_THREAD_ID="live").stdout
+            shown = self.piped(command, *OPENED[command][0], cwd=linked, CLAUDE_CODE_SESSION_ID="live").stdout
             self.assertIn(f"\nWorktree: {folder}\n", shown, command)
 
     def test_a_closed_session_says_how_to_reopen_it(self):
@@ -236,6 +238,23 @@ class MissingPieces(Workflows):
         self.assertEqual(self.records(), [])
         self.transcript("s2")
         self.assertEqual(self.terminal("retro", "--host", "claude", "7")[0], 0)
+
+    def test_codex_never_opens_the_retro_of_a_ticket(self):
+        self.ticket_run(owner={"host": "claude"})
+        self.transcript()
+        answers = [self.terminal(command, "--host", "codex", "7") for command in ("retro", "implement")]
+        joined = self.piped("retro", "7", CODEX_THREAD_ID="live")
+        answers.append((joined.returncode, joined.stdout + joined.stderr))
+        self.assertEqual(answers, [answers[0]] * 3)
+        self.assertEqual(answers[0][0], 1)
+        self.assertIn("Codex doesn't run the review phase or later", answers[0][1])
+        self.assertIn("jig implement --host claude 7", answers[0][1])
+        self.nothing_started()
+        self.assertEqual(self.records(), [])
+        code, shown = self.terminal("retro", "7")
+        self.assertEqual((code, [call["host"] for call in self.calls()]), (0, ["claude"]), shown)
+        self.spec_run(done=("grade",))
+        self.assertEqual(self.terminal("retro", "--host", "codex", "s9")[0], 0)
 
     def test_a_retro_out_of_turn_names_what_comes_first(self):
         self.ticket_run("5", phase="review")

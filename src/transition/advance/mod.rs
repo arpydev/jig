@@ -21,21 +21,21 @@ use std::process::{Command, Stdio};
 pub const ARGS: &str = "<ticket> <phase> [--approved] [--to <host>] [--no-pr <reason>] [--skip-diagram <reason>] [--not-signed-off <reason>] [--oversized] | <ticket> <phase> --reopen [--oversized] | <ticket> --check [--oversized]";
 pub const ABOUT: &str = "Moves a ticket run to a phase, or back with --reopen, ending the session's stage when a new one starts. Waits for the developer's yes (--approved) at each checkpoint their autonomy level doesn't pass. --check only checks the handoff.";
 
-pub struct Hosts {
+pub struct HostRules {
     pub usual: &'static str,
     pub stops_at_review: &'static str,
     pub why_it_stops: &'static str,
     pub model: fn(stage: &str) -> &'static str,
 }
 
-impl Hosts {
+impl HostRules {
     fn has(&self, name: &str) -> bool {
         [self.usual, self.stops_at_review].contains(&name)
     }
 }
 
 struct Step<'a> {
-    roster: &'a Hosts,
+    rules: &'a HostRules,
     settings: &'a Settings,
     runs: &'a Path,
     cwd: &'a Path,
@@ -51,20 +51,20 @@ struct Next {
     bends: Vec<Bend>,
 }
 
-pub fn run(roster: &Hosts, cwd: &Path, args: &[String]) -> Outcome {
-    let asked = Asked::read(args, roster)?;
+pub fn run(rules: &HostRules, cwd: &Path, args: &[String]) -> Outcome {
+    let asked = Asked::read(args, rules)?;
     let settings = Settings::load(cwd)?;
     let runs = settings.runs()?;
     let asked = match asked {
         Asked::Move(asked) => asked,
         Asked::Check { ticket, oversized } => {
-            return Ok(check(roster, cwd, &runs, &ticket, oversized)?);
+            return Ok(check(rules, cwd, &runs, &ticket, oversized)?);
         }
     };
     let session = calling_session()?;
     let session = session.ok_or("no session id: set JIG_SESSION_ID".to_string())?;
     let step = Step {
-        roster,
+        rules,
         settings: &settings,
         runs: &runs,
         cwd,
@@ -76,17 +76,17 @@ pub fn run(roster: &Hosts, cwd: &Path, args: &[String]) -> Outcome {
 }
 
 pub fn for_session(
-    roster: &Hosts,
+    rules: &HostRules,
     settings: &Settings,
     cwd: &Path,
     session: &str,
     args: &[String],
 ) -> Result<(), Failure> {
-    let Asked::Move(asked) = Asked::read(args, roster)? else {
+    let Asked::Move(asked) = Asked::read(args, rules)? else {
         return Err(Failure::Usage);
     };
     let step = Step {
-        roster,
+        rules,
         settings,
         runs: &settings.runs()?,
         cwd,
@@ -111,7 +111,7 @@ fn open(runs: &Path, ticket: &str) -> Result<Locked, String> {
 }
 
 fn check(
-    roster: &Hosts,
+    rules: &HostRules,
     cwd: &Path,
     runs: &Path,
     ticket: &str,
@@ -133,7 +133,7 @@ fn check(
     }
     let path = handoff.path();
     let brief = Brief {
-        roster,
+        rules,
         state: &state,
         ticket,
         phase,
@@ -271,12 +271,12 @@ impl Step<'_> {
     }
 
     fn next_host(&self, state: &Value, ends: bool) -> Result<(String, String), String> {
-        let Hosts {
+        let HostRules {
             usual,
             stops_at_review: stops,
             why_it_stops: because,
             ..
-        } = *self.roster;
+        } = *self.rules;
         let late = place_of(self.asked.phase) >= place_of("review");
         let current = state["owner"]["host"].as_str().unwrap_or(usual);
         let to = self.asked.to.as_deref();
@@ -348,7 +348,7 @@ impl Step<'_> {
             format!("{ticket}: stage {old} is over; the {phase} phase runs in a fresh session on {host}{why}.")
         };
         let brief = Brief {
-            roster: self.roster,
+            rules: self.rules,
             state,
             ticket,
             phase,
@@ -369,14 +369,14 @@ impl Step<'_> {
     }
 
     fn name_host(&self, state: &mut Value, next: &Next) {
-        let current = state["owner"]["host"].as_str().unwrap_or(self.roster.usual);
+        let current = state["owner"]["host"].as_str().unwrap_or(self.rules.usual);
         let current = current.to_string();
         state["next_host"] = json!(next.host);
         if next.host != current {
             let reason = if next.why.is_empty() {
                 format!("advance --to {}", next.host)
             } else {
-                self.roster.why_it_stops.to_string()
+                self.rules.why_it_stops.to_string()
             };
             let phase = self.asked.phase;
             list(state, "handovers")

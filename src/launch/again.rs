@@ -79,7 +79,15 @@ impl Launcher {
             return self.join(host, session, work.ask);
         }
         check_terminal(Mode::Interactive)?;
-        if let Some(launch) = self.stopped(work, &open) {
+        let stopped = self.stopped(work, &open);
+        if let Some(launch) = stopped.filter(|launch| launch.folder_is_gone()) {
+            let mut ask = work.ask.clone();
+            ask.text += &launch.handed_on();
+            launch.say_where_next(&ask);
+            self.set_aside(&open)?;
+            return self.start(&ask, Some(&launch.host), None);
+        }
+        if let Some(launch) = stopped {
             let same_work = launch.ask.role == work.ask.role;
             let mut ask = if same_work { work.ask } else { &launch.ask }.clone();
             ask.text = format!("{INTERRUPTED}\n\n{}", ask.text);

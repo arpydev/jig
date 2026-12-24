@@ -2,6 +2,7 @@
 a terminal and from a running session; what waits for the developer; and what stops it.
 
 test_implement_recovery.py covers interruptions."""
+import json
 import os
 import subprocess
 import unittest
@@ -59,6 +60,16 @@ class WholeTicket(Tickets):
         sessions = list(dict.fromkeys(call["session"] for call in self.calls()))
         self.assertEqual(self.state()["sessions"][1:], sessions)
         self.assertEqual(len(sessions), len(STAGES) - 1)
+
+    def test_each_stage_looks_up_the_projects_additions_to_its_phases(self):
+        self.at_review()
+        with open(self.log + ".steps") as f:
+            read = [json.loads(line) for line in f]
+        self.assertEqual([phase for _, phase, _ in read], ["grill", "plan", "build", "verify", "review"])
+        self.assertEqual([session for session, _, _ in read[2:]], [call["session"] for call in self.calls()])
+        for _, phase, found in read[2:]:
+            self.assertIn(f"docs/pack {phase}.md", found)
+            self.assertIn("pack-questions", found)
 
     def test_a_second_session_sees_where_the_run_stands(self):
         self.at_review()
@@ -181,7 +192,8 @@ class DevelopersYes(Tickets):
         for call in (answered, carried_on):
             self.assertEqual((call["session"], call["cwd"]), (stage["session"], stage["cwd"]))
             self.assertEqual(self.flag(call, "--resume"), stage["session"])
-        self.assertEqual(self.state()["checkpoint"], {"phase": "verify", "status": "waiting"})
+        self.assertEqual(self.state()["checkpoint"],
+                         {"phase": "verify", "status": "waiting", "commit": self.git("rev-parse", "claude/7")})
 
     def test_a_reason_given_when_the_stage_asked_is_kept_for_the_yes(self):
         self.ready_to_go_out()
@@ -322,7 +334,9 @@ class Stops(Tickets):
         self.assertEqual(self.calls(), [])
 
     def test_a_ticket_can_be_named_by_its_number_or_its_link(self):
-        for ticket in ("#7", "https://example.test/a/b/issues/7", "https://example.test/browse/7/"):
+        link = "https://example.test/a/b/issues/7"
+        for ticket in ("#7", link, "https://example.test/browse/7/", f"{link}#issuecomment-1", f"{link}?x=1",
+                       f"{link}/?next=/a/b#c", "#7?x"):
             self.assertIn("\nRun: 7\n", self.says(ticket))
 
 

@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 const ALL: &Hosts = &[&claude::Claude, &codex::Codex];
 
-const TICKET: &transition::Hosts = &transition::Hosts {
+const TICKET: &transition::HostRules = &transition::HostRules {
     usual: "claude",
     stops_at_review: "codex",
     why_it_stops: "Codex doesn't run the review phase or later (#68): a Codex-owned run hands over to Claude when it advances to review, and --take can't override that",
@@ -57,7 +57,7 @@ pub const RETRO: Command = Command {
     name: "retro",
     args: retro::ARGS,
     about: retro::ABOUT,
-    run: |cwd, args| retro::run(ALL, cwd, args),
+    run: |cwd, args| retro::run(ALL, TICKET, cwd, args),
 };
 
 pub const RESUME: Command = Command {

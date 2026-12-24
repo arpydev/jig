@@ -5,6 +5,7 @@ use crate::repo::{quote, script};
 use crate::runs::stage_of;
 use serde_json::Value;
 use std::env;
+use std::path::Path;
 
 const AUTO: [&str; 4] = ["build", "verify", "review", "retro"];
 const CLOSES: &str = " When the stage is over, end your turn without offering another session: the next stage opens in this terminal once this conversation closes. If it is still open after that, ask me to close it.";
@@ -62,7 +63,17 @@ impl Ticket<'_> {
 
     fn place(&self, state: &Value) -> String {
         if let Some(worktree) = state["owner"]["worktree"].as_str() {
-            return format!("Work only in the run's worktree, {worktree}.\n");
+            if Path::new(worktree).is_dir() {
+                return format!("Work only in the run's worktree, {worktree}.\n");
+            }
+            let gone = format!("The run's worktree, {worktree}, is gone");
+            if phase_of(state) == "retro" {
+                return format!(
+                    "{gone}: do the retro from the main checkout, where this conversation opens.\n"
+                );
+            }
+            let branch = state["owner"]["branch"].as_str().unwrap_or_default();
+            return format!("{gone}. Before that command, check {branch} out in a worktree at `{worktree}` again, then run it from there, and work only there.\n");
         }
         if stage_of(phase_of(state)) == "A" {
             return String::new();

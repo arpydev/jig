@@ -8,9 +8,9 @@ mod proof;
 mod report;
 mod rules;
 
-pub use advance::{for_session as advance_for, Hosts, WAITS};
+pub use advance::{for_session as advance_for, HostRules, WAITS};
 pub use advance::{run as advance, ABOUT as ADVANCE_ABOUT, ARGS as ADVANCE_ARGS};
-pub use checks::COMMAND as CHECKS;
+pub use checks::{git, COMMAND as CHECKS};
 pub use merge::COMMAND as MERGE;
 pub use report::COMMAND as REPORT;
 
@@ -43,8 +43,29 @@ fn python(repo: &Path, skill: &str, script: &str, args: &[&str]) -> Result<Strin
     Err(format!("{script} couldn't answer: {}", why.trim()))
 }
 
-pub fn pull_request(repo: &Path, ticket: &str) -> Result<String, String> {
-    python(repo, "implement", "scripts/for_jig.py", &["pr", ticket])
+pub struct PullRequest {
+    pub state: String,
+    pub head: String,
+}
+
+impl PullRequest {
+    pub fn is(&self, states: &[&str]) -> bool {
+        states.contains(&self.state.as_str())
+    }
+}
+
+pub fn pull_request(
+    repo: &Path,
+    ticket: &str,
+    branch: Option<&str>,
+) -> Result<Option<PullRequest>, String> {
+    let asked: Vec<&str> = ["pr", ticket].into_iter().chain(branch).collect();
+    let found = python(repo, "implement", "scripts/for_jig.py", &asked)?;
+    let mut words = found.split_whitespace().map(str::to_string);
+    Ok(words.next().map(|state| PullRequest {
+        state,
+        head: words.next().unwrap_or_default(),
+    }))
 }
 
 fn in_file_name(id: &str) -> String {

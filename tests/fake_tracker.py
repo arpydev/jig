@@ -1,5 +1,6 @@
 """A stand-in for `gh` that keeps issues and pull requests in a JSON file, for tests that publish. FAKE_TRACKER names the file; while
-FAKE_GH_STOPS_AT is an issue's number, gh saves that issue and is then killed, so its caller never hears about it."""
+FAKE_GH_STOPS_AT is an issue's number, gh saves that issue and is then killed, so its caller never hears about it.
+FAKE_GH_DOWN makes every call fail as it does with no network."""
 import json
 import os
 import signal
@@ -34,8 +35,12 @@ def create(tracker, args):
     return f"https://example.test/issues/{number}"
 
 
+def said_by(*command):
+    return subprocess.run(command, capture_output=True, text=True).stdout.strip()
+
+
 def pull_request(tracker, args):
-    """What `gh pr` answers for the branch the current folder is on."""
+    """What `gh pr` answers for the branch it names, or the one the current folder is on."""
     made = tracker.setdefault("prs", [])
     if args[1] == "create":
         with open(option(args, "--body-file")) as f:
@@ -43,15 +48,19 @@ def pull_request(tracker, args):
         return f"https://example.test/pull/{len(made)}"
     if args[1] == "list":
         return ""
-    branch = subprocess.run(["git", "branch", "--show-current"], capture_output=True, text=True).stdout.strip()
-    return "OPEN" if branch in [pr["head"] for pr in made] else sys.exit("no pull requests found")
+    branch = said_by("git", "branch", "--show-current") if args[2].startswith("--") else args[2]
+    for number, pr in enumerate(made, 1):
+        if branch in (pr["head"], str(number)):
+            return f"{pr.get('state', 'OPEN')} {pr.get('oid') or said_by('git', 'rev-parse', branch)}"
+    sys.exit(f'no pull requests found for branch "{branch}"')
 
 
 def answer(tracker, args):
     if args[0] == "pr":
         return pull_request(tracker, args)
     if args[:2] == ["issue", "view"]:
-        return "" if "-q" in args else f"title: Ticket {args[2]}"
+        merged = [str(n) for n, pr in enumerate(tracker.get("prs", []), 1) if pr.get("state") == "MERGED"]
+        return "\n".join(merged) if "-q" in args else f"title: Ticket {args[2]}"
     if args[:2] == ["issue", "list"]:
         return json.dumps([{"number": i["number"], "title": i["title"]} for i in tracker["issues"]])
     if args[:2] == ["label", "list"]:
@@ -71,6 +80,8 @@ def answer(tracker, args):
 
 def main():
     path, args = os.environ["FAKE_TRACKER"], sys.argv[1:]
+    if "FAKE_GH_DOWN" in os.environ:
+        sys.exit("error connecting to api.github.com")
     tracker = read(path)
     said = answer(tracker, args)
     save(path, tracker)

@@ -1,4 +1,4 @@
-use super::Hosts;
+use super::HostRules;
 use crate::repo::{script, skill_file};
 use crate::runs::stage_of;
 use serde_json::Value;
@@ -15,7 +15,7 @@ pub fn read_now(phase: &str) -> String {
 }
 
 pub struct Brief<'a> {
-    pub roster: &'a Hosts,
+    pub rules: &'a HostRules,
     pub state: &'a Value,
     pub ticket: &'a str,
     pub phase: &'a str,
@@ -36,15 +36,15 @@ impl Brief<'_> {
         let (ticket, phase) = (self.ticket, self.phase);
         let owner = &self.state["owner"];
         let host = self.state["next_host"].as_str().or(owner["host"].as_str());
-        let host = host.unwrap_or(self.roster.usual);
-        let usual = host == self.roster.usual;
+        let host = host.unwrap_or(self.rules.usual);
+        let usual = host == self.rules.usual;
         let place = if usual {
             "a new app worktree (`start` moves the run there)"
         } else {
             owner["worktree"].as_str().unwrap_or("the repository")
         };
         let session = if usual {
-            let model = (self.roster.model)(stage_of(phase));
+            let model = (self.rules.model)(stage_of(phase));
             format!("\ncontext: fresh, model: {model}")
         } else {
             String::new()

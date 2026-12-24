@@ -63,6 +63,8 @@ pub fn git(folder: &Path, args: &[&str]) -> Result<String, String> {
     let output = process::Command::new("git")
         .args(args)
         .current_dir(folder)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("can't run git: {e}"))?;
     if output.status.success() {
@@ -73,7 +75,7 @@ pub fn git(folder: &Path, args: &[&str]) -> Result<String, String> {
 }
 
 fn said(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).trim().to_string()
+    String::from_utf8_lossy(bytes).trim_end().to_string()
 }
 
 fn passed_trees(state: &mut Value) -> &mut Vec<Value> {

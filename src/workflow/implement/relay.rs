@@ -111,7 +111,7 @@ impl Ticket<'_> {
         let waiting = waiting_phase(state)?;
         match (answer, half_moved(state)) {
             (Some(Answer::Say(_)), Some(phase)) => Err(format!(
-                "your yes to the {phase} phase is saved, and the move isn't finished: run `jig implement {}` first",
+                "your yes to the {phase} phase is saved, and the move isn't finished: run `jig implement {0}` first. If that is refused as well, the developer finishes it with `jig implement {0}` in a terminal, where the stage can be told what to do",
                 self.run.name
             )),
             (_, Some(phase)) => Ok(Next::Approve(phase, false)),

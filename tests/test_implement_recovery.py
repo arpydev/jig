@@ -86,6 +86,105 @@ class InATerminal(CutOff):
         process.wait()
 
 
+class WorktreeRemoved(CutOff):
+    """The work merged and its worktree was removed before the retro, or it went by mistake earlier."""
+
+    def setUp(self):
+        super().setUp()
+        self.run_as_told(self.ready_to_go_out())
+        self.merge()
+
+    def remove(self):
+        self.git("worktree", "remove", "--force", self.tree)
+
+    def one_fresh_session(self, shown, old, call):
+        self.assertIn(f"{self.tree} is gone", shown)
+        self.assertEqual((call["cwd"], self.flag(call, "--resume")), (self.root, None))
+        self.assertNotEqual(call["session"], old["session"])
+        self.assertRegex(call["prompt"], r"First run `python3 [^`]+stage\.py'? start 7`")
+        self.assertIn(f"worktree, {self.tree}, is gone", call["prompt"])
+        self.assertNotIn("Work only in the run's worktree", call["prompt"])
+        records = {r["session"] or r["id"]: r["status"] for r in self.records()}
+        self.assertEqual(records[old["session"]], "ended")
+
+    def test_the_retro_opens_in_the_main_checkout(self):
+        old = self.calls()[-1]
+        self.remove()
+        self.assertIn("No findings are left", self.says("7"), "a report needs no worktree")
+        self.assertEqual(self.calls()[-1], old)
+        shown = self.says("7", "--approved", "retro")
+        self.assertIn("Graded", shown)
+        self.one_fresh_session(shown, old, self.calls()[-1])
+        self.assertEqual([r["status"] for r in self.stages()].count("launched"), 1)
+        self.assertIn("Run 7 is finished", self.says("7", "--say", "finish the run"))
+        self.assertEqual({r["status"] for r in self.stages()}, {"ended"})
+
+    def test_an_answer_goes_with_the_report_it_answers(self):
+        self.says("7", "--approved", "retro")
+        old = self.calls()[-1]
+        self.remove()
+        shown = self.says("7", "--say", "finish the run")
+        self.assertIn("Run 7 is finished", shown)
+        self.one_fresh_session(shown, old, self.calls()[-1])
+        self.assertIn("I propose no changes", self.calls()[-1]["prompt"])
+
+    def test_an_answer_that_was_cut_off_is_not_lost(self):
+        self.says("7", "--approved", "retro")
+        self.killed("7", "--say", "finish the run")
+        old = self.calls()[-1]
+        self.remove()
+        shown = self.says("7")
+        self.assertIn("Run 7 is finished", shown)
+        self.one_fresh_session(shown, old, self.calls()[-1])
+
+    def carries_on_in_a_terminal(self, command):
+        old, before = self.calls()[-1], len(self.calls())
+        self.remove()
+        code, shown = self.terminal(command, "7")
+        self.assertEqual((code, len(self.calls())), (0, before + 1), shown)
+        self.assertIn("Run 7 is finished", shown)
+        self.one_fresh_session(shown, old, self.calls()[-1])
+
+    def test_a_terminal_carries_on_in_the_main_checkout(self):
+        self.killed("7", "--approved", "retro")
+        self.carries_on_in_a_terminal("implement")
+
+    def test_a_resume_carries_on_in_the_main_checkout(self):
+        self.says("7", "--approved", "retro")
+        self.carries_on_in_a_terminal("resume")
+        self.assertIn("I propose no changes", self.calls()[-1]["prompt"])
+
+    def retro_waits(self):
+        stage = self.calls()[-1]["session"]
+        r = self.piped("advance", "7", "retro", cwd=self.tree, CLAUDE_CODE_SESSION_ID=stage)
+        self.assertEqual((r.returncode, self.state()["checkpoint"]["phase"]), (3, "retro"), r.stderr)
+
+    def test_the_yes_still_counts_once_the_branch_is_gone_too(self):
+        self.retro_waits()
+        self.remove()
+        self.git("commit", "-q", "--allow-empty", "-m", "someone else's work")
+        self.git("branch", "-q", "-D", "claude/7")
+        self.says("7", "--approved", "retro")
+        self.assertEqual(self.state()["phase"], "retro")
+
+    def test_a_branch_that_moved_before_its_worktree_went_is_asked_about_again(self):
+        self.retro_waits()
+        self.commit()
+        self.remove()
+        self.assertIn("has changed since", self.says("7", "--approved", "retro", code=3))
+        self.assertEqual(self.state()["phase"], "review")
+
+    def test_a_stage_that_changes_code_is_told_to_cut_the_worktree_again(self):
+        self.remove()
+        self.ticket_run(phase="build", owner={"host": "claude", "branch": "claude/7", "worktree": self.tree})
+        del self.env["FAKE_TICKET"]
+        self.says("7")
+        call = self.calls()[-1]
+        self.assertEqual(call["cwd"], self.root)
+        self.assertIn(f"worktree, {self.tree}, is gone", call["prompt"])
+        self.assertIn(f"check claude/7 out in a worktree at `{self.tree}` again", call["prompt"])
+
+
 class InASession(CutOff):
     def test_a_stage_that_was_cut_off_carries_on_in_its_own_session(self):
         self.grill_and_plan()
@@ -166,6 +265,62 @@ class InASession(CutOff):
         told = self.says("7")
         self.assertIn("commits this one doesn't", told)
         self.assertNotIn(" push -u ", told)
+
+    def test_a_merged_pull_request_leaves_nothing_to_send(self):
+        self.run_as_told(self.ready_to_go_out())
+        self.merge()
+        told = self.says("7")
+        self.assertIn("is merged", told)
+        self.assertNotIn("commits it lacks", told)
+        self.assertEqual(self.run_as_told(told), [])
+        self.commit()
+        told = self.says("7")
+        self.assertIn("is merged, and the branch has commits it lacks", told)
+        self.assertEqual(self.run_as_told(told), [])
+
+    def test_a_pull_request_that_cannot_be_read_gets_nothing_sent(self):
+        self.ready_to_go_out()
+        told = self.says("7", FAKE_GH_DOWN="1")
+        self.assertIn("pull request couldn't be read", told)
+        self.assertIn("error connecting to api.github.com", told)
+        self.assertEqual(self.run_as_told(told), [])
+        self.assertEqual(self.run_as_told(self.says("7")), ["git", "gh"])
+
+    def test_the_last_report_is_printed_again_once_the_run_is_finished(self):
+        self.run_as_told(self.ready_to_go_out())
+        self.says("7", "--approved", "retro")
+        first = self.in_session("7", "--say", "finish the run").stdout
+        before = (len(self.calls()), self.records())
+        self.assertIn("The run is finished.", first)
+        self.assertEqual(self.in_session("7").stdout, first)
+        self.assertEqual(self.piped("resume", "7", CLAUDE_CODE_SESSION_ID=LIVE).stdout, first)
+        for command in ("implement", "resume"):
+            self.assertEqual(self.terminal(command, "7"), (0, first))
+        self.assertEqual((len(self.calls()), self.records()), before)
+
+    def test_a_yes_does_not_cover_a_commit_the_developer_was_not_asked_about(self):
+        self.grill_and_plan()
+        self.says("7")
+        later = self.commit()
+        told = self.says("7", "--approved", "verify", code=3)
+        self.assertIn("has changed since the developer was asked", told)
+        self.assertEqual((self.state()["phase"], len(self.calls())), ("build", 1))
+        self.assertEqual(self.state()["checkpoint"], {"phase": "verify", "status": "waiting", "commit": later})
+        self.assertIn("May I start the review phase?", self.says("7", "--approved", "verify"))
+
+    def test_a_move_an_uncommitted_file_stops_is_finished_in_a_terminal(self):
+        self.grill_and_plan()
+        self.says("7")
+        commit = self.git("rev-parse", "claude/7")
+        self.set_state(checkpoint={"phase": "verify", "status": "approved", "commit": commit})
+        with open(os.path.join(self.tree, "left.py"), "w") as f:
+            f.write("left\n")
+        self.git("add", "left.py", cwd=self.tree)
+        self.assertIn("Commit them", self.says("7", code=1))
+        self.assertIn("`jig implement 7` in a terminal", self.says("7", "--say", "commit it", code=1))
+        shown = self.terminal("implement", "7", FAKE_NO="review")[1]
+        self.assertEqual(self.state()["phase"], "verify", shown)
+        self.assertEqual(self.git("show", "--format=", "--name-only", "claude/7"), "left.py")
 
     def test_a_stage_still_running_is_never_joined_by_another(self):
         self.grill_and_plan()

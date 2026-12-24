@@ -1,7 +1,8 @@
 """What `jig advance` asks Python for when a ticket run moves between stages: evidence, and entries in logs Python owns.
 `jig` decides what each answer means. stage.py imports the helpers it shares; a session never runs this itself.
 
-  for_jig.py pr <ticket>                                 the state of the pull request for the run's work, or nothing
+  for_jig.py pr <ticket> [<branch>]                      the state and last commit of the pull request for the run's work,
+                                                         or nothing; exits 1 when it couldn't be read
   for_jig.py gate <ticket> <checkpoint> <what>           drive.py's gate: go or wait, and a decision-log line on go
   for_jig.py bend <rule> <reason> <what> <session> [--once]  log a reason flag's use; --once skips an entry already there
   for_jig.py stats <state file> <session>                save the session's stats in the run's state
@@ -18,6 +19,9 @@ DRIVE = os.path.join(SKILLS, "implement-spec", "scripts", "drive.py")
 sys.path.insert(0, os.path.join(SKILLS, "retro", "scripts"))
 import log  # noqa: E402, F401
 import stage_stats  # noqa: E402
+
+NOTHING = ("no pull requests found", "no git remotes found", "Could not resolve to an issue", "has disabled issues")
+STATE = ("--json", "state,headRefOid", "-q", r'"\(.state) \(.headRefOid)"')
 
 
 def drive():
@@ -40,39 +44,64 @@ def log_override(rule, reason, session, command, once=False):
         print(f"stage.py: couldn't log the override ({e}); tell the developer.", file=sys.stderr)
 
 
-def pr_state(repo, ticket):
-    """The current branch's PR state, or, when that isn't open or merged, the state of an open or merged
-    PR that holds the checkout's head commit (the work moved to another branch), or that closes the
-    run's GitHub issue (the checkout is back on main after the merge)."""
-    def gh(*args):
+class Unread(Exception):
+    """GitHub didn't say whether there is a pull request."""
+
+
+def gh(repo, *args):
+    """What gh prints, or "" when it says there is nothing. Any other failure is Unread."""
+    try:
         r = subprocess.run(["gh", *args], cwd=repo, capture_output=True, text=True)
-        return r.stdout.strip() if r.returncode == 0 else None
-    state = gh("pr", "view", "--json", "state", "-q", ".state")
-    if state in ("OPEN", "MERGED"):
-        return state
-    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
-    holding = gh("pr", "list", "--state", "all", "--search", head, "--json", "state", "-q", ".[].state") if head else None
-    for found in (holding or "").split():
-        if found in ("OPEN", "MERGED"):
-            return found
-    if not ticket.isdigit():
-        return state
-    closing = gh("issue", "view", ticket, "--json", "closedByPullRequestsReferences",
-                 "-q", ".closedByPullRequestsReferences[].number") or ""
-    for number in closing.split():
-        found = gh("pr", "view", number, "--json", "state", "-q", ".state")
-        if found in ("OPEN", "MERGED"):
-            return found
-    return state
+    except OSError as e:
+        raise Unread(f"can't run gh: {e}") from None
+    if r.returncode and not any(nothing in r.stderr for nothing in NOTHING):
+        raise Unread(r.stderr.strip() or f"gh exited {r.returncode}")
+    return "" if r.returncode else r.stdout.strip()
+
+
+def pull_request(repo, ticket, branch=None):
+    """(state, last commit) of the pull request for a branch, by default the current one, or None. When that isn't
+    open or merged, an open or merged one that holds the branch's last commit (the work moved to another branch), or
+    that closes the run's GitHub issue (the checkout is back on main after the merge). Unread when gh couldn't answer
+    and nothing open or merged was found."""
+    unread = []
+
+    def read(*args):
+        try:
+            found = [line.split() for line in gh(repo, *args).splitlines()]
+        except Unread as e:
+            unread.append(e)
+            return []
+        return [(state, *rest, "")[:2] for state, *rest in filter(None, found)]
+
+    def closing():
+        numbers = read("issue", "view", ticket, "--json", "closedByPullRequestsReferences",
+                       "-q", ".closedByPullRequestsReferences[].number") if ticket.isdigit() else []
+        return [pr for number, _ in numbers for pr in read("pr", "view", number, *STATE)]
+
+    def holding():
+        name = ["--verify", "-q", f"refs/heads/{branch}"] if branch else ["HEAD"]
+        head = subprocess.run(["git", "rev-parse", *name], cwd=repo, capture_output=True, text=True).stdout.strip()
+        each = ["--json", STATE[1], "-q", f".[] | {STATE[3]}"]
+        return read("pr", "list", "--state", "all", "--search", head, *each) if head else []
+
+    own = read("pr", "view", *([branch] if branch else []), *STATE)
+    for look in (lambda: own, holding, closing):
+        for pr in look():
+            if pr[0] in ("OPEN", "MERGED"):
+                return pr
+    if unread:
+        raise unread[0]
+    return own[0] if own else None
 
 
 def main(argv):
     command, *args, _, repo = argv
     if command == "pr":
         try:
-            print(pr_state(repo, *args) or "")
-        except OSError as e:
-            sys.exit(f"can't run gh: {e}")
+            print(*(pull_request(repo, *args) or ()))
+        except Unread as e:
+            sys.exit(f"the pull request couldn't be read: {e}")
     elif command == "gate":
         ticket, checkpoint, what = args
         module = drive()

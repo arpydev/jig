@@ -70,6 +70,17 @@ class Tickets(Workflows):
     def pull_requests(self):
         return fake_tracker.read(self.tracker).get("prs", [])
 
+    def merge(self):
+        """The developer merges the pull request, and GitHub deletes its branch."""
+        tracker = fake_tracker.read(self.tracker)
+        tracker["prs"][0].update(state="MERGED", oid=self.git("rev-parse", "claude/7"))
+        fake_tracker.save(self.tracker, tracker)
+        self.git("push", "-q", "origin", "--delete", "claude/7")
+
+    def commit(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "more", cwd=self.tree)
+        return self.git("rev-parse", "HEAD", cwd=self.tree)
+
     def closed(self):
         path = self.log + ".closed"
         if not os.path.exists(path):

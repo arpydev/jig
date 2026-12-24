@@ -73,12 +73,22 @@ class Moving(test_stage.StageBase):
     def decisions(self):
         return self.read(os.path.join(self.runs, "7-decisions.md"))
 
+    def head(self):
+        r = subprocess.run(["git", "-C", self.root, "rev-parse", "--verify", "-q", "HEAD"], capture_output=True, text=True)
+        return r.stdout.strip()
+
+    def commit(self):
+        ident = ("-c", "user.email=t@t", "-c", "user.name=t", "-C", self.root)
+        subprocess.run(["git", *ident, "commit", "-q", "--allow-empty", "-m", "work"], check=True)
+        return self.head()
+
     def waits(self, checkpoint, *args, level=0):
         r = self.advance(*args)
         self.assertEqual((r.returncode, r.stdout), (ASK, ""), r.stderr)
         self.assertIn(f"the {checkpoint} checkpoint waits for the developer (autonomy level {level})", r.stderr)
         self.assertIn("--approved", r.stderr)
         given = {"with": list(args[2:])} if args[2:] else {}
+        given |= {"commit": self.head()} if self.head() else {}
         self.assertEqual(self.state()["checkpoint"], {"phase": args[1], "status": "waiting", **given})
         gate = subprocess.run(jig(["gate", args[0]], "s1"), cwd=self.root, env=self.env, capture_output=True, text=True)
         self.assertEqual((gate.returncode, f"starting the {args[1]} phase" in gate.stdout), (ASK, True), gate.stderr)
@@ -146,6 +156,33 @@ class Checkpoint(Moving):
         r = self.advance("7", "build", "--approved")
         self.assertEqual((r.returncode, "'next is build'" in r.stderr), (1, True), r.stderr)
         self.assertEqual(self.state()["checkpoint"], {"phase": "build", "status": "waiting"})
+
+    def test_a_yes_covers_only_the_commit_the_developer_was_asked_about(self):
+        for way, *yes in (("jig", "7", "build", "--approved"), ("stage.py", "advance", "7", "build")):
+            for saved in ("waiting", "approved"):
+                with self.subTest(way=way, saved=saved):
+                    self.commit()
+                    self.at("plan", ended_sessions=[], checkpoint=None, handoff_time=None)
+                    self.ready("build")
+                    self.waits("plan", "7", "build")
+                    self.save({**self.state(), "checkpoint": {**self.state()["checkpoint"], "status": saved}})
+                    later = self.commit()
+                    r = self.advance(*yes, way=way)
+                    self.assertEqual((r.returncode, r.stdout), (ASK, ""), r.stderr)
+                    self.assertIn("has changed since the developer was asked", r.stderr)
+                    self.assertIn("the plan checkpoint waits for the developer", r.stderr)
+                    state = self.state()
+                    self.assertEqual((state["phase"], state["ended_sessions"]), ("plan", []))
+                    self.assertEqual(state["checkpoint"], {"phase": "build", "status": "waiting", "commit": later})
+                    self.moves(*yes, way=way)
+                    self.assertEqual(self.state()["phase"], "build")
+
+    def test_a_checkpoint_saved_without_its_commit_takes_the_yes_as_before(self):
+        self.commit()
+        self.at("plan", checkpoint={"phase": "build", "status": "waiting"})
+        self.ready("build")
+        self.moves("7", "build", "--approved")
+        self.assertEqual(self.state()["phase"], "build")
 
     def test_a_move_that_passes_no_checkpoint_needs_no_yes_and_drops_one_that_waited(self):
         waiting = {"phase": "review", "status": "waiting"}
@@ -222,7 +259,7 @@ class Same(Moving):
     def test_leaving_the_later_phases(self):
         self.at("build")
         self.advances("review", "--to", "codex", says="Codex doesn't run the review phase or later (#68)")
-        self.advances("retro", says="this branch has no open pull request (none found)")
+        self.advances("retro", says="this branch has no open pull request (")
         with open(os.path.join(self.runs, "7-plan.json"), "w") as f:
             f.write("{}")
         self.advances("deploy", says="can't advance to deploy: the proof diagram doesn't match the plan diagram: "

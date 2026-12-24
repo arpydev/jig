@@ -1,8 +1,10 @@
+use super::implement::stops_here;
 use super::run::Run;
 use crate::cli::Outcome;
-use crate::launch::Hosts;
+use crate::launch::{Hosts, InRun};
 use crate::repo::helper;
 use crate::runs::{self, Kind};
+use crate::transition::HostRules;
 use serde_json::Value;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -48,12 +50,18 @@ pub fn check_transcripts(main: &Path, run: &str) -> Result<(), String> {
     ))
 }
 
-pub fn run(roster: &'static Hosts, cwd: &Path, args: &[String]) -> Outcome {
+pub fn run(roster: &'static Hosts, rules: &HostRules, cwd: &Path, args: &[String]) -> Outcome {
     let run = Run::named_in(roster, cwd, args)?;
     let settings = &run.workflow.settings;
     let (kind, state) = runs::find(&settings.runs()?, run.name)?;
     if let Some(problem) = out_of_turn(run.name, kind, &state) {
         return Err(problem.into());
+    }
+    let mut named = run.workflow.named;
+    if kind == Kind::Ticket {
+        let here = run.workflow.launcher.session_here(named)?;
+        stops_here(&run, rules, &state, here.map(|(host, _)| host.name()))?;
+        named = Some(rules.usual);
     }
     let request = format!("Do the retro of run {} in this conversation.", run.name);
     let follow = run.workflow.follow(&request, "retro", &["retro"])?;
@@ -66,5 +74,8 @@ pub fn run(roster: &'static Hosts, cwd: &Path, args: &[String]) -> Outcome {
         }
     };
     let text = format!("{follow}First run {join}, so this session joins the run.");
-    run.open(&run.opening(&run.ask("retro", &text)))
+    run.open(&InRun {
+        named,
+        ..run.opening(&run.ask("retro", &text))
+    })
 }
