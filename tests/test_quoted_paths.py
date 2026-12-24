@@ -1,5 +1,6 @@
 """Tests for how the guards read a git command whose `-C`, `-c` or `--option=` value is quoted or escaped, such as a
-path with a space: they answer as they do for a plain path, and read the folder git would use."""
+path with a space, or whose `push` is quoted, and how they read a `cd` before it: they answer as they do for a plain
+command, and read the folder git would use."""
 import json
 import os
 import subprocess
@@ -10,6 +11,7 @@ import unittest
 import test_hooks
 from test_hooks import bash
 
+CHECKS = os.path.join(test_hooks.CORE, "skills", "setup-workflow", "scripts", "checks.py")
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "stage-over", "commands.json")) as f:
     CARRIES_ON = json.load(f)
 
@@ -17,6 +19,9 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "
 def spellings(path):
     """The ways a shell command can name the path."""
     return [f"'{path}'", f'"{path}"', path.replace(" ", "\\ "), path.replace(" ", "' '"), path.replace(" ", '" "')]
+
+
+QUOTED_PUSHES = ('"push"', "'push'", "pu'sh'", "p\\ush")
 
 
 class Outbound(unittest.TestCase):
@@ -41,6 +46,14 @@ class Outbound(unittest.TestCase):
     def test_a_quote_left_open_still_asks(self):
         for command in ("git -C '/x push", 'git -c "a push', "git -C it's push"):
             self.assertEqual(bash(self.H, command), "ask", command)
+
+    def test_a_quoted_push_asks(self):
+        for push in QUOTED_PUSHES:
+            for command in (f"git {push}", f"git {push} -u origin claude/7", f"git -C /x {push}", f"git -C '/my x' {push}",
+                            f"cd /x && git {push}"):
+                self.assertEqual(bash(self.H, command), "ask", command)
+        for command in ("git 'status'", 'git "log" push', "git 'commit' -m 'then push'", "git stash 'push'"):
+            self.assertIsNone(bash(self.H, command), command)
 
     def test_every_push_and_pull_request_an_ended_session_may_send_asks(self):
         sent = [command for command in CARRIES_ON["allowed"] if command.startswith(("git", "gh"))]
@@ -91,9 +104,38 @@ class Git(unittest.TestCase):
 
     def test_a_push_needs_the_checks_of_the_folder_named(self):
         self.assert_answers("deny", self.repo, "push origin main")
-        checks = os.path.join(test_hooks.CORE, "skills", "setup-workflow", "scripts", "checks.py")
-        subprocess.run([sys.executable, checks, self.repo], check=True, capture_output=True)
+        subprocess.run([sys.executable, CHECKS, self.repo], check=True, capture_output=True)
         self.assert_answers(None, self.repo, "push origin main")
+
+    def test_a_push_needs_the_checks_of_the_folder_cd_names(self):
+        def answers(expected):
+            for path in spellings(self.repo):
+                for command in (f"cd {path} && git push origin main", f"cd / && cd {path}; git push origin main"):
+                    self.assertEqual(bash(self.H, command), expected, command)
+        answers("deny")
+        self.assertEqual(bash(self.H, "cd 'my push/repo' && git push", cwd=self.tmp.name), "deny", "a relative path")
+        subprocess.run([sys.executable, CHECKS, self.repo], check=True, capture_output=True)
+        answers(None)
+
+    def test_a_branch_is_judged_in_the_folder_cd_names(self):
+        for path, expected in ((self.repo, "ask"), (self.worktree, None)):
+            for spelling in spellings(path):
+                command = f"cd {spelling} && git switch -c claude/x"
+                self.assertEqual(bash(self.H, command), expected, command)
+
+    def test_a_quoted_push_is_held_to_the_rules(self):
+        for push in QUOTED_PUSHES:
+            self.assertEqual(bash(self.H, f"git {push} --force"), "deny", push)
+            self.assertEqual(bash(self.H, f"git {push} origin main", cwd=self.repo), "deny", push)
+            self.assertEqual(bash(self.H, f"git -C '{self.repo}' {push} origin main"), "deny", push)
+            self.assertIsNone(bash(self.H, f"git {push} --force-with-lease"), push)
+
+    def test_only_a_merge_asks_about_main(self):
+        for command in ("git merge-base HEAD main", "git merge-base --is-ancestor x origin/main", "git -C /x merge-base main x",
+                        "git merge-tree main x"):
+            self.assertIsNone(bash(self.H, command), command)
+        for command in ("git merge main", "git merge --no-ff origin/main", "git merge-base main x && git merge main"):
+            self.assertEqual(bash(self.H, command), "ask", command)
 
     def test_a_commit_and_push_in_one_call_is_told_to_split(self):
         command = f"git -C '{self.repo}' commit -qam b && git -C '{self.repo}' push"
@@ -117,7 +159,8 @@ class PublicPush(unittest.TestCase):
         project.denylist("AcmeCorp\n")
         project.commit("notes.md", "AcmeCorp\n")
         for path in spellings(folder):
-            for command in (f"git -C {path} push", f"git -C {path} push origin HEAD", f"git -c 'a.b=C D' -C {path} push"):
+            for command in (f"git -C {path} push", f"git -C {path} push origin HEAD", f"git -c 'a.b=C D' -C {path} push",
+                            f"git -C {path} 'push'", f"cd {path} && git 'push' origin HEAD"):
                 with self.subTest(command):
                     out = test_hooks.reason(project.H, "Bash", {"command": command}, env=project.env)
                     self.assertEqual(out["permissionDecision"], "deny")
@@ -137,9 +180,15 @@ class Commit(unittest.TestCase):
                             f"make && git -C {path} commit -m x"):
                 with self.subTest(command):
                     self.assertEqual(project.decision("Bash", {"command": command}, cwd=project.plain), "deny")
+            for command in (f"cd {path} && git commit -m x", f"cd {path}&&git commit -m x", f"make; cd {path} && git commit"):
+                with self.subTest(command):
+                    self.assertEqual(project.decision("Bash", {"command": command}, cwd=project.plain), "deny")
+            leaving = f"cd {path.replace('repo', 'elsewhere')} && git commit -m x"
+            self.assertIsNone(project.decision("Bash", {"command": leaving}, cwd=folder), leaving)
         plain = os.path.join(project.root, "repo")
         os.symlink(folder, plain)
-        for command in (f"git -C '{plain} commit -m x", f"git -C '{plain} -C '{plain} commit -m x"):
+        for command in (f"git -C '{plain} commit -m x", f"git -C '{plain} -C '{plain} commit -m x",
+                        f"cd '{plain} && git commit -m x"):
             self.assertEqual(project.decision("Bash", {"command": command}, cwd=project.plain), "deny", "a quote left open")
         for path in spellings(folder):
             self.assertIsNone(project.decision("Bash", {"command": f"git -C {path} log commit"}, cwd=project.plain))

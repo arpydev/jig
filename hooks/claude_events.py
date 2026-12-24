@@ -27,8 +27,10 @@ HANDOFF_TOOLS = {START_SESSION, "ToolSearch", "AskUserQuestion"}
 GRILLS = {"grilling", "grill-with-docs"}
 VALUE = r"""(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"\\])+"""
 GIT_OPTIONS = re.compile(rf"^git((?:\s+-[Cc]\s+{VALUE}|\s+--[\w-]+(?:={VALUE})?)*)(?=\s)")
+SUBCOMMAND = re.compile(rf"\s+({VALUE})")
+CD = re.compile(rf"cd\s+({VALUE}|\S+)")
 COMMITS = {value: re.compile(
-    rf"(?:^\s*|[;&|(]\s*|\bcd\s+(?P<cd>\S+)\s*&&\s*)git((?:\s+-[Cc]\s+{value})*)\s+commit\b") for value in (r"\S+", VALUE)}
+    rf"(?:^\s*|[;&|(]\s*|\b{CD.pattern}\s*&&\s*)git((?:\s+-[Cc]\s+{value})*)\s+commit\b") for value in (r"\S+", VALUE)}
 WORD = re.compile(r"""(?:'[^']*'|"[^"$`\\]*"|[^\s'"\\$`;&|<>(){}*?!\[\]#])+""")
 ALONE = re.compile(rf"{WORD.pattern}(?:[ \t]+{WORD.pattern})*")
 LOG_MAX_BYTES = 64_000
@@ -49,25 +51,40 @@ def read():
     return event
 
 
+def unquoted(value):
+    """The value the shell passes on for a word, or the word without its outer quotes when one is left open."""
+    try:
+        return "".join(shlex.split(value))
+    except ValueError:
+        return value.strip("'\"")
+
+
+def cd_folder(command, folder):
+    """The folder the shell is in after command, run in folder: another one only when it is a plain `cd`."""
+    found = CD.fullmatch(command)
+    return os.path.join(folder, os.path.expanduser(unquoted(found[1]))) if found else folder
+
+
 def git_folder(options, folder, value_is=VALUE):
     """The folder git works in, given the options before its command and the folder it is run from."""
     for flag, value in re.findall(rf"\s(-[Cc])\s+({value_is})", options):
         if flag == "-C":
-            try:
-                value = "".join(shlex.split(value))
-            except ValueError:
-                value = value.strip("'\"")
-            folder = os.path.join(folder, os.path.expanduser(value))
+            folder = os.path.join(folder, os.path.expanduser(unquoted(value)))
     return folder
 
 
 def git_readings(command, folder):
-    """Yield (command, folder) as written and, when git's options have a quote or a backslash, once more without the
-    options, beside the folder they name. A guard asks about both, so a value with a space can't hide the command."""
+    """Yield (command, folder) as written and, when git's options or its subcommand have a quote or a backslash, once
+    more without the options and those quotes, beside the folder the options name. A guard asks about both, so neither
+    a value with a space nor a quoted `push` can hide the command."""
     yield command, folder
     found = GIT_OPTIONS.match(command)
-    if found and re.search(r"['\"\\]", found[1]):
-        yield "git" + command[found.end():], git_folder(found[1], folder)
+    if not found:
+        return
+    written = command[found.end():]
+    plain = SUBCOMMAND.sub(lambda word: " " + unquoted(word[1]), written, count=1)
+    if plain != written or re.search(r"['\"\\]", found[1]):
+        yield "git" + plain, git_folder(found[1], folder)
 
 
 def is_prompt(event):
@@ -108,8 +125,8 @@ class Call:
         for value_is, pattern in COMMITS.items():
             found = pattern.search(self.command)
             if found:
-                start = os.path.expanduser((found["cd"] or "").strip("'\""))
-                folders.append(git_folder(found[2], os.path.join(self.folder, start) if start else self.folder, value_is))
+                start = cd_folder(f"cd {found[1]}", self.folder) if found[1] else self.folder
+                folders.append(git_folder(found[2], start, value_is))
         return list(dict.fromkeys(folders))
 
     @property
