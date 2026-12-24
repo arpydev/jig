@@ -125,6 +125,8 @@ python3 -I "$JIG/scripts/codex_workers.py" disarm "$PARENT"
 
 #### Pass checkpoints and update
 
+With these guards on, `jig implement` can't carry a ticket through its stages in Codex: they refuse `jig advance`, and at autonomy level 0 every other way to move the run on. Use Claude Code for the whole ticket. [One ticket, start to finish](#one-ticket-start-to-finish) says how to hand over a ticket Codex already started.
+
 After each passing layer, run `python3 -I "$JIG/scripts/codex_guard.py" gate layer` from the project. It calls the existing ledger. At level 0 stop for the developer. Levels 1 and 2 allow the next passing layer. A missing or unreadable ledger means wait. Keep grill, plan and outward approvals with the developer. Hand review, integration merges and PR work to Claude even when the ledger permits them. The hook cannot accept an approval on the developer's behalf. When it blocks a transition, have the developer perform the approved step from the recorded worktree or arrange a Claude handoff. After updating or editing your Jig checkout (its hooks, Codex scripts or workflow scripts), Codex calls are denied until you refresh the registration, run doctor and review changed hooks again.
 
 ```bash
@@ -457,6 +459,7 @@ Nothing moves on without your yes at a checkpoint. A finished stage, a handoff o
 | What you see | What to do |
 |---|---|
 | Codex stops before the review | `jig implement --host claude 12` carries on in Claude Code. Codex runs a ticket up to verify. |
+| Codex says a guard refused `jig advance` | Jig's opt-in Codex guards refuse the commands that end a stage, so with them on a ticket can't leave the grill in Codex. Run `jig implement --host claude 12` and tell Claude to take the run over. |
 | Codex can't run a stage in the background | Run `jig implement 12` in a terminal. |
 | A Codex conversation stays open when its stage is over | Close it. Jig closes only Claude Code's. |
 | The run can't be graded | A session's transcript is missing. Put it back, then run the command again. |
