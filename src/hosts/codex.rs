@@ -111,7 +111,7 @@ impl Host for Codex {
         command
     }
 
-    fn resume(&self, mode: Mode, session: &str) -> Command {
+    fn resume(&self, mode: Mode, session: &str, say: Option<&str>) -> Command {
         let mut command = Command::new("codex");
         match mode {
             Mode::Unattended => command
@@ -120,6 +120,9 @@ impl Host for Codex {
                 .args([session, "-"]),
             Mode::Interactive => command.args(["resume", session]),
         };
+        if let Some(say) = say {
+            command.args(["--", say]);
+        }
         command
     }
 

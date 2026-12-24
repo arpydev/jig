@@ -63,6 +63,39 @@ def segments(command: str):
             yield part
 
 
+TOKENS = re.compile(
+    r"""(?P<gap>\\\n|[ \t\r]+|\#[^\n]*)|"""
+    r"""(?P<word>(?:\\[^\n]|"(?:\\.|[^"\\])*"|'[^']*'|[<>]&|[^\s;&|()`"'\\])+)|.""", re.S)
+SHELL_TEXT = re.compile(r"(^|[ /])(ba|z)?sh( -\S+)* -\w*c$")
+RUNNERS = re.compile(
+    r"(.*/)?(python[\d.]*|(ba|z)?sh|env|exec|command|time|timeout|nohup|nice|sudo|xargs|uv|run)|"
+    r"\w+=.*|-.*|\d+[smh]?|[!{]|do|then|else|elif|if|while|until", re.S)
+
+
+def commands(text: str):
+    """Yield each command's words without their quotes, and the commands inside $(...), backticks and sh -c."""
+    words = []
+    for token in TOKENS.finditer(text + "\n"):
+        raw = token["word"]
+        if raw:
+            nested = re.split(r"\$\(|`", raw, maxsplit=1)[1:]
+            if SHELL_TEXT.search(" ".join(words)):
+                nested.append(re.sub(r"^[\"']", "", raw))
+            for inner in nested:
+                yield from commands(inner)
+            words.append(re.sub(r"\\(.)|[\"']", r"\1", raw))
+        elif not token["gap"] and words:
+            yield words
+            words = []
+
+
+def publishes(words):
+    """Whether the command runs to-tickets' publish.py for real, rather than reading it or doing a dry run."""
+    while words and RUNNERS.fullmatch(words[0]):
+        words = words[2 if words[0] in ("-W", "-X") else 1:]
+    return bool(words) and os.path.basename(words[0]) == "publish.py" and "--dry-run" not in words
+
+
 def decide(tool: str, tool_input: dict, cwd: str = "", data=None):
     """Return (decision, reason) or None."""
     if ATLASSIAN_WRITES.match(tool):
@@ -75,6 +108,8 @@ def decide(tool: str, tool_input: dict, cwd: str = "", data=None):
             for pattern, label in writes:
                 if pattern.search(seg):
                     return outbound_text_check(command, cwd, f"External write ({label}). Approve only if you asked for this.", data)
+        if any(publishes(words) for words in commands(command)):
+            return outbound_text_check(command, cwd, "External write (publish.py). Approve only if you asked for this.", data)
     return None
 
 

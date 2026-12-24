@@ -1,4 +1,4 @@
-use super::{has_terminal, Host, Launcher, CANCELLED};
+use super::{has_terminal, Host, Launcher, Session, CANCELLED};
 use crate::cli::Failure;
 use crate::repo::on_path;
 use std::io::{stderr, stdin, Write as _};
@@ -46,7 +46,7 @@ fn ask(roster: &[&'static dyn Host]) -> Result<&'static dyn Host, Failure> {
 }
 
 impl Launcher {
-    pub(super) fn host(&self, name: &str) -> Result<&'static dyn Host, String> {
+    pub fn host(&self, name: &str) -> Result<&'static dyn Host, String> {
         self.roster
             .iter()
             .copied()
@@ -78,11 +78,15 @@ impl Launcher {
         }
     }
 
-    pub fn current(
-        &self,
-        named: Option<&str>,
-    ) -> Result<Option<(&'static dyn Host, String)>, String> {
-        let sessions: Vec<(&'static dyn Host, String)> = self
+    pub fn session_here(&self, named: Option<&str>) -> Result<Option<Session>, String> {
+        if has_terminal() {
+            return Ok(None);
+        }
+        self.current(named)
+    }
+
+    pub(super) fn current(&self, named: Option<&str>) -> Result<Option<Session>, String> {
+        let sessions: Vec<Session> = self
             .roster
             .iter()
             .filter(|host| named.is_none_or(|name| name == host.name()))

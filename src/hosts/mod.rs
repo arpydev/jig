@@ -5,6 +5,7 @@ use crate::cli::Command;
 use crate::doctor;
 use crate::grill;
 use crate::launch::{self, Hosts};
+use crate::workflow::{implement_spec, resume, retro, review, spec, tickets};
 use std::path::PathBuf;
 
 const ALL: &Hosts = &[&claude::Claude, &codex::Codex];
@@ -14,6 +15,48 @@ pub const GRILL: Command = Command {
     args: grill::ARGS,
     about: grill::ABOUT,
     run: |cwd, args| grill::run(ALL, cwd, args),
+};
+
+pub const SPEC: Command = Command {
+    name: "spec",
+    args: spec::ARGS,
+    about: spec::ABOUT,
+    run: |cwd, args| spec::run(ALL, cwd, args),
+};
+
+pub const TICKETS: Command = Command {
+    name: "tickets",
+    args: tickets::ARGS,
+    about: tickets::ABOUT,
+    run: |cwd, args| tickets::run(ALL, cwd, args),
+};
+
+pub const IMPLEMENT_SPEC: Command = Command {
+    name: "implement-spec",
+    args: implement_spec::ARGS,
+    about: implement_spec::ABOUT,
+    run: |cwd, args| implement_spec::run(ALL, cwd, args),
+};
+
+pub const REVIEW: Command = Command {
+    name: "review",
+    args: review::ARGS,
+    about: review::ABOUT,
+    run: |cwd, args| review::run(ALL, cwd, args),
+};
+
+pub const RETRO: Command = Command {
+    name: "retro",
+    args: retro::ARGS,
+    about: retro::ABOUT,
+    run: |cwd, args| retro::run(ALL, cwd, args),
+};
+
+pub const RESUME: Command = Command {
+    name: "resume",
+    args: resume::ARGS,
+    about: resume::ABOUT,
+    run: |cwd, args| resume::run(ALL, cwd, args),
 };
 
 pub const LAUNCH: Command = Command {

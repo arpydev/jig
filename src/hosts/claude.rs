@@ -88,9 +88,12 @@ impl Host for Claude {
         command
     }
 
-    fn resume(&self, mode: Mode, session: &str) -> Command {
+    fn resume(&self, mode: Mode, session: &str, say: Option<&str>) -> Command {
         let mut command = command(mode);
         command.args(["--resume", session]);
+        if let Some(say) = say {
+            command.args(["--", say]);
+        }
         command
     }
 

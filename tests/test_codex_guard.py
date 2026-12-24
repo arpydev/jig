@@ -48,7 +48,8 @@ class CodexGuard(GuardBase):
         for command, reason in [("git push --force", "git-guard"), ("echo ===", "zsh"),
                                 ("python3 - <<EOF\npass\nEOF", "Inline"), ("git pull", "Claude"),
                                 ("echo ok > code.py", "Claude"), ("touch file", "Claude"),
-                                ("git commit -m test", "run-guard"), ("gh pr create", "Claude")]:
+                                ("git commit -m test", "run-guard"), ("gh pr create", "Claude"),
+                                ("python3 /x/publish.py d.md --repo a/b", "outbound-guard: External write (publish.py)")]:
             with self.subTest(command=command):
                 self.assertIn(reason, self.denied(command))
 

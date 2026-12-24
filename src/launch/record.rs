@@ -214,6 +214,10 @@ impl Records {
             .collect())
     }
 
+    pub fn readable(&self) -> Result<impl Iterator<Item = Launch>, String> {
+        Ok(self.all()?.into_iter().flatten())
+    }
+
     pub fn report_unreadable(&self) -> Result<(), String> {
         for problem in self.all()?.into_iter().filter_map(Result::err) {
             eprintln!("Skipped a launch record: {problem}. If it was for this brief, its session may still be running.");
@@ -222,8 +226,7 @@ impl Records {
     }
 
     pub fn unfinished(&self, ask: &Ask, host: Option<&str>) -> Result<Option<Launch>, String> {
-        let mut launches = self.all()?.into_iter().flatten();
-        Ok(launches.find(|launch| {
+        Ok(self.readable()?.find(|launch| {
             launch.status == Status::Launched
                 && launch.ask.same_assignment(ask)
                 && host.is_none_or(|host| host == launch.host)

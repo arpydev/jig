@@ -164,6 +164,10 @@ pub fn next_actions(state: &Value, implementers: usize) -> Vec<Next> {
     starts.chain(active).chain(step.map(Next::Step)).collect()
 }
 
+pub fn is_finished(state: &Value) -> bool {
+    next_actions(state, usize::MAX).is_empty()
+}
+
 pub fn brief_next(spec: &str, state: &Value) -> String {
     brief(spec, next_step(state, "explore").unwrap_or("retro"))
 }

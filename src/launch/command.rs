@@ -38,7 +38,7 @@ pub fn run(roster: &'static Hosts, cwd: &Path, args: &[String]) -> Outcome {
         if options.len() > 1 || !rest.is_empty() {
             return Err(Failure::Usage);
         }
-        return launcher.resume(launch, Mode::Unattended);
+        return launcher.resume(launch, Mode::Unattended, None);
     }
     let required = |name| options.get(name).copied().ok_or(Failure::Usage);
     let ([run], role) = (&rest[..], required("role")?.trim()) else {

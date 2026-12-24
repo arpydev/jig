@@ -60,7 +60,7 @@ cd jig
 
 A pack is optional. To add one, run both commands with `--pack <pack folder>`.
 
-`install.sh` links the core's skills, agents and hooks, and each pack's, into `~/.claude`. It registers the hooks listed in each `hooks/hooks.json` in `settings.json` (the core's are `context-guard`, `brevity-guard` (which, when Claude's last closing message ran over 150 words outside code blocks, reminds it on the next prompt to keep reports to the checkpoint report's shape), `zsh-guard`, `inline-guard` (which denies a program written inline, such as a heredoc fed to `python3 -`, so files change through the Edit tool and reads run committed scripts), `git-guard` (which, among its git rules, denies a push in a workflow repository until `setup-workflow/scripts/checks.py` has recorded that HEAD's tree passed the repository's `checks`, and asks before a new branch in a repository's main checkout rather than a worktree), `outbound-guard` (whose public-push check denies a push to a public repository that adds a word from a pack's `outbound-denylist.txt` (a line starting with `=` matches only in its exact case, for a name that is also a common word), and whose brevity check denies a pull request body over 150 words outside code blocks or one with a "Generated with Claude" footer), `docs-guard`, `comment-guard` (which denies a Write or Edit that adds a comment line to code, in any repository, using the same parser as the `comments` ratchet rule), a skills-check reminder on every prompt, `tidy` (which at session start says when the repository is off its default branch or holds merged branches and worktrees, for `hooks/tidy.py --apply` to remove), and `update-check`, which at session start links and registers anything added to the core or a pack since the last install, links the session repository's `projectSkills`, and tells you when a newer release is out), adds an import of `preferences.md` to `~/.claude/CLAUDE.md`, and asks once whether you own the core. Answer yes only if you maintain your own copy of Jig: the retro then proposes edits to it, rather than drafting an issue for its maintainer. It is safe to rerun. Anything already in the way is reported as a conflict and left alone. With `--backup`, it is moved to `skills-backup/`, `agents-backup/` or `hooks-backup/` in `~/.claude` and the link is made; nothing is deleted. A skill that both the core and a pack have is linked from the core.
+`install.sh` links the core's skills, agents and hooks, and each pack's, into `~/.claude`. It registers the hooks listed in each `hooks/hooks.json` in `settings.json` (the core's are `context-guard`, `brevity-guard` (which, when Claude's last closing message ran over 150 words outside code blocks, reminds it on the next prompt to keep reports to the checkpoint report's shape), `zsh-guard`, `inline-guard` (which denies a program written inline, such as a heredoc fed to `python3 -`, so files change through the Edit tool and reads run committed scripts), `git-guard` (which, among its git rules, denies a push in a workflow repository until `setup-workflow/scripts/checks.py` has recorded that HEAD's tree passed the repository's `checks`, and asks before a new branch in a repository's main checkout rather than a worktree), `outbound-guard` (which asks you before a push, a GitHub or Atlassian write, or a `publish.py` run without `--dry-run`, whose public-push check denies a push to a public repository that adds a word from a pack's `outbound-denylist.txt` (a line starting with `=` matches only in its exact case, for a name that is also a common word), and whose brevity check denies a pull request body over 150 words outside code blocks or one with a "Generated with Claude" footer), `docs-guard`, `comment-guard` (which denies a Write or Edit that adds a comment line to code, in any repository, using the same parser as the `comments` ratchet rule), a skills-check reminder on every prompt, `tidy` (which at session start says when the repository is off its default branch or holds merged branches and worktrees, for `hooks/tidy.py --apply` to remove), and `update-check`, which at session start links and registers anything added to the core or a pack since the last install, links the session repository's `projectSkills`, and tells you when a newer release is out), adds an import of `preferences.md` to `~/.claude/CLAUDE.md`, and asks once whether you own the core. Answer yes only if you maintain your own copy of Jig: the retro then proposes edits to it, rather than drafting an issue for its maintainer. It is safe to rerun. Anything already in the way is reported as a conflict and left alone. With `--backup`, it is moved to `skills-backup/`, `agents-backup/` or `hooks-backup/` in `~/.claude` and the link is made; nothing is deleted. A skill that both the core and a pack have is linked from the core.
 
 The last step installs the `jig` program in `~/.jig/bin`. The `implement` and `implement-spec` skills need it: it decides which tickets start, checks and merges them, and builds each run's status and each session's brief. Without it, or with one that is too old, they stop and say how to install it. A line starting `binary` says why it was not installed. Releases after v1.9.0 carry it for Linux on x86_64 and arm64 only. On macOS the installer says there is none yet and how to build it: install Rust, then run `cargo build --release` and copy `target/release/jig` to `~/.jig/bin/jig`. Do the same on a checkout that is not a release. `--no-binary` leaves that step out.
 
@@ -411,6 +411,35 @@ Nothing here is in a release, so do not rely on it. The `jig` commands are built
 - **`jig init` and `jig doctor`: install a verified binary (#79).** Releases after v1.9.0 are published with the `jig` program attached for Linux, and `install.sh` checks and installs it without a Rust toolchain. `jig init` will write a repository's settings, and `jig doctor` will name each problem with its fix.
 - **Upgrade a legacy installation (#80).** The first release after v1.9.0 will carry `upgrade.py`, which moves an install to it with a preview, a backup and a rollback, keeping packs, safeguards, history and autonomy. The walkthrough is [Upgrade from v1.9.0](#upgrade-from-v190).
 - **Opt-in Codex workflow (#69).** The verified subset of Jig from Codex alongside an existing Claude installation, with explicit enforcement limits. See [Hosts](#hosts).
+- **The whole loop from a terminal or a session (#82).** `jig spec`, `jig tickets`, `jig implement-spec`, `jig review` and `jig retro` will open the matching skill, `jig resume` will carry a run on, and `jig gate` will say whether it waits for you. See below.
+
+### From a terminal or a session
+
+Each command and the skill beside it give the same instructions, with your project's and pack's step additions. In a terminal, the command opens a host: `--host claude` or `--host codex`, or it asks when both are installed. Called from a running session, it opens nothing and hands that session the instructions.
+
+| In a terminal | In a session | What it starts from |
+|---|---|---|
+| `jig grill "Let people send gift orders"` | `/grill-me Let people send gift orders` | An idea |
+| `jig spec` | `/to-spec` | A grill. The command reopens the project's latest saved one and says which; `jig spec <launch>` picks another. |
+| `jig tickets 82` | `/to-tickets 82` | A spec: an issue, a link or a file |
+| `jig implement-spec 82` | `/implement-spec 82` | A spec with tickets, or a run of it already begun |
+| `jig review main 82` | `/review-change main 82` | A commit, branch or tag, and the spec if there is one |
+| `jig retro 12` | `/retro 12` | A run whose work is done. A ticket's run needs the transcripts its grader reads. |
+
+Starting or resuming anything is never your approval: you are still asked before an issue, a push or a pull request.
+
+**Pick up a run that stopped.** Start it one way and carry it on the other. Say a session building spec 82 was closed part-way:
+
+```bash
+jig status 82
+jig gate 82
+jig next 82
+jig resume 82
+```
+
+`jig status` shows where the run stands. `jig gate` says whether it waits for your yes, and exits 3 while it does; it never gives the yes. `jig next` lists what a spec run can start. `jig resume` reopens a session `jig` had opened if it was cut off, and otherwise opens a fresh one, which carries on from the saved run: merged tickets stay merged. In a session, `/implement-spec 82` picks up the same run.
+
+If a command stops instead, it says what is missing and starts nothing: a host it doesn't know, a skill or the reviewing agent that isn't installed, a transcript the grader needs, or another session still open on the run.
 
 ## Commands
 

@@ -133,6 +133,18 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 **Why:** the reply is the part that gets lost, so the ID has to exist before anything can fail.
 
+### One module opens every workflow (#82)
+
+`jig grill`, `spec`, `tickets`, `implement-spec`, `review`, `retro` and `resume` open a skill through `src/workflow/`: in a terminal they start a host, and in a running session they print the same instructions for it. The instructions name the skill's file, the project's step additions and, for a run, the driver command that shows where it stands.
+
+- **The saved run decides what is left**, never the session. `jig resume` reopens a session only when it was cut off before it closed and its stage isn't over. Otherwise it opens a fresh one, so stages keep fresh context.
+- **One open session per run.** While a session `jig` opened is still running, no other opens for that run. When another takes over, the cut-off one is closed for good. A session `jig` didn't open can't be seen.
+- **`jig spec` needs the grill itself**, so in a terminal it reopens the latest saved one and says which. A running session can't become another conversation, so there it uses its own and names the saved one.
+- **Missing pieces stop first.** An unknown host, a skill or reviewing agent that isn't installed, or a transcript the grader would need stops the command before a host starts. The instructions tell a host that can't start fresh agents to stop rather than review its own work.
+- **`jig gate` only reads.** It exits 3 while a checkpoint waits for the developer. Opening or resuming a run never counts as their yes.
+
+**Why:** a developer who changes entry point part-way keeps the same approvals and evidence, and nothing is made or built twice.
+
 ### The `jig` binary is proven before it is switched in (#79)
 
 `install.sh` puts the release's `jig` in `~/.jig/bin` through `scripts/binary.py`, with no Rust on the machine. `binaries.yml` builds it for Linux (static), on x86_64 and arm64; WSL uses the Linux one. There is none for macOS yet: its builds and tests are written but switched off while GitHub has no macOS runners free.

@@ -51,7 +51,7 @@ One line of what a launched session does, such as a message, an action or its re
 _Avoid_: hook event (what Claude Code sends a hook), log line
 
 **Launch record**
-The file `jig launch` or `jig grill` saves before it starts a host: the brief, the host, its session and the result. It is how a lost reply is found again without starting a second session.
+The file `jig launch`, `jig grill` and the other commands that open a workflow save before they start a host: the brief, the host, its session and the result. It is how a lost reply is found again without starting a second session.
 _Avoid_: session log, run state
 
 **Saved stats**

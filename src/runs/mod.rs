@@ -154,7 +154,7 @@ pub fn ticket(runs: &Path, name: &str) -> Result<Value, String> {
         .ok_or_else(|| format!("no single-ticket run {name} in {}", runs.display()))
 }
 
-pub fn find(runs: &Path, name: &str) -> Result<(Kind, Value), String> {
+pub fn saved(runs: &Path, name: &str) -> Result<Option<(Kind, Value)>, String> {
     check_name(name)?;
     let exists = |kind: &Kind| runs.join(kind.file(name)).exists();
     if [Kind::Spec, Kind::Ticket].iter().all(exists) {
@@ -165,17 +165,25 @@ pub fn find(runs: &Path, name: &str) -> Result<(Kind, Value), String> {
             Kind::Ticket.file(name)
         ));
     }
-    spec_first(runs, name)
+    first(runs, name)
+}
+
+pub fn find(runs: &Path, name: &str) -> Result<(Kind, Value), String> {
+    saved(runs, name)?.ok_or_else(|| missing(runs, name))
+}
+
+fn first(runs: &Path, name: &str) -> Result<Option<(Kind, Value)>, String> {
+    for kind in [Kind::Spec, Kind::Ticket] {
+        if let Some(state) = read(runs, name, kind)? {
+            return Ok(Some((kind, state)));
+        }
+    }
+    Ok(None)
 }
 
 pub fn spec_first(runs: &Path, name: &str) -> Result<(Kind, Value), String> {
     check_name(name)?;
-    for kind in [Kind::Spec, Kind::Ticket] {
-        if let Some(state) = read(runs, name, kind)? {
-            return Ok((kind, state));
-        }
-    }
-    Err(missing(runs, name))
+    first(runs, name)?.ok_or_else(|| missing(runs, name))
 }
 
 #[cfg(test)]
