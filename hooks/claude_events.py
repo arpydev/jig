@@ -23,7 +23,7 @@ except Exception:
 
 START_SESSION = "mcp__ccd_session__start_session"
 SEND_TOOLS = {"SendMessage", "mcp__ccd_session_mgmt__send_message"}
-HANDOFF_TOOLS = {START_SESSION, "ToolSearch", "AskUserQuestion"}
+HANDOFF_TOOLS = {START_SESSION, "ToolSearch", "AskUserQuestion", "mcp__ccd_turn__wrap_up"}
 GRILLS = {"grilling", "grill-with-docs"}
 VALUE = r"""(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"\\])+"""
 GIT_OPTIONS = re.compile(rf"^git((?:\s+-[Cc]\s+{VALUE}|\s+--[\w-]+(?:={VALUE})?)*)(?=\s)")

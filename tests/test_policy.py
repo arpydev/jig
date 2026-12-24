@@ -143,6 +143,8 @@ class SameAnswer(test_resolve.Project):
         for tool, given in (("Edit", {"file_path": os.path.join(self.root, "a.py")}), ("Write", {"file_path": "/x"}),
                             ("Edit", {"file_path": "/x", "command": "git push"})):
             self.assertEqual(self.hook("stage-guard.py", tool, given, "over")[0], "deny")
+        for tool, expected in (("mcp__ccd_turn__wrap_up", None), ("mcp__ccd_turn__update_plan", "deny")):
+            self.assertEqual(self.hook("stage-guard.py", tool, {}, "over")[0], expected, tool)
 
     def test_they_agree_on_a_state_saved_without_a_stay_list(self):
         self.save({k: v for k, v in STATE.items() if k != "stay"})

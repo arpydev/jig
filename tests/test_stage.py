@@ -61,8 +61,8 @@ class StageBase(unittest.TestCase):
         os.makedirs(self.home)
         os.symlink(os.path.join(CORE, "skills"), os.path.join(self.home, "skills"))
         self.env = dict(ENV, CLAUDE_HOME=self.home, WORKFLOW_CORE=os.path.join(self.root, "no-core"),
-                        KNOWLEDGE_DIR=os.path.join(self.root, "knowledge"),
-                        JIG_RUNS_ROOT=os.path.join(self.root, "jig-runs"))
+                        KNOWLEDGE_DIR=os.path.join(self.root, "knowledge"), JIG_RUNS_ROOT=os.path.join(self.root, "jig-runs"),
+                        JIG_OVERRIDES_LOG=os.path.join(self.home, "overrides.jsonl"))
 
     def tearDown(self):
         self.tmp.cleanup()
