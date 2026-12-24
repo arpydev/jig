@@ -46,7 +46,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `scripts/code_size.py` | Which lines run past the size limits (400 a file, 50 a Python function)? One `path:line` each, for the ratchet's size rules. |
 | `scripts/no_regression.py` | Did moving skills between the core and a pack lose any line? |
 | `scripts/pack_check.py` | How does a [pack check](docs/pack-checks.md) written in Python read its request and answer? Authors copy it into their pack. |
-| `scripts/bench.py` | How fast are the commands the skills run, `jig` alone, and the same scripts at an older Git ref, on the same inputs and with the same output? Benchmark only. |
+| `scripts/bench.py` | How fast are `jig`'s commands and the stage guard, and do they match the scripts at an older Git ref, on the same inputs? Benchmark only. |
 | `scripts/bench_fixtures.py` | What do the benchmark's runs, hook events and disposable repository hold? Imported by `bench.py`, not run directly. |
 | `scripts/codex_setup.py` | Install, update, diagnose or remove [Codex guards](docs/guide.md#opt-in-to-codex-guards) for one repository. |
 | `scripts/codex_guard.py` | Apply Jig guards to Codex events and consult the project's autonomy ledger at checkpoints. |

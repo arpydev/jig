@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark the Rust driver against the commands the skills and hooks run, and against an older checkout's.
+"""Benchmark `jig` and the stage guard, and hold them to an older checkout's scripts.
 
   bench.py fixtures              rewrite tests/fixtures/bench from the seed
   bench.py --check               check that the paths agree on the same inputs; time nothing
@@ -7,9 +7,10 @@
                                  check first, then time every path; print a table, and with --out
                                  write bench.md and bench.json there
 
-Paths: python-current (drive.py, which hands over to target/release/jig, and stage-guard.py), rust (that jig
-alone) and, with --before, python-before (the same scripts at that Git ref: what a replaced path is held to).
-It refuses to time a path whose output differs from the first path's. Cold = caches cleared (Python __pycache__,
+Paths: python-current (stage-guard.py, for the hook cases), rust (target/release/jig) and, with --before,
+python-before (drive.py and stage-guard.py at that Git ref, which must still have the driver's commands: what a
+replaced path is held to). It refuses to time a path that fails, writes on a read-only case, or prints something
+other than the first path of its case. Cold = caches cleared (Python __pycache__,
 a fresh copy of the binary); warm = after three discarded runs. Limits: WSL2 or a laptop is noisy, and the page
 cache is not dropped. There is no timing gate.
 """
@@ -97,7 +98,8 @@ def python(case, core):
 
 
 def python_current(case):
-    return python(case, CORE) if case["kind"] == "pre-tool" or os.path.exists(BINARY) else None
+    """The hook is the only Python left to time; [] for a case that has no such path."""
+    return python(case, CORE) if case["kind"] == "pre-tool" else []
 
 
 def rust(case):
@@ -220,14 +222,15 @@ def fresh(case, root, home):
 
 
 def check_equivalence(case, root, home, paths):
-    """Run every path once on fresh copies of the case's inputs. The first path is the reference: the others must
+    """Run every path of the case once on fresh copies of its inputs. The first is the reference: the others must
     match its output and exit code. Outside a claim only the Python paths may write, and a claim must write what
     the reference does. Returns {path: {"result", "wrote"}}."""
     env, stdin = case_env(home), case_input(case, root)
-    reference = next(iter(paths))
     runs = {}
     for name, build in paths.items():
         argvs = build(case)
+        if argvs == []:
+            continue
         if argvs is None:
             runs[name] = None
             continue
@@ -235,32 +238,28 @@ def check_equivalence(case, root, home, paths):
         before = snapshot(root, home)
         r = launch(argvs, root, env, stdin)
         runs[name] = dict(r, wrote=changed(before, snapshot(root, home)))
-    ref = runs[reference]
+    reference = next((name for name, r in runs.items() if r), None)
+    skipped = {"result": "skipped: not built (no cargo)", "wrote": []}
+    return {name: {"result": verdict(case, name, r, reference, runs[reference]), "wrote": r["wrote"]} if r else skipped
+            for name, r in runs.items()}
+
+
+def verdict(case, name, r, reference, ref):
     defect = DEFECTS.get(case["name"])
-    verdicts = {}
-    for name, r in runs.items():
-        if r is None:
-            verdicts[name] = {"result": "skipped: not built (no cargo)", "wrote": []}
-            continue
-        same = same_decision(ref["stdout"], r["stdout"]) if case.get("compare") == "decision" \
-            else r["stdout"] == ref["stdout"]
-        fixes = bool(defect) and defect[1] in ref["stdout"] and \
-            r["stdout"] == ref["stdout"].replace(defect[1], defect[2])
-        may_write = case["kind"] == "claim" or name == "python-current"
-        if name != reference and r["code"] != ref["code"]:
-            result = f"refused: exit {r['code']}, {reference} exits {ref['code']}"
-        elif not same and not fixes:
-            result = "refused: output differs from " + reference
-        elif name != reference and r["wrote"] != (ref["wrote"] if may_write else []):
-            result = "refused: writes " + (", ".join(r["wrote"]) or "nothing")
-        elif name == reference and r["code"]:
-            result = f"refused: {reference} itself exits {r['code']}"
-        elif fixes:
-            result = f"flagged: fixes a known defect in {reference}: {defect[0]}"
-        else:
-            result = "ok"
-        verdicts[name] = {"result": result, "wrote": r["wrote"]}
-    return verdicts
+    same = same_decision(ref["stdout"], r["stdout"]) if case.get("compare") == "decision" \
+        else r["stdout"] == ref["stdout"]
+    fixes = bool(defect) and defect[1] in ref["stdout"] and \
+        r["stdout"] == ref["stdout"].replace(defect[1], defect[2])
+    may_write = case["kind"] == "claim" or name.startswith("python-")
+    if name != reference and r["code"] != ref["code"]:
+        return f"refused: exit {r['code']}, {reference} exits {ref['code']}"
+    if not same and not fixes:
+        return "refused: output differs from " + reference
+    if r["wrote"] != (ref["wrote"] if may_write else []):
+        return "refused: writes " + (", ".join(r["wrote"]) or "nothing")
+    if name == reference and r["code"]:
+        return f"refused: {reference} itself exits {r['code']}"
+    return f"flagged: fixes a known defect in {reference}: {defect[0]}" if fixes else "ok"
 
 
 def clear_cold(argvs, scratch):
