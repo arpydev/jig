@@ -1,7 +1,7 @@
 use super::{phase_of, Ticket};
 use crate::gate::waiting_phase;
 use crate::launch::{Ask, Mode, STAGE};
-use crate::repo::{quote, script};
+use crate::repo::quote;
 use crate::runs::stage_of;
 use serde_json::Value;
 use std::env;
@@ -87,9 +87,8 @@ impl Ticket<'_> {
 
     fn while_i_watch(&self) -> String {
         let (jig, name) = (jig(), self.run.name);
-        let stage = script("implement", "stage.py");
         format!(
-            "When a phase is done, run `{jig} advance {name} <next phase>` without --approved. If it says the checkpoint waits for me, show me the report and ask. An answer is a yes only when I say so in this conversation: a finished handoff isn't one. On my yes, run it again with --approved. If this host's guard refuses that command, run `python3 {stage} advance {name} <next phase>` instead, only after my yes."
+            "When a phase is done, run `{jig} advance {name} <next phase>` without --approved. If it says the checkpoint waits for me, show me the report and ask. An answer is a yes only when I say so in this conversation: a finished handoff isn't one. On my yes, run it again with --approved. If this host's guard refuses that command, stop and tell me: this host can't end the stage, and `{jig} implement --host claude {name}` carries the ticket on."
         )
     }
 

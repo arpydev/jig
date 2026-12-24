@@ -264,8 +264,10 @@ class EndToEnd(test_switch.Switch):
 
     def asked(self, prompt):
         """What the driver command a brief names prints, run as the session that got the brief."""
-        [command] = re.findall(r"`(python3 \S+drive\.py status s1)`", prompt)
-        r = subprocess.run(["bash", "-c", command], cwd=self.root, env=self.env, capture_output=True, text=True)
+        [join] = re.findall(r"`(python3 \S+drive\.py join s1)`", prompt)
+        [status] = re.findall(r"`(~/\.jig/bin/jig status s1 --spec)`", prompt)
+        r = subprocess.run(["bash", "-c", f"{join} >/dev/null && {status}"], cwd=self.root,
+                           env=dict(self.env, CLAUDE_CODE_SESSION_ID="resumed"), capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stage guard (PreToolUse, every tool): one session per stage of an implement run.
 
-Once `stage.py advance` has marked this session's stage as over, block every tool except what
+Once `jig advance` has marked this session's stage as over, block every tool except what
 the handoff needs: reading and writing the run's handoff and friction log, running stage.py,
 and offering the fresh session. It reads only implement's state files,
 <runData>/runs/<ticket>-implement.json, never another skill's. runData comes from the project's

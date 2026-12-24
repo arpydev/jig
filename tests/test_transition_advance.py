@@ -265,7 +265,7 @@ class Same(Moving):
         self.advances("deploy", says="can't advance to deploy: the proof diagram doesn't match the plan diagram: "
                                      "there is none yet")
         self.at("verify", ended_sessions=["s1"])
-        self.advances("review", says="this session's stage is over; write the handoff, run `stage.py check`")
+        self.advances("review", says="this session's stage is over; write the handoff, run `~/.jig/bin/jig advance 7 --check`")
         self.reopens("plan", 1, "this session's stage is over; carry on")
 
     def test_a_sign_off_check_that_says_nothing_is_named_by_its_exit_code(self):

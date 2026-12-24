@@ -103,7 +103,7 @@ impl Merge<'_> {
     }
 
     fn again(&self) -> String {
-        format!("`drive.py merge {} {}`", self.run, self.id)
+        format!("`~/.jig/bin/jig merge {} {}`", self.run, self.id)
     }
 
     fn tip(&self, state: &Value) -> Result<String, String> {
@@ -142,7 +142,7 @@ impl Merge<'_> {
             let found = Record::read(&saved).map(|record| self.git().find(&record));
             if !matches!(found.transpose()?, Some(Found::Nothing)) {
                 return Err(format!(
-                    "ticket {id}'s merge was interrupted: finish it first with `drive.py merge {} {id}`",
+                    "ticket {id}'s merge was interrupted: finish it first with `~/.jig/bin/jig merge {} {id}`",
                     self.run
                 ));
             }
@@ -374,7 +374,7 @@ impl Merge<'_> {
             ""
         };
         Ok(format!(
-            "{id}: merged into {} as {commit:.7}; {how}.\n{draft}Next: `drive.py next {}`\n",
+            "{id}: merged into {} as {commit:.7}; {how}.\n{draft}Next: `~/.jig/bin/jig next {}`\n",
             self.branch, self.run
         ))
     }

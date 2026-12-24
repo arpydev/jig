@@ -25,11 +25,11 @@ ALL_STATES = [
 ]
 STATUSES = {"1": "running", "2": "issues", "3": "pass", "4": "conflict", "5": "blocked"}
 NEXT = """\
-start 10: Ten  (`drive.py worktree s1 10`)
+start 10: Ten  (`~/.jig/bin/jig claim s1 10`)
 blocked by a blocked ticket: 6
 running: 1
 fix agent needed: 2 (1 of 2 fixes used), worktree /w/2
-ready to merge: 3  (`drive.py merge s1 3`)
+ready to merge: 3  (`~/.jig/bin/jig merge s1 3`)
 merger needed: 4 conflicts with the integration branch; resolve it in /w/4 by merging claude/s1 into b4, then merge again
 """
 LIMIT = "ticket {} can't start yet: implementer limit reached\n"

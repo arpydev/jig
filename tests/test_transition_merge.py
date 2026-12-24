@@ -17,7 +17,7 @@ import test_transition_checks  # noqa: E402
 setUpModule, git = jig_binary.setUpModule, test_drive.git
 WAYS = test_transition_checks.WAYS
 FIRST = "First merge: if the tracker closes work through PRs, open the draft PR now (skill step 3).\n"
-NEXT = "Next: `drive.py next s1`\n"
+NEXT = "Next: `~/.jig/bin/jig next s1`\n"
 
 
 def both(test):
@@ -69,7 +69,7 @@ class Merging(test_transition_checks.Waiting):
         why = why if changed else f"{branch} has changed since its report, so the report doesn't cover it.\n"
         return ((why if changed or unreported else "") + f"autonomy level {level}: show the developer ticket {tid}, its report "
                 f"({ticket['report']}), and `git diff --stat {ticket['baseCommit'][:7]}...{branch}`, then run "
-                f"`drive.py merge s1 {tid} --approved{extra}` on their yes\n")
+                f"`~/.jig/bin/jig merge s1 {tid} --approved{extra}` on their yes\n")
 
     def merged(self, tid="1", checks="checks pass", first=True):
         return (f"{tid}: merged into claude/s1 as {self.tip()[:7]}; {checks}.\n" + (FIRST if first else "") + NEXT)
@@ -225,7 +225,7 @@ class Conflict(Merging):
                     before = self.tip()
                     self.says(way, "merge", "s1", "2", "--approved", code=2, out="", err=(
                         f"conflict: merger needed for 2 in shared file.txt. In {self.path('2')}, merge claude/s1 into "
-                        f"claude/s1-2 and resolve, then run `drive.py merge s1 2` again\n"))
+                        f"claude/s1-2 and resolve, then run `~/.jig/bin/jig merge s1 2` again\n"))
                     self.not_merged("conflict", before, "2")
                     self.assertIn("merger needed: 2", self.ok("next", "s1"))
                     self.resolve_and_merge(way, level)

@@ -1,3 +1,3 @@
 stage A over: every ticket is merged.
 Start a fresh session for stage B with this brief:
-  Continue implement-spec for run benchdone at review (step 7: review-change, triage and fixes). Run `python3 ~/.claude/skills/implement-spec/scripts/drive.py status benchdone` and follow it.
+  Continue implement-spec for run benchdone at review (step 7: review-change, triage and fixes). Run `python3 ~/.claude/skills/implement-spec/scripts/drive.py join benchdone`, then `~/.jig/bin/jig status benchdone --spec`, and follow it.

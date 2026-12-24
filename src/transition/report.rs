@@ -58,7 +58,7 @@ fn report(settings: &Settings, run: &str, id: &str, file: &Path) -> Result<(), S
 fn refusal(ticket: &Value, run: &str, id: &str) -> Option<String> {
     if ticket["merging"].is_object() {
         return Some(format!(
-            "ticket {id} is being merged, so it takes no report: finish that with `drive.py merge {run} {id}`"
+            "ticket {id} is being merged, so it takes no report: finish that with `~/.jig/bin/jig merge {run} {id}`"
         ));
     }
     match ticket["status"].as_str() {
@@ -155,7 +155,7 @@ fn outcome(state: &Value, run: &str, id: &str) -> String {
         format!("warning: no red run before the code changed for {id}: the tests weren't seen failing first (`drive.py red`). The grader reads this.\n")
     };
     let next = match ticket["status"].as_str() {
-        Some("pass") => format!("{id}: PASS. Next: `drive.py merge {run} {id}`\n"),
+        Some("pass") => format!("{id}: PASS. Next: `~/.jig/bin/jig merge {run} {id}`\n"),
         Some("issues") => format!(
             "{id}: ISSUES. Start a fix agent in {} (fix {} of {MAX_FIXES}), record it with `started`, then report again\n",
             ticket["worktree"].as_str().unwrap_or("its worktree"),

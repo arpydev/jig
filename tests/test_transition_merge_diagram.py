@@ -93,7 +93,7 @@ class Diagram(Drawing):
         self.assertEqual(self.run_it(way, "merge", "s1", "1", "--approved").returncode, 1)
         r = self.run_it(way, "merge", "s1", "1", "--replanned")
         self.assertEqual(r.returncode, 3)
-        self.assertIn("`drive.py merge s1 1 --approved --replanned`", r.stderr)
+        self.assertIn("`~/.jig/bin/jig merge s1 1 --approved --replanned`", r.stderr)
         self.says(way, "merge", "s1", "1", "--approved", "--replanned")
         self.is_merged()
         self.assertNotIn("replannedAfter", self.ticket())

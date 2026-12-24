@@ -24,4 +24,4 @@ Open items:
 Records: {runs}/benchdone-agents.md, {runs}/benchdone-decisions.md, friction log benchdone.md
 
 Stage A is over. If this session built the tickets, start a fresh one:
-  Continue implement-spec for run benchdone at review (step 7: review-change, triage and fixes). Run `python3 ~/.claude/skills/implement-spec/scripts/drive.py status benchdone` and follow it.
+  Continue implement-spec for run benchdone at review (step 7: review-change, triage and fixes). Run `python3 ~/.claude/skills/implement-spec/scripts/drive.py join benchdone`, then `~/.jig/bin/jig status benchdone --spec`, and follow it.

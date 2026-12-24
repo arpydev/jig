@@ -20,7 +20,7 @@ setUpModule, git = jig_binary.setUpModule, test_drive.git
 WAYS = ("jig", "drive.py")
 UNSEEN = ("warning: no red run before the code changed for 1: the tests weren't seen failing first (`drive.py red`). "
           "The grader reads this.\n")
-PASSED = UNSEEN + "1: PASS. Next: `drive.py merge s1 1`\n"
+PASSED = UNSEEN + "1: PASS. Next: `~/.jig/bin/jig merge s1 1`\n"
 AGAIN = "1: this report is already counted; showing its result again\n"
 
 
@@ -111,7 +111,7 @@ class Results(Report):
         self.ok("red", "s1", "1", "--", "false")
         for way in WAYS:
             with self.fresh(way):
-                self.says(way, "report", "s1", "1", self.report("PASS"), out="1: PASS. Next: `drive.py merge s1 1`\n")
+                self.says(way, "report", "s1", "1", self.report("PASS"), out="1: PASS. Next: `~/.jig/bin/jig merge s1 1`\n")
 
     def test_a_blocked_ticket_that_passes_later_drops_why_it_was_blocked(self):
         self.running()

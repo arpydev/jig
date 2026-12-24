@@ -124,7 +124,7 @@ class RewrittenByPassingChecks(Changes):
         self.passing(checks=ON_THE_MERGE.format("echo generated > .gitignore"))
         self.fails("checks passed after merging 1, but ", " M .gitignore", "Nothing there was changed.",
                    "The checks or the setup may have made these changes: if so, commit them on ticket 1's branch and discard "
-                   "them here, then run `drive.py merge s1 1` again.", way=way)
+                   "them here, then run `~/.jig/bin/jig merge s1 1` again.", way=way)
         self.assertEqual((self.saved(self.place(), ".gitignore"), self.changes()), ("generated\n", "M .gitignore"))
         self.assertEqual((self.stashes(), self.tip(), self.ticket()["status"], self.ticket()["fixes"]),
                          ([], self.merging_commit(), "pass", 0))

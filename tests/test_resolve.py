@@ -345,13 +345,13 @@ class ClaudeHome(Project):
         self.start_spec("--session", "s1")
         command = self.generated(self.ok(DRIVE, "brief", "spec"), "drive.py")
         self.assertIn(self.home, command)
-        self.assertIn("integration branch", self.sh(command, CLAUDE_CODE_SESSION_ID="s2"))
+        self.assertIn("session s2 is in run spec", self.sh(command, CLAUDE_CODE_SESSION_ID="s2"))
         self.assertIn(os.path.join(self.home, "projects"), self.read("spec-agents.md"))
         os.rename(self.home, os.path.join(self.top, ".claude"))
         self.env.pop("CLAUDE_HOME")
         command = self.generated(self.ok(DRIVE, "brief", "spec"), "drive.py")
-        self.assertEqual(command, "python3 ~/.claude/skills/implement-spec/scripts/drive.py status spec")
-        self.sh(command)
+        self.assertEqual(command, "python3 ~/.claude/skills/implement-spec/scripts/drive.py join spec")
+        self.sh(command, CLAUDE_CODE_SESSION_ID="s3")
         self.assertIn("`~/.claude/projects/", self.read("spec-agents.md"))
 
     def read(self, name):
@@ -371,8 +371,9 @@ class ClaudeHome(Project):
         os.makedirs(self.runs)
         with open(os.path.join(self.runs, "7-implement.json"), "w") as f:
             json.dump({"sessions": ["over"], "ended_sessions": ["over"], "phase": "build"}, f)
+        over = self.hook("stage-guard.py", "Bash", {"command": "ls"}, "over")
+        self.assertIn("`~/.jig/bin/jig advance 7 --check`", over[1])
         for script, answer in (("stage.py", self.edit()), ("drive.py", self.edit()),
-                               ("stage.py", self.hook("stage-guard.py", "Bash", {"command": "ls"}, "over")),
                                ("checks.py", self.hook("git-guard.py", "Bash", {"command": "git push"}))):
             with self.subTest(script=script):
                 path = shlex.split(self.generated(answer[1], script))[1]

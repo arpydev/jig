@@ -99,7 +99,7 @@ class DriveTest(RunRepo):
         self.ok("done", "s1", "review")
         out = self.ok("brief", "s1")
         self.assertIn("run s1 at e2e (step 7", out)
-        self.assertIn("drive.py status s1", out)
+        self.assertIn("drive.py join s1`, then `~/.jig/bin/jig status s1 --spec`", out)
 
     def test_note_survives_concurrent_worktree_creation(self):
         setup = 'if [ "${PWD##*/}" = s1-1 ]; then touch "$MAIN/ready" && read release; fi'

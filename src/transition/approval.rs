@@ -76,7 +76,7 @@ impl Approval<'_> {
         let flag = if self.replanned { " --replanned" } else { "" };
         let (run, id) = (self.run, self.id);
         Ok(format!(
-            "autonomy level {level}: show the developer ticket {id}, its report ({}), {proof}and `git diff --stat {:.7}...{}`, then run `drive.py merge {run} {id} --approved{flag}` on their yes",
+            "autonomy level {level}: show the developer ticket {id}, its report ({}), {proof}and `git diff --stat {:.7}...{}`, then run `~/.jig/bin/jig merge {run} {id} --approved{flag}` on their yes",
             text("report"),
             text("baseCommit"),
             text("branch")

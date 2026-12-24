@@ -178,7 +178,7 @@ pub fn brief(spec: &str, step: &str) -> String {
         .find(|(k, _)| *k == step)
         .map_or("", |(_, l)| *l);
     format!(
-        "Continue implement-spec for run {spec} at {step} (step {label}). Run `python3 {} status {spec}` and follow it.",
+        "Continue implement-spec for run {spec} at {step} (step {label}). Run `python3 {} join {spec}`, then `~/.jig/bin/jig status {spec} --spec`, and follow it.",
         crate::repo::script("implement-spec", "drive.py")
     )
 }
@@ -203,7 +203,7 @@ fn active_line(spec: &str, state: &Value, next: &Next) -> Option<String> {
             ))
         }
         Next::Merge(id) => Some(format!(
-            "ready to merge: {id}  (`drive.py merge {spec} {id}`)\n"
+            "ready to merge: {id}  (`~/.jig/bin/jig merge {spec} {id}`)\n"
         )),
         Next::ResolveConflict(id) => Some(format!(
             "merger needed: {id} conflicts with the integration branch; resolve it in {} by merging {} into {}, then merge again\n",
@@ -248,7 +248,7 @@ pub fn next_output(spec: &str, state: &Value, implementers: usize) -> String {
         if let Next::Start(id) = next {
             let _ = writeln!(
                 out,
-                "start {id}: {}  (`drive.py worktree {spec} {id}`)",
+                "start {id}: {}  (`~/.jig/bin/jig claim {spec} {id}`)",
                 py(&all[id]["title"])
             );
         }
@@ -361,7 +361,7 @@ mod tests {
         let text = next_output("s", &state, 4);
         assert_eq!(
             text,
-            "start 3: T  (`drive.py worktree s 3`)\nready to merge: 1  (`drive.py merge s 1`)\nmerger needed: 2 conflicts with the integration branch; resolve it in /w by merging int into b, then merge again\n"
+            "start 3: T  (`~/.jig/bin/jig claim s 3`)\nready to merge: 1  (`~/.jig/bin/jig merge s 1`)\nmerger needed: 2 conflicts with the integration branch; resolve it in /w by merging int into b, then merge again\n"
         );
     }
 
