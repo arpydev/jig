@@ -34,6 +34,8 @@ Every ticket is graded afterwards by the `grade-run` skill, and its ledger sets 
 
 **Two stages.** Stage A is steps 1 to 6, until every ticket is merged or blocked. Stage B, steps 7 to 10, runs in a fresh session so the review and grading don't share stage A's long context. `jig next` prints the brief for stage B when stage A is over. When a session passes about 120k tokens mid-stage, hand over the same way: start a fresh session with `jig brief <spec>` and leave anything `status` doesn't hold in the notes folder. A fork (including a hand-off) re-sends the whole context on every later call, which is where most of a run's usage goes.
 
+**Follow-ups.** Drop work outside the tickets that a subagent or a review raises, unless it stopped or broke real work, or came up twice. A dropped one gets one line under `## Dropped` in `<runData>/runs/<spec>.md` and nothing else: no ticket and no fix agent. Anything an acceptance criterion needs is not a follow-up.
+
 ## Steps
 
 First run `jig status <spec> --spec`. When it shows a run, run `drive.py join <spec>` and carry on from where it stands, whichever session or command began it: don't start it again, and leave merged tickets alone.
