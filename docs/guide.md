@@ -454,7 +454,7 @@ If a command stops instead, it says what is missing and starts nothing: a host i
 
 Nothing moves on without your yes at a checkpoint. A finished stage, a handoff or running the command again isn't one. In the background, build, verify, review and retro run in Claude Code's auto mode, since nobody can answer a prompt there. Deploy keeps your own permission settings, so it may report that it was refused a command it needs. `jig implement 12` in a terminal then carries that stage on. Pushes and the pull request are made by the session you started in, after your yes, and it first checks what is already on the remote. A background stage is refused any command that mentions `git` and `push`, or `gh pr create`, even a harmless one such as `git stash push`. That stops a push by mistake, not one inside a script file.
 
-**If it stops part-way**, run `jig implement 12` again, in a terminal or a session. It reopens the session that was cut off, asks again only for a yes you hadn't given, and doesn't repeat a push or a pull request that already went out. If a report was lost, it prints the report again, also once the run is finished. If the run's worktree was removed, it opens a fresh session in the main checkout and says so.
+**If it stops part-way**, run `jig implement 12` again, in a terminal or a session. It reopens a session that was cut off, or opens a fresh one if you closed the conversation yourself. It asks again only for a yes you hadn't given, and doesn't repeat a push or a pull request that already went out. If a report was lost, it prints the report again, also once the run is finished. If the run's worktree was removed, it opens a fresh session in the main checkout and says so.
 
 | What you see | What to do |
 |---|---|

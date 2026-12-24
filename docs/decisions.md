@@ -272,6 +272,18 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 
 **Why:** the developer had to start each stage and paste its brief. A yes that isn't tied to a phase and a commit can be spent on the wrong one.
 
+Live on 2026-12-24, Claude Code 2.1.357 and Codex 0.179.0 on WSL2, in throwaway projects with a local remote and a stand-in `gh`. An agent played the developer, so this shows how `jig` handles a yes, not that a person gave one.
+
+| Route | Result |
+|---|---|
+| Claude Code, from a session: grill to a finished retro, with a fix and a second review | works |
+| Claude Code, from a terminal: the same. Each stage closed and the next opened with nothing typed but answers | works |
+| Codex, from a terminal: grill to the end of verify, then the stop before review | works with Jig's Codex guards off. With them on, a ticket can't leave the grill (#153) |
+| Left while a yes was pending, then run again (both hosts, in a terminal) | asks the same question again, and skips nothing |
+| Stopped after an approved action, then run again (from a session) | no second session, and the report isn't lost |
+
+Known gap: a Codex session can be recorded under its launch's ID instead of Codex's own. Its transcript isn't found then, so its stats aren't saved and the run can't be graded.
+
 ### A stage end saves its session's stats (#93)
 
 `stage.py advance`, `reopen` and `finish`, and `drive.py done`, end by saving the calling session's tokens and timing in the run's state. `timing.py` and `cost.py` read those first, and the transcript of any session with none, so one run can mix both. Python does this, in the retro's `stage_stats.py`: it collects evidence and decides nothing.
