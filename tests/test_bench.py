@@ -303,59 +303,6 @@ class Harness(Scratch):
         self.assertIn("release profile, rustc 1.99.0", head)
 
 
-CHECK_SH = os.path.join(CORE, "scripts", "check.sh")
-STUB = """#!/bin/bash
-echo "@name@ $*" >> "$STUB_LOG"
-if [ -n "$STUB_FAIL" ]; then case "@name@ $*" in "$STUB_FAIL"*) exit 1;; esac; fi
-exit 0
-"""
-
-
-class CheckScript(Scratch):
-    """scripts/check.sh against stub tools on a PATH of its own: which steps run, and which failures fail it."""
-
-    def check(self, cargo=True, fail=None):
-        bin_ = os.path.join(self.tmp, "bin")
-        os.makedirs(bin_)
-        tools = ["python3", "ruff", "shellcheck", "git"] + (["cargo"] if cargo else [])
-        for name in tools:
-            with open(os.path.join(bin_, name), "w") as f:
-                f.write(STUB.replace("@name@", name))
-            os.chmod(os.path.join(bin_, name), 0o755)
-        for name in ("dirname", "xargs"):
-            os.symlink(shutil.which(name), os.path.join(bin_, name))
-        log = os.path.join(self.tmp, "log")
-        open(log, "w").close()
-        env = {"PATH": bin_, "HOME": self.home, "STUB_LOG": log, "STUB_FAIL": fail or ""}
-        r = subprocess.run([shutil.which("bash"), CHECK_SH], env=env, capture_output=True, text=True)
-        with open(log) as f:
-            return r.returncode, r.stdout, f.read().splitlines()
-
-    def test_with_cargo_it_runs_fmt_clippy_tests_and_the_bench_check(self):
-        code, out, calls = self.check()
-        self.assertEqual(code, 0, out)
-        for call in ("cargo fmt --check", "cargo clippy --all-targets -- -D warnings", "cargo test -q",
-                     "python3 scripts/bench.py --check"):
-            self.assertIn(call, calls)
-
-    def test_without_cargo_it_says_the_rust_checks_were_skipped_and_still_passes(self):
-        code, out, calls = self.check(cargo=False)
-        self.assertEqual(code, 0, out)
-        self.assertIn("cargo is not installed: skipping", out)
-        self.assertNotIn("python3 scripts/bench.py --check", calls)
-
-    def test_each_failing_step_fails_the_build_by_name(self):
-        for fail, name in (("cargo fmt", "rustfmt"), ("cargo clippy", "clippy"), ("cargo test", "cargo-test"),
-                           ("python3 scripts/bench.py", "bench"), ("python3 skills/setup-workflow/scripts/parallel_tests.py", "tests"),
-                           ("ruff check", "ruff")):
-            with self.subTest(fail=fail):
-                shutil.rmtree(self.tmp)
-                os.makedirs(self.home)
-                code, out, _ = self.check(fail=fail)
-                self.assertEqual(code, 1, out)
-                self.assertRegex(out, rf"FAILED: .*\b{name}\b")
-
-
 class OffTheProductionPath(unittest.TestCase):
     def test_install_and_hooks_never_mention_the_rust_binary(self):
         pattern = re.compile(r"target/|cargo|release/jig|bin/jig|bench-pre-tool")

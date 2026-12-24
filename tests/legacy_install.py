@@ -24,6 +24,7 @@ case "$1 $2" in
   "attestation verify") [ ! -e "$HOME/unproven" ] || { echo "no attestations found" >&2; exit 1; } ;;
 esac
 """
+LEFT_OUT = ("tests/", "website/", "agents/")
 upstream = None
 
 
@@ -80,7 +81,8 @@ def release_this_checkout():
     run(["git", "rm", "-rq", "."], cwd=upstream)
     for name in run(["git", "ls-files", "-coz", "--exclude-standard"], cwd=CORE).stdout.split("\0"):
         source, target = os.path.join(CORE, name), os.path.join(upstream, name)
-        if name and os.path.lexists(source) and not name.startswith(("tests/", "website/", "agents/")):
+        nested_worktree = name.endswith("/")
+        if name and not nested_worktree and os.path.lexists(source) and not name.startswith(LEFT_OUT):
             os.makedirs(os.path.dirname(target), exist_ok=True)
             shutil.copy2(source, target, follow_symlinks=False)
     run(["git", "add", "-A"], cwd=upstream)

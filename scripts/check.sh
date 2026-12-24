@@ -3,13 +3,33 @@ set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
 failed=()
+case "$#:${1:-}" in
+  0:) part=all shard=() ;;
+  1:rest) part=rest shard=() ;;
+  2:tests) part=tests shard=(--shard "$2") ;;
+  *) echo "usage: check.sh [tests <K/N> | rest]" >&2; exit 2 ;;
+esac
+
+finish() {
+  if [ ${#failed[@]} -gt 0 ]; then
+    echo "FAILED: ${failed[*]}"
+    exit 1
+  fi
+  echo "All checks passed."
+  exit 0
+}
+
 export PATH="$HOME/.local/bin:$PATH"
 
 for tool in ruff shellcheck; do
   command -v "$tool" >/dev/null || { echo "$tool is not installed: pipx install $tool (shellcheck: your package manager)"; exit 1; }
 done
 
-python3 skills/setup-workflow/scripts/parallel_tests.py tests || failed+=(tests)
+if [ "$part" != rest ]; then
+  python3 skills/setup-workflow/scripts/parallel_tests.py tests ${shard[@]+"${shard[@]}"} || failed+=(tests)
+fi
+[ "$part" != tests ] || finish
+
 ruff check . || failed+=(ruff)
 python3 skills/setup-workflow/scripts/ratchet.py check || failed+=(ratchet)
 git ls-files -z '*.sh' ':!:**/upstream/**' | xargs -0 shellcheck || failed+=(shellcheck)
@@ -29,8 +49,4 @@ else
   echo "npm is not installed: skipping the website build and tests (https://nodejs.org)"
 fi
 
-if [ ${#failed[@]} -gt 0 ]; then
-  echo "FAILED: ${failed[*]}"
-  exit 1
-fi
-echo "All checks passed."
+finish
