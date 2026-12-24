@@ -41,7 +41,7 @@ RUN_CHECKS = f"python3 {resolve.script('setup-workflow', 'checks.py')}"
 
 GIT = r"^git(?:\s+(?:-C|-c)\s+\S+|\s+--[\w-]+(?:=\S+)?)*\s+"
 PUSH = re.compile(GIT + r"push\b(.*)$")
-MERGE_MAIN = re.compile(GIT + r"merge\b(?!.*--(abort|continue|quit)).*\s(origin/)?(main|master)\b")
+MERGE_MAIN = re.compile(GIT + r"merge(?=\s)(?!.*--(abort|continue|quit)).*\s(origin/)?(main|master)\b")
 PULL = re.compile(GIT + r"pull\b(.*)$")
 NEW_BRANCH = re.compile(GIT + r"(?:switch\s+(?:.*\s)?-[cC]\b|checkout\s+(?:.*\s)?-[bB]\b)")
 SWITCH = re.compile(GIT + r"switch\s+([^-\s]\S*)\s*$")
@@ -170,9 +170,7 @@ def decide(command, cwd, warnings):
     """(decision, reason, rule for a deny) or None; adds any settings warning to warnings."""
     folder, committed = cwd, False
     for seg in segments(command):
-        cd = re.match(r"^cd\s+(\S+)$", seg)
-        if cd:
-            folder = os.path.join(folder, os.path.expanduser(cd.group(1).strip("'\"")))
+        folder = claude_events.cd_folder(seg, folder)
         readings = list(claude_events.git_readings(seg, folder))
         answers = [judge(text, where, committed, warnings) for text, where in readings]
         strictest = min(filter(None, answers), key=lambda answer: answer[0] != "deny", default=None)

@@ -23,4 +23,6 @@ A test that passes only because an older check already holds is a "must not chan
 
 **Scripting the breaks:** run the formatter first, then `python3 ~/.claude/skills/implement-spec/scripts/mutate.py <breaks.json> -- <test command>`. It restores each file from a backup copy (never `git checkout` or `git restore`: the file also holds your uncommitted change) and exits 1 when a break stays green or none went red. It runs the test command with its own environment, so `export PATH=…` first; an `env PATH=…` prefix on the command is split by the shell at spaces in PATH entries and the baseline reads red. A table with no red at all means the harness is broken until one break has been shown red by hand. The breaks file format and flags are in the script's opening comment.
 
+**Keep the breaks cheap.** `mutate.py` reruns the whole command once per break, so aim it at the test file that guards the broken code. Split the breaks by test file, and leave builds and other suites out unless the break needs them.
+
 **Keep output short.** Every line of output is re-sent on each later turn. Run tests with a terse reporter and keep the tail (`set -o pipefail; <test command> 2>&1 | tail -40`). When something fails, re-run just that file for its full output. Keep `pipefail`, or a failing run reads as a pass.
