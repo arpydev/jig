@@ -75,7 +75,7 @@ fn deny_reason(event: &Value, settings: &Settings) -> Option<String> {
 }
 
 pub fn decision(event: &Value, cwd_fallback: &Path) -> String {
-    let Some((settings, warning)) = Settings::for_guard(cwd_of(event, cwd_fallback)) else {
+    let Ok(Some((settings, warning))) = Settings::for_guard(cwd_of(event, cwd_fallback)) else {
         return String::new();
     };
     let mut answer = Map::new();
