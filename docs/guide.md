@@ -93,7 +93,7 @@ python3 -I "$JIG/scripts/codex_setup.py" install
 python3 -I "$JIG/scripts/codex_setup.py" doctor
 ```
 
-This registers four commands in `$CODEX_HOME/hooks.json` (default `~/.codex/hooks.json`). Each registration covers the chosen repository and its linked worktrees. Repeat for each repository. Keep the checkout available. Claude installation and pack management stay separate. The setup lists what Codex can't do.
+This registers four commands in `$CODEX_HOME/hooks.json` (default `~/.codex/hooks.json`). Each registration covers the chosen repository and its linked worktrees. Repeat for each repository. Keep the checkout available. Claude installation and pack management stay separate. The setup lists what Codex can't do. The run and stage rules come from the `jig` program, so install it first. A registration covers that program too: after `jig` is rebuilt or updated, register again with `update`. Until then, and when `jig` can't answer, the guard denies the call.
 
 Open [`/hooks`](https://learn.chatgpt.com/docs/hooks) in a fresh local Codex session and review the commands before trusting them. Doctor checks all four registrations and replays synthetic hook events. It tests a supervised launch, wait, handoff read and write denial in a temporary project. It never launches a real worker or runs the requested tool commands. Missing or untrusted hooks may never run, so an offline pass cannot confirm delivery in your session.
 

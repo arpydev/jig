@@ -1,10 +1,13 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+
+import jig_binary
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/codex_guard.py"
@@ -12,6 +15,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts/codex_guard.py"
 
 class GuardBase(unittest.TestCase):
     def setUp(self):
+        jig_binary.built()
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
         self.root = Path(home.name).resolve()
@@ -25,16 +29,20 @@ class GuardBase(unittest.TestCase):
         self.transcript = self.root / "events"
         self.transcript.write_text('{"type":"session_meta","payload":{"id":"parent","source":"cli","thread_source":"user"}}\n')
         self.env = dict(os.environ, HOME=str(self.root), CLAUDE_HOME=str(self.home), SHELL="/bin/zsh",
-                        WORKFLOW_CORE=str(SCRIPT.parents[1]), CODEX_THREAD_ID="parent")
+                        WORKFLOW_CORE=str(SCRIPT.parents[1]), CODEX_THREAD_ID="parent",
+                        JIG_BIN_DIR=jig_binary.FOLDER)
 
-    def call(self, command="pwd", tool="Bash", event="PreToolUse", script=SCRIPT, **fields):
+    def call(self, *args, **kwargs):
+        return self.answer(*args, **kwargs).get("hookSpecificOutput", {})
+
+    def answer(self, command="pwd", tool="Bash", event="PreToolUse", script=SCRIPT, **fields):
         payload = dict(transcript_path=str(self.transcript), session_id="parent", cwd=str(self.repo), hook_event_name=event)
         if event == "PreToolUse":
             payload.update(tool_name=tool, tool_input={"command": command})
         result = subprocess.run([sys.executable, "-I", script], cwd=self.repo, env=self.env,
                                 input=json.dumps(payload | fields), text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        return json.loads(result.stdout or "{}").get("hookSpecificOutput", {})
+        return json.loads(result.stdout or "{}")
 
     def denied(self, *args, **kwargs):
         output = self.call(*args, **kwargs)
@@ -90,6 +98,24 @@ class CodexGuard(GuardBase):
         state.unlink()
         self.settings.unlink()
         self.assertEqual(self.call(tool="unknown"), {})
+
+    def test_no_jig_denies(self):
+        self.env["JIG_BIN_DIR"] = str(self.root / "empty")
+        self.assertIn("guard unavailable", self.denied())
+
+    def test_a_pattern_jig_cannot_read_is_reported(self):
+        self.settings.write_text(json.dumps({"tracker": {"keyPattern": "ABC-(?=[0-9])[0-9]+"}}))
+        said = self.answer(event="UserPromptSubmit", prompt="hello").get("systemMessage", "")
+        self.assertEqual(said.count("tracker.keyPattern"), 1, said)
+
+    def test_the_jig_folder_cannot_be_patched(self):
+        tools = self.repo / "tools"
+        tools.mkdir()
+        shutil.copy2(jig_binary.BINARY, tools / "jig")
+        self.env["JIG_BIN_DIR"] = str(tools)
+        self.call(event="UserPromptSubmit", prompt="adhoc")
+        patch = "*** Begin Patch\n*** Add File: tools/jig.new\n+x\n*** End Patch"
+        self.assertIn("runs the Codex guards", self.denied(patch, "apply_patch"))
 
     def test_reminders(self):
         transcript = self.root / "events"

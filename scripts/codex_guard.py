@@ -146,7 +146,7 @@ def normalize(data):
 
     if project:
         check_registration(project, registered)
-    data["_warning"] = resolve.for_guard(data["cwd"]).warning
+    data["_warnings"].extend(filter(None, [resolve.for_guard(data["cwd"]).warning]))
     directory = run_data_folder(data["cwd"])
     data["_directory"] = directory
     data["_runs"] = joined_runs(directory, data["session_id"]) if directory else {}
@@ -156,7 +156,24 @@ def normalize(data):
     return [data] if data["_supervised"] else tool_actions(data)
 
 
+def ask_jig(name, data):
+    """The run and stage rules live in `jig`. No answer raises, so the call is denied."""
+    from codex_setup import jig
+    import override
+
+    judge = [] if data["hook_event_name"] == "UserPromptSubmit" else ["--judge"]
+    command = [jig.program(), "--needs", jig.NEEDS, "guard", name, "--hook", HOOKS / "jig-guard.sh", *judge]
+    result = subprocess.run(command, input=json.dumps(data), capture_output=True, text=True, timeout=10, check=True)
+    said = json.loads(result.stdout or "{}")
+    data["_warnings"].extend(filter(None, [said.get("warning") or said.get("systemMessage")]))
+    if "reason" not in said or said["rule"] and override.lifted(data, f"{name}-guard", said["rule"]):
+        return None
+    return said["reason"] + said["note"]
+
+
 def run_guard(name, data):
+    if name in ("run", "stage"):
+        return ask_jig(name, data)
     output, errors = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
         sys.stdin = io.StringIO(json.dumps(data))
@@ -323,7 +340,8 @@ def respond(reason, data):
     next_step = WORKER_NEXT
     if not data.get("agent_id"):
         next_step = f"Stop and hand off to Claude for review. No approval granted.{data.get('_resume', '')}"
-    out = {"systemMessage": data["_warning"]} if data.get("_warning") else {}
+    warnings = dict.fromkeys(line for warning in data.get("_warnings", []) for line in warning.split("\n"))
+    out = {"systemMessage": "\n".join(warnings)} if warnings else {}
     if reason and event in ("SessionStart", "UserPromptSubmit", "PostToolUse"):
         out["hookSpecificOutput"] = {"hookEventName": event, "additionalContext": reason}
     elif reason:
@@ -337,7 +355,7 @@ def main():
     data = {}
     try:
         payload = json.load(sys.stdin)
-        data = dict(payload, _resume="", _warning=None)
+        data = dict(payload, _resume="", _warnings=[])
         actions = normalize(data)
         reason = evaluate(actions)
     except IdentityError as error:
