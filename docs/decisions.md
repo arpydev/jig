@@ -75,7 +75,7 @@ New code in the runtime rewrite is held to the ratchet: files up to 400 lines, f
 
 ### A Rust driver, grown one command at a time (#72)
 
-A single Rust package (`jig`, serde_json only, private modules) is the seed of the driver. Its first command is [`jig status`](#jig-status-reads-a-run-and-writes-nothing-73); the hidden `bench-pre-tool` ports the stage-guard Bash decision, which no hook calls yet. `scripts/bench.py` compares `jig` with the scripts the skills and hooks run and, with `--before <ref>`, with those scripts at an older Git ref. It runs each path on fresh inputs and refuses to time a path whose output, deny reason (apart from the override note) or exit code differs from the first path's, or that writes what it shouldn't; a difference that fixes a known defect is flagged and timed, never taken as expected output. It has no timing gate; `bench.py --check` runs in `check.sh` and CI with `cargo fmt`, `clippy -D warnings` and `cargo test`.
+A single Rust package (`jig`, serde_json and regex, private modules) is the seed of the driver. Its first command is [`jig status`](#jig-status-reads-a-run-and-writes-nothing-73). `scripts/bench.py` times `jig`'s commands, the run and stage guards through their launcher, and the chain of hooks on one Bash call. It runs each case on fresh inputs and refuses to time one that fails or writes on a read-only case. It has no timing gate; `bench.py --check` runs in `check.sh` and CI with `cargo fmt`, `clippy -D warnings` and `cargo test`.
 
 Reference run before the switch (i5-13600K under WSL2, Python 3.14, release build, 30 warm samples, warm medians). The one-process Python path was a prototype, since removed:
 
@@ -91,7 +91,9 @@ Trade-offs: most of today's status and next cost is process launches, not work, 
 
 **Regression budget:** a replacement path is accepted only if its warm median is no slower than today's Python median for the same case on the reference machine, for each hook and for the whole PreToolUse chain. No machine-specific gate enforces it: run `bench.py` before switching a path over.
 
-**Why:** the numbers separate launch cost from work, so the engine grows where it pays, and the equivalence check keeps a faster path from being a different one.
+The run and stage guards met it before their switch (#141): warm medians of 1.4 to 2.1 ms through `jig`, against 16 to 21 ms for the Python guards.
+
+**Why:** the numbers separate launch cost from work, so the engine grows where it pays.
 
 ### `jig status` reads a run and writes nothing (#73)
 
@@ -150,7 +152,8 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 `install.sh` puts the release's `jig` in `~/.jig/bin` through `scripts/binary.py`, with no Rust on the machine. `binaries.yml` builds it for Linux (static), on x86_64 and arm64; WSL uses the Linux one. There is none for macOS yet: its builds and tests are written but switched off while GitHub has no macOS runners free.
 
 - **Three proofs, in order, before anything runs or moves:** the checksum in the release's `SHA256SUMS`; a GitHub attestation that this repository's `binaries.yml` built it on `main`, from the commit checked out, on GitHub's own runners; and `jig --version` naming that release. A failure exits 1, installs the rest and keeps the working binary.
-- **Nothing to install is not a failure.** An unsupported platform, a release without binaries, no `gh`, a checkout between releases or a fork each get one line, and exit 0. On macOS that line says there is no binary yet and gives the command that builds one. Contributors run `cargo build --release`.
+- **Nothing to install is not a failure.** An unsupported platform, a release without binaries, no `gh`, a checkout between releases or a fork each get one line, and exit 0. On macOS that line says there is no binary yet and gives the command that builds one. A contributor who doesn't own the core runs `cargo build --release`.
+- **The core's owner gets it built (#141).** Between releases `install.sh` runs `cargo build --release`, because the run and stage guards call `jig`. It replaces only a `jig` that was built from source or that Jig installed, and a failed build keeps the old one. The session-start sync never builds.
 - **Only a clone of this repository, checked out at a release tag, downloads anything**, and never at session start: the sync hook passes `--no-binary`.
 - `jig.sha256` beside the binary records what was installed, so a repeat install downloads nothing. With no record, a `jig` already there is left alone, and `jig doctor` reports it. With one, any file that differs from it counts as damaged, so the next install overwrites it, even one you put there yourself; `uninstall.sh` keeps it. `JIG_BIN_DIR` overrides the folder.
 - **The binaries come before the tag (#80).** Every copy of `update.sh` already installed moves users to the highest `v*` tag as soon as it exists. So `release.sh` starts `binaries.yml` on `main` with the version as an input, checks the run built the release commit (`main` can move first), makes the installer's checksum and attestation checks on every file, attaches them to a draft release and publishes it. A draft has no tag; GitHub creates it, a lightweight one, when the draft is published. `main` moving after the build started changes nothing: the tag goes on the commit that was built.
@@ -167,7 +170,7 @@ Live on 2026-12-22, Claude Code 2.1.355 and Codex 0.179.0 on WSL2, in a throwawa
 The upgrade from v1.9.0 and the `drive.py` and `stage.py` commands that only called `jig` are gone. Jig has one user, whose machines already run the Rust version.
 
 - The skills call `jig` directly. A second name for a command has to be kept in step with it and tested.
-- Accepted loss: with the opt-in Codex guards on, Codex can't end a stage until #141 and #142.
+- Accepted loss: with the opt-in Codex guards on, Codex can't end a stage.
 - Two working rules, agreed on 24 December: at most 10 deliberate breaks a ticket, and a follow-up is dropped unless it stopped or broke real work or came up twice.
 
 ### A pack check reports, and Jig decides (#76)
@@ -262,7 +265,7 @@ The upgrade from v1.9.0 and the `drive.py` and `stage.py` commands that only cal
 - **`--approved <phase>` passes on the developer's yes.** It must name the phase the run waits for, and `jig` makes the move for the stage's session. A background session is refused `--approved` itself. `--say` passes on any other answer, and is saved until the turn that read it ends.
 - **A background build, verify, review or retro runs in auto mode,** because nobody can answer a prompt there. The mode is set for each turn from the phase. Each of these stages still starts only after the yes at the checkpoint before it. Deploy, and every conversation in a terminal, keep the developer's own permission settings.
 - **A session whose stage is over may carry the run on.** `stage-guard` lets it run `jig implement`, `jig advance`, `git push` and `gh pr create`, each as one plain command: no second command, redirect or expansion, and no push flag beyond `-u` and `--force-with-lease`. The push and the pull request are allowed only when `git`, `-C`, `push`, `gh`, `pr` and `create` are written without quotes, because `outbound-guard` misses a quoted one. Edits stay blocked, and `outbound-guard` still asks. That guard splits a command at `;`, `|`, `&&` and line breaks, quoted or not, so a push from a folder with one of those in its name stays blocked.
-- **A background stage can't push or open a pull request.** `stage-guard` refuses any shell command there that mentions `git` and `push`, or `gh pr create`, however it is written. `outbound-guard` would only ask, with nobody to answer, and it misses forms such as `bash -c 'git push'`. The words alone decide, so a few harmless commands are refused too, such as `git stash push`. No override lifts it: the session the ticket was started in makes the push and the pull request after the developer's yes. `stage-guard` knows a background stage by its launch record, as `jig advance` does. This stops a push made by mistake or habit. It is not a sandbox: a script file that pushes isn't covered. The developer wants automated pull requests later, so the rule sits in one place, `push_denial` in `hooks/policy.py`. It has no Rust copy, because no hook calls `jig` yet.
+- **A background stage can't push or open a pull request.** `stage-guard` refuses any shell command there that mentions `git` and `push`, or `gh pr create`, however it is written. `outbound-guard` would only ask, with nobody to answer, and it misses forms such as `bash -c 'git push'`. The words alone decide, so a few harmless commands are refused too, such as `git stash push`. No override lifts it: the session the ticket was started in makes the push and the pull request after the developer's yes. `stage-guard` knows a background stage by its launch record, as `jig advance` does. This stops a push made by mistake or habit. It is not a sandbox: a script file that pushes isn't covered. The developer wants automated pull requests later, so the rule sits in one place, `push_denial` in `src/policy/stage.rs`.
 - **What went out is read from the remote**, so a rerun offers only the push or pull request that is missing. It offers nothing when the pull request is merged, when it or the remote can't be read, or when the remote holds commits the branch doesn't.
 - **A stage whose folder is gone gets a fresh session in the main checkout,** since the host can't reopen the old one. It gets the stage's brief, the last report and any answer not yet read, and the old launch ends.
 - `waiting` keeps the flags the stage gave (`with`), so a yes passed on later makes the same move.
@@ -314,12 +317,13 @@ Ask what decides the outcome, not which language is handiest. The table says whe
 | Encodes one project's convention | That project's pack, in any language its check can run in | A Node check reports a migration that needs review |
 | Works already, and only its speed is in question | The code there now, until a measurement says otherwise | The Node diagram tools stay |
 
-Claims, scheduling, reports, checks, merges, a ticket run's stage moves, status and briefs are `jig`'s, so a change to those goes in Rust alone (#128, #75, #140, #152). No hook calls `jig` yet, so a guard's rule written only in Rust protects nobody:
+Claims, scheduling, reports, checks, merges, a ticket run's stage moves, status, briefs, and the run and stage guards are `jig`'s, so a change to those goes in Rust alone (#128, #75, #140, #141, #152). The other guards are still Python until #142:
 
-- **A new guard or policy goes in Python:** a guard in `hooks/`, listed in `hooks/hooks.json`; a rule about runs or stages in `hooks/policy.py`.
-- **A new fact from a host's event goes in Python:** `hooks/claude_events.py` for Claude, `scripts/codex_events.py` for Codex. Launching a session is already in `src/hosts/`.
+- **A rule about runs or stages goes in Rust:** the decision in `src/policy`, what it reads in `src/guard`.
+- **Any other new guard goes in Python:** a guard in `hooks/`, listed in `hooks/hooks.json`.
+- **A new fact from a host's event goes with the guard that needs it:** for Claude, `src/hosts/claude` for the run and stage guards and `hooks/claude_events.py` for the rest; for Codex, `scripts/codex_events.py`. Launching a session is already in `src/hosts/`.
 - **A new rule about when a stage ends goes in Rust:** `src/transition/advance`. How a run starts and closes is still `stage.py`'s.
-- **Where Rust already has the same rule, change both.** Python stays in charge, and the Rust port stays equal to it. That covers the two rules `stage.py start` shares with `jig advance`.
+- **Where Python and Rust hold the same rule, change both.** That covers the two rules `stage.py start` shares with `jig advance`, and spending an override (`hooks/override.py` and `src/guard`).
 
 In both cases:
 
@@ -338,13 +342,13 @@ Python that no other ticket covered, sorted by the rule above. `hooks/override.p
 
 | Python | Decision | Reason |
 |---|---|---|
-| `rust_source.py` and `scip.py`, in `skills/ast/scripts/` | Stay | They answer lookups. Moving them would stop the Rust code index on a machine without `jig`, and add the `syn` and `scip` crates to a package with one dependency. No fault is known; look again if the parser misreads real code |
-| `hooks/policy.py`, `hooks/claude_events.py` | Move, with the guards | `policy.py` decides what is allowed, and `src/policy/` already copies one of its rules. `claude_events.py` translates Claude's events, so it goes to `src/hosts/` |
+| `rust_source.py` and `scip.py`, in `skills/ast/scripts/` | Stay | They answer lookups. Moving them would stop the Rust code index on a machine without `jig`, and add the `syn` and `scip` crates to the package's dependencies. No fault is known; look again if the parser misreads real code |
+| `hooks/policy.py`, `hooks/claude_events.py` | Move, with the guards | `policy.py` decided what is allowed, and moved to `src/policy/` in #141. `claude_events.py` translates Claude's events, so it goes to `src/hosts/` with the last Python guard |
 | `hooks/resolve.py` | Stays for now | The drivers, the setup scripts and the Codex guard import it. It goes with the last of them |
-| The guards on tool calls | Move, after 2.0 and #133 | They decide what is allowed, and six Python starts cost about 105 ms on each Bash call. Until a release has a macOS binary, a guard on a Mac would rest on a `jig` built by hand |
+| The guards on tool calls | Move: the run and stage guards in #141, the rest in #142 | They decide what is allowed, and six Python starts cost about 105 ms on each Bash call. No release has a macOS binary yet, so a moved guard on a Mac rests on a `jig` built by hand |
 | `hooks/tidy.py`, `hooks/jobs.py`, `hooks/update-check.py` | Stay | Chores and reminders, not rules |
 
-The guards move in two steps: the run and stage guards first, then the rest. The first step also changes `stage.py`, which asks `policy.py` whose stage is over, and the Codex guard, which runs the Python guards. `claude_events.py` stays in Python until the second, because the other guards read their events through it.
+The guards move in two steps: the run and stage guards first, then the rest. The first step also changed `stage.py`, which asks `jig ended` whose stage is over, and the Codex guard, which asks `jig guard --judge`. `claude_events.py` stays in Python until the second, because the other guards read their events through it.
 
 `context-guard.py` and `brevity-guard.py` stay in Python: they remind and never judge a call.
 
@@ -352,23 +356,23 @@ The guards move in two steps: the run and stage guards first, then the rest. The
 
 ### One rule finds the settings, the session and the Claude home (#66)
 
-`hooks/resolve.py` answers three questions: which settings file, which session, which Claude home. The guards that read a project's settings, both drivers, the setup scripts and the Codex guard ask it. Some code still works out the Claude home for itself, such as `override.py`, `hooks.py` and the track record. The Rust `repo` module follows the same rule.
+`hooks/resolve.py` answers three questions: which settings file, which session, which Claude home. The Python guards that read a project's settings, both drivers, the setup scripts and the Codex guard ask it. Some code still works out the Claude home for itself, such as `override.py`, `hooks.py` and the track record. The Rust `repo` module follows the same rule, and the run and stage guards ask that.
 
 - Settings come from the main checkout, in `.jig/workflow.json` or `.claude/workflow.json`. Two files that differ stop a command; a guard uses the `.claude` file and warns.
 - The session is `--session`, then `JIG_SESSION_ID`, then `CLAUDE_CODE_SESSION_ID`.
-- It lives in `hooks/` and starts no subprocess, because the stage guard runs it on every tool call.
+- It lives in `hooks/` and starts no subprocess, because guards run it on tool calls.
 
 **Why:** each hook held its own copy of the lookup, so a new location would have reached some guards and not others. A command can stop and ask, but a guard that stopped would switch protection off.
 
 ### The run and stage rules don't know which host asks (#67)
 
-Three parts, all in `hooks/` until the Rust driver takes the decisions over:
+Three parts, in `jig` since #141:
 
-- `claude_events.py` parses Claude's event and writes a guard's reply. For the run and stage rules it also names the tools and turns a call into facts, such as "commits in this folder". The other guards, and `override.py`, still read the tool and its input themselves; `inline-guard` and `zsh-guard` don't use it at all.
-- `policy.py` decides from facts and returns a rule and a reason. It reads no file and starts no process. `stage.py` asks it whose stage is over, so the guard and the command can't disagree.
-- Each guard gathers what a rule needs (the marker, the state files, the settings) and spends the developer's override.
+- `src/hosts/claude` names Claude's tools, turns a call into facts, such as "commits in this folder", and writes the reply. The Python guards still read their events through `claude_events.py`, apart from `inline-guard` and `zsh-guard`.
+- `src/policy` decides from facts and returns a rule and a reason. It reads no file and starts no process. `stage.py` asks whose stage is over through `jig ended`, so the guard and the command can't disagree.
+- `src/guard` gathers what a rule needs (the marker, the state files, the settings) and spends the developer's override.
 
-A guard that fails still lets the call through, and leaves one line in `<claude home>/guard-errors.log`. The line never holds the error's message, since that can quote a prompt. Which protections need the host's hooks and which the commands keep is in the [guide](guide.md#hosts).
+A guard that fails still lets the call through, and leaves one line in `<claude home>/guard-errors.log`, naming the guard, the kind of error and the step. The line never quotes a prompt or a command. `hooks.json` registers a launcher, `hooks/jig-guard.sh`, which also lets the call through when `jig` is missing, too old or crashes. It logs each, warns on every prompt while `jig` is missing or old, and warns when it crashes. Codex denies instead. Which protections need the host's hooks and which the commands keep is in the [guide](guide.md#hosts).
 
 **Why:** the guard and `stage.py` each held the stage rule, and had drifted: one crashed on a state the other accepted, and the guard refused the driver's own brief when Jig's path had a space.
 
