@@ -116,18 +116,9 @@ def mark_session(session, state_path):
     """Write the session's run marker, which the run-guard hook reads: this session has joined a run."""
     if not session:
         return
-    folder = os.path.join(resolve.claude_home(), "run-sessions")
-    path = os.path.join(folder, f"{session}.json")
-    try:
-        with open(path) as f:
-            marker = json.load(f)
-    except (OSError, ValueError):
-        marker = {}
-    marker["run"] = os.path.realpath(state_path)
-    os.makedirs(folder, exist_ok=True)
-    with open(path + ".tmp", "w") as f:
-        json.dump(marker, f)
-    os.replace(path + ".tmp", path)
+    import override
+
+    override.update(session, lambda marker: marker.update(run=os.path.realpath(state_path)))
 
 
 def git(*args, cwd, check=True):

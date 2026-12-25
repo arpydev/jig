@@ -1,6 +1,5 @@
 """Translate Codex hook input to Jig decisions. Never execute the requested tool."""
 import contextlib
-import fcntl
 import io
 import json
 import os
@@ -255,13 +254,9 @@ class Overrides:
             self.lent[guard] = (data, guard, rule)
         return True
 
-    def spend(self, session):
-        """False when a call sent at the same time took an override first."""
-        if not self.lent:
-            return True
-        with open(self.shared.marker_path(session) + ".lock", "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            return all([self.spend_one(*use) for use in self.lent.values()])
+    def spend(self):
+        """False when a call sent at the same time took an override first. Each spend holds the marker's lock."""
+        return all([self.spend_one(*use) for use in self.lent.values()])
 
 
 def supervised(action):
@@ -299,7 +294,7 @@ def evaluate(actions):
         return None
     overrides = Overrides()
     reason = judge(actions)
-    if not reason and not overrides.spend(actions[0]["session_id"]):
+    if not reason and not overrides.spend():
         return "Another call already used this override."
     return reason
 

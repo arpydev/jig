@@ -45,7 +45,8 @@ class CleanAccount(unittest.TestCase):
                 self.sh("mkdir -p ~/.jig/bin && cp target/debug/jig ~/.jig/bin/jig", cwd=CORE)
                 out = self.sh(steps)
                 self.assertRegex(out, r"(?s)\Aok\n.*[78]: grill phase")
-                markers = os.listdir(os.path.join(home or os.path.join(self.top, ".claude"), "run-sessions"))
+                folder = os.path.join(home or os.path.join(self.top, ".claude"), "run-sessions")
+                markers = [name for name in os.listdir(folder) if name.endswith(".json")]
                 self.assertEqual(len(markers), 1)
                 with open(os.path.join(self.top, ".jig", "runs", "shop", "runs", f"{8 if home else 7}-implement.json")) as f:
                     self.assertEqual([s + ".json" for s in json.load(f)["sessions"]], markers)

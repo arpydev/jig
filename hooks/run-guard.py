@@ -59,16 +59,12 @@ def read_marker(session):
 
 
 def write_marker(session, **fields):
-    marker = read_marker(session)
-    if "keys" in fields:
-        fields["keys"] = sorted(set(marker.get("keys", [])) | set(fields["keys"]))
-    marker.update(fields)
-    path = marker_path(session)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(marker, f)
-    os.replace(tmp, path)
+    def change(marker):
+        if "keys" in fields:
+            fields["keys"] = sorted(set(marker.get("keys", [])) | set(fields["keys"]))
+        marker.update(fields)
+
+    override.update(session, change)
 
 
 def workflow_repos():
