@@ -37,6 +37,7 @@ const COMMANDS: &[cli::Command] = &[
     transition::REPORT,
     transition::CHECKS,
     transition::MERGE,
+    transition::ENDED,
     hosts::ADVANCE,
     brief::COMMAND,
     hosts::GUARD,

@@ -38,6 +38,14 @@ def call(repo, session, *args):
     return r
 
 
+def ended(repo, ticket):
+    """The sessions of a ticket run whose stage is over, as `jig` decides it."""
+    r = call(repo, None, "ended", ticket)
+    if r.returncode:
+        sys.exit(r.stderr.strip())
+    return r.stdout.splitlines()
+
+
 def require(repo):
     call(repo, None, "--version")
 

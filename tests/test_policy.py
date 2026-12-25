@@ -172,6 +172,17 @@ class SameAnswer(test_resolve.Project):
                 self.assertIn("start 7", brief)
                 self.assertIsNone(self.hook("stage-guard.py", START_SESSION, {"prompt": brief}, "over")[0], brief)
 
+    def test_jig_lists_the_sessions_whose_stage_is_over(self):
+        self.save(STATE)
+        self.assertEqual(self.jig("ended", "7"), "over\n")
+
+    def test_stage_stops_with_how_to_install_jig_when_it_cant_ask(self):
+        self.save(STATE)
+        for command in (("knowledge", "7", "src"), ("done", "7", "a layer"), ("finish", "7")):
+            with self.subTest(command[0]):
+                said = self.refused(test_resolve.STAGE, *command, "--session", "open", JIG_BIN_DIR=self.top)
+                self.assertIn("Jig's skills need the `jig` program", said)
+
     def test_joining_through_either_driver_opens_the_run_guard(self):
         self.assertEqual(self.edit("ticket")[0], "deny")
         self.ok(test_resolve.STAGE, "start", "8", "--session", "ticket")
