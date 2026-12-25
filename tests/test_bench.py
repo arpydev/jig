@@ -61,7 +61,7 @@ class Guards(Scratch):
             with self.subTest(name):
                 case, = (c for c in bench.CASES if c["name"] == name)
                 bench.fresh(case, self.root, self.home)
-                r = bench.launch(bench.PATHS["rust"](case), self.root, bench.case_env(self.home),
+                r = bench.launch(bench.rust(case), self.root, bench.case_env(self.home),
                                  bench.case_input(case, self.root))
                 decision = json.loads(r["stdout"])["hookSpecificOutput"]
                 self.assertEqual(decision["permissionDecision"], "deny")
@@ -69,20 +69,12 @@ class Guards(Scratch):
 
 
 STATUS_CASE = {"name": "status bench10", "kind": "status", "spec": "bench10", "implement": "active"}
-RUST = {"rust": bench.PATHS["rust"]}
 COLUMNS = ["Case", "Path", "Result", "Warm median ms", "Warm p95 ms", "Cold median ms", "Peak RSS MB",
            "Processes", "Writes"]
 
 
 def fake_path(code):
     return lambda case: [[sys.executable, "-c", code]]
-
-
-def status_then(code):
-    """A path that prints what `jig status bench10` does, as `out`, after running <code>."""
-    start = ("import subprocess; out = subprocess.run([%r, 'status', 'bench10'], capture_output=True, "
-             "text=True).stdout; " % bench.BINARY)
-    return fake_path(start + code)
 
 
 class Harness(Scratch):
@@ -92,65 +84,22 @@ class Harness(Scratch):
             bench.main(argv)
         return exit_.exception.code, out.getvalue()
 
-    @needs_jig
-    def test_a_path_whose_output_differs_is_refused_and_never_timed(self):
-        paths = dict(RUST, fake=fake_path("print('x')"))
-        with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [STATUS_CASE]):
-            code, out = self.run_main(["--check"])
-            self.assertEqual(code, 1)
-            self.assertRegex(out, r"status bench10 \| fake: refused: output differs")
-            self.assertRegex(out, r"status bench10 \| rust: ok")
-            code, out = self.run_main(["--samples", "1", "--cold", "0", "--out", self.tmp])
-        self.assertEqual(code, 1)
-        with open(os.path.join(self.tmp, "bench.json")) as f:
-            rows = {r["path"]: r for r in json.load(f)["rows"]}
-        self.assertTrue(rows["fake"]["result"].startswith("refused"))
-        self.assertEqual(rows["fake"]["warm"], [])
-        self.assertEqual(len(rows["rust"]["warm"]), 1)
+    def check_status(self, code, *argv):
+        with mock.patch.object(bench, "rust", fake_path(code)), mock.patch.object(bench, "CASES", [STATUS_CASE]):
+            return self.run_main(list(argv or ["--check"]))
 
-    @needs_jig
-    def test_a_path_that_writes_is_refused_even_when_its_output_matches(self):
-        writer = status_then("open('written', 'w').write('1'); print(out, end='')")
-        with mock.patch.object(bench, "PATHS", dict(RUST, writer=writer)), \
-                mock.patch.object(bench, "CASES", [STATUS_CASE]):
-            code, out = self.run_main(["--check"])
-        self.assertEqual(code, 1)
-        self.assertIn("writer: refused: writes repo:written", out)
-
-    def test_jig_may_not_write_on_a_read_only_case_when_nothing_is_there_to_compare_it_with(self):
-        writer = {"rust": fake_path("open('written', 'w').write('1'); print('x')")}
-        with mock.patch.object(bench, "PATHS", writer), mock.patch.object(bench, "CASES", [STATUS_CASE]):
-            code, out = self.run_main(["--check"])
+    def test_a_case_that_writes_when_it_only_reads_is_refused(self):
+        code, out = self.check_status("open('written', 'w').write('1'); print('x')")
         self.assertEqual(code, 1)
         self.assertIn("rust: refused: writes repo:written", out)
 
-    def test_a_claim_must_write_what_the_reference_does(self):
-        case, = (c for c in bench.CASES if c["kind"] == "claim")
-        silent = "print('x')"
-        paths = {"first": fake_path("open('claimed', 'w').write('1'); print('x')"), "silent": fake_path(silent),
-                 "same": fake_path("open('claimed', 'w').write('2'); print('x')")}
-        with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [case]):
-            code, out = self.run_main(["--check"])
+    def test_a_case_that_fails_is_refused_and_never_timed(self):
+        code, out = self.check_status("import sys; sys.exit(2)", "--samples", "1", "--cold", "0", "--out", self.tmp)
         self.assertEqual(code, 1)
-        self.assertIn("silent: refused: writes nothing", out)
-        self.assertIn("same: ok", out)
-
-    def test_a_path_with_the_same_output_but_another_exit_code_is_refused(self):
-        paths = {"first": fake_path("print('x')"), "failing": fake_path("import sys; print('x'); sys.exit(2)")}
-        with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [STATUS_CASE]):
-            code, out = self.run_main(["--check"])
-        self.assertEqual(code, 1)
-        self.assertIn("failing: refused: exit 2, first exits 0", out)
-
-    def test_every_path_is_checked_on_fresh_inputs_not_on_what_the_reference_left(self):
-        leave = "open('left-behind', 'w').write('1')"
-        paths = {"first": fake_path(leave + "; print('x')"),
-                 "reader": fake_path("import os; print('dirty' if os.path.exists('left-behind') else 'x'); " + leave)}
-        with mock.patch.object(bench, "PATHS", paths), \
-                mock.patch.object(bench, "CASES", [dict(STATUS_CASE, writes=True)]):
-            code, out = self.run_main(["--check"])
-        self.assertEqual(code, 0, out)
-        self.assertIn("reader: ok", out)
+        self.assertIn("rust: refused: exit 2", out)
+        with open(os.path.join(self.tmp, "bench.json")) as f:
+            row, = [r for r in json.load(f)["rows"] if r["path"] == "rust"]
+        self.assertEqual(row["warm"], [])
 
     def test_a_run_is_waited_for_without_polling_which_would_round_its_time_up(self):
         with mock.patch("time.sleep", side_effect=AssertionError("launch polls")):
@@ -160,14 +109,6 @@ class Harness(Scratch):
         with mock.patch.object(bench, "LAUNCH_TIMEOUT", 0.2):
             with self.assertRaisesRegex(RuntimeError, "ran over 0.2 s"):
                 bench.launch([[sys.executable, "-c", "import time; time.sleep(30)"]], self.tmp, dict(os.environ))
-
-    @needs_jig
-    def test_a_matching_read_only_path_passes_the_check(self):
-        paths = dict(RUST, reader=bench.PATHS["rust"])
-        with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [STATUS_CASE]):
-            code, out = self.run_main(["--check"])
-        self.assertEqual(code, 0, out)
-        self.assertIn("reader: ok", out)
 
     def test_launch_reports_output_exit_code_and_time(self):
         r = bench.launch([[sys.executable, "-c", "import sys; sys.stdout.write('hi'); sys.exit(3)"]], self.tmp,

@@ -33,6 +33,15 @@ pub fn stage_over(state: &Value, session: &str) -> bool {
     lists(state, "ended_sessions", session) && !lists(state, "stay", session)
 }
 
+pub fn runs_in_background(
+    background: bool,
+    session: Option<&str>,
+    launch: Option<&str>,
+    asked: &str,
+) -> bool {
+    background && session.or(launch) == Some(asked)
+}
+
 pub fn stage_denial(
     call: &Call,
     session: &str,

@@ -7,9 +7,9 @@
                                  check first, then time every case; print a table, and with --out
                                  write bench.md and bench.json there
 
-The path is rust: target/release/jig, run for the hook cases through the launcher that hooks.json registers. The
-chain is the baseline: every PreToolUse hook on a Bash call. It refuses to time a path that fails, writes on a
-read-only case, or prints something other than the first path of its case. Cold = caches cleared (Python
+The path timed is rust: target/release/jig, run for the hook cases through the launcher that hooks.json registers.
+The chain is the baseline: every PreToolUse hook on a Bash call. It refuses to time a case that fails, or one that
+writes when it only reads. Cold = caches cleared (Python
 __pycache__, a fresh copy of the binary); warm = after three discarded runs. Limits: WSL2 or a laptop is noisy, and
 the page cache is not dropped. There is no timing gate.
 """
@@ -108,7 +108,6 @@ def chain(case):
             if e["event"] == "PreToolUse" and re.fullmatch(e.get("matcher") or ".*", "Bash")]
 
 
-PATHS = {"rust": rust}
 BASELINES = {"chain": chain}
 
 
@@ -189,37 +188,23 @@ def fresh(case, root, home):
     os.makedirs(home)
 
 
-def check_equivalence(case, root, home, paths):
-    """Run every path of the case once on fresh copies of its inputs. The first is the reference: the others must
-    match its output and exit code. Only a case that writes may, and every path must write what the reference does.
-    Returns {path: {"result", "wrote"}}."""
-    env, stdin = case_env(home), case_input(case, root)
-    runs = {}
-    for name, build in paths.items():
-        argvs = build(case)
-        if argvs is None:
-            runs[name] = None
-            continue
-        fresh(case, root, home)
-        before = snapshot(root, home)
-        r = launch(argvs, root, env, stdin)
-        runs[name] = dict(r, wrote=changed(before, snapshot(root, home)))
-    reference = next((name for name, r in runs.items() if r), None)
-    skipped = {"result": "skipped: not built (no cargo)", "wrote": []}
-    return {name: {"result": verdict(case, name, r, reference, runs[reference]), "wrote": r["wrote"]} if r else skipped
-            for name, r in runs.items()}
+def check(case, root, home):
+    """Run the case once on fresh copies of its inputs. Only a case that writes may. Returns {"result", "wrote"}."""
+    argvs = rust(case)
+    if argvs is None:
+        return {"result": "skipped: not built (no cargo)", "wrote": []}
+    fresh(case, root, home)
+    before = snapshot(root, home)
+    r = launch(argvs, root, case_env(home), case_input(case, root))
+    wrote = changed(before, snapshot(root, home))
+    return {"result": verdict(case, r, wrote), "wrote": wrote}
 
 
-def verdict(case, name, r, reference, ref):
-    may_write = case["kind"] == "claim" or case.get("writes")
-    if name != reference and r["code"] != ref["code"]:
-        return f"refused: exit {r['code']}, {reference} exits {ref['code']}"
-    if r["stdout"] != ref["stdout"]:
-        return "refused: output differs from " + reference
-    if r["wrote"] != (ref["wrote"] if may_write else []):
-        return "refused: writes " + (", ".join(r["wrote"]) or "nothing")
-    if name == reference and r["code"]:
-        return f"refused: {reference} itself exits {r['code']}"
+def verdict(case, r, wrote):
+    if r["code"]:
+        return f"refused: exit {r['code']}"
+    if wrote and not (case["kind"] == "claim" or case.get("writes")):
+        return "refused: writes " + ", ".join(wrote)
     return "ok"
 
 
@@ -318,10 +303,10 @@ def machine():
 
 
 def build_rust():
-    if "rust" in PATHS and shutil.which("cargo"):
+    if shutil.which("cargo"):
         subprocess.run(["cargo", "build", "--release", "-q", "--manifest-path", os.path.join(CORE, "Cargo.toml")],
                        check=True)
-    elif "rust" in PATHS:
+    else:
         print("rust skipped: cargo not installed")
 
 
@@ -343,17 +328,15 @@ def main(argv):
     rows, refused = [], False
     try:
         for case in CASES:
-            verdicts = check_equivalence(case, root, home, PATHS)
-            for name, v in verdicts.items():
-                print(f"{case['name']} | {name}: {v['result']}")
-                refused = refused or v["result"].startswith("refused")
-                row = {"case": case["name"], "path": name, "result": v["result"], "warm": [], "cold": [],
-                       "rss_kb": None, "processes": None, "wrote": v["wrote"]}
-                if v["result"] == "ok" and not args.check:
-                    fresh(case, root, home)
-                    row.update(measure(case, PATHS[name](case), root, home, args.samples, args.cold, scratch),
-                               result="timed")
-                rows.append(row)
+            v = check(case, root, home)
+            print(f"{case['name']} | rust: {v['result']}")
+            refused = refused or v["result"].startswith("refused")
+            row = {"case": case["name"], "path": "rust", "result": v["result"], "warm": [], "cold": [],
+                   "rss_kb": None, "processes": None, "wrote": v["wrote"]}
+            if v["result"] == "ok" and not args.check:
+                fresh(case, root, home)
+                row.update(measure(case, rust(case), root, home, args.samples, args.cold, scratch), result="timed")
+            rows.append(row)
             for name, build in BASELINES.items():
                 argvs = build(case)
                 if argvs and not args.check:

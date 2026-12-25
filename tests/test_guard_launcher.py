@@ -17,7 +17,7 @@ import doctor  # noqa: E402
 
 setUpModule = test_resolve.setUpModule
 BROKEN = {"missing": None, "old": "#!/bin/sh\necho 'usage: jig <command>' >&2\nexit 2\n",
-          "crashing": "#!/bin/sh\necho partial\necho SECRET-PROMPT >&2\nexit 101\n"}
+          "crashing": "#!/bin/sh\necho partial\necho SECRET-PROMPT >&2\nexit 101\n", "empty": ""}
 
 
 def registered():
@@ -39,7 +39,7 @@ class Launcher(test_resolve.Project):
         path = os.path.join(self.bin, "jig")
         if os.path.exists(path):
             os.remove(path)
-        if BROKEN[kind]:
+        if BROKEN[kind] is not None:
             with open(path, "w") as f:
                 f.write(BROKEN[kind])
             os.chmod(path, 0o755)
@@ -64,7 +64,8 @@ class Launcher(test_resolve.Project):
         self.assertEqual(sorted(found), [("PreToolUse", "run"), ("PreToolUse", "stage"), ("UserPromptSubmit", "run")])
 
     def test_a_missing_old_or_crashing_jig_is_logged_and_never_blocks(self):
-        for kind, words in (("missing", "Missing"), ("old", "TooOld"), ("crashing", "Crashed")):
+        for kind, words in (("missing", "Missing"), ("old", "TooOld"), ("crashing", "Crashed"),
+                            ("empty", "Missing")):
             self.install(kind)
             for event, command in registered():
                 with self.subTest(jig=kind, event=event, command=command):
@@ -83,7 +84,8 @@ class Launcher(test_resolve.Project):
                         self.assertIn("`jig`", out["systemMessage"])
 
     def test_doctor_names_a_missing_old_or_crashing_jig(self):
-        for kind, words in (("missing", "no jig program runs"), ("old", "too old"), ("crashing", "crashed (exit 101)")):
+        for kind, words in (("missing", "no jig program runs"), ("old", "too old"), ("crashing", "crashed (exit 101)"),
+                            ("empty", "no jig program runs")):
             with self.subTest(jig=kind):
                 self.install(kind)
                 with mock.patch.dict(os.environ, JIG_BIN_DIR=self.bin):
@@ -115,6 +117,27 @@ class Launcher(test_resolve.Project):
             with open(os.path.join(jig_binary.CORE, name)) as f:
                 number[name], = re.findall(pattern, f.read(), re.M)
         self.assertEqual(len(set(number.values())), 1, number)
+
+    def fire_launcher(self, hooks, script='exec sh "$0" run', cwd=None):
+        self.env["JIG_BIN_DIR"] = jig_binary.FOLDER
+        payload = {"session_id": "s1", "cwd": self.root, "tool_name": "Write",
+                   "tool_input": {"file_path": os.path.join(self.root, "a.py")}}
+        return subprocess.run(["sh", "-c", script, os.path.join(hooks, "jig-guard.sh")], input=json.dumps(payload),
+                              cwd=cwd or self.root, env=self.env, capture_output=True, text=True)
+
+    def test_the_core_the_launcher_sits_in_is_exempt(self):
+        hooks = os.path.join(self.root, "hooks")
+        os.makedirs(hooks)
+        shutil.copy2(os.path.join(test_resolve.HOOKS, "jig-guard.sh"), hooks)
+        del self.env["WORKFLOW_CORE"]
+        r = self.fire_launcher(hooks)
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+
+    def test_a_deleted_working_folder_still_gets_the_guard(self):
+        gone = os.path.join(self.top, "gone")
+        os.makedirs(gone)
+        r = self.fire_launcher(test_resolve.HOOKS, 'rmdir "$PWD" && exec sh "$0" run', cwd=gone)
+        self.assertIn('"deny"', r.stdout, r.stderr)
 
     def test_a_guard_needs_no_program_on_the_path_but_jig(self):
         self.env.update(JIG_BIN_DIR=jig_binary.FOLDER, PATH="")

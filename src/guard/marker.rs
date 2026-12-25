@@ -1,6 +1,6 @@
 use super::{log, Fault};
-use crate::repo::claude_home;
-use crate::runs::{lock, replace};
+use crate::json;
+use crate::runs::{edit_marker, marker_folder};
 use serde_json::{json, Map, Value};
 use std::fmt::Write as _;
 use std::fs::{self, File};
@@ -9,26 +9,21 @@ use std::path::PathBuf;
 
 const REPEAT_AT: usize = 2;
 
-fn folder() -> PathBuf {
-    claude_home().join("run-sessions")
-}
-
 pub fn path(session: &str) -> PathBuf {
-    folder().join(format!("{session}.json"))
+    marker_folder().join(format!("{session}.json"))
 }
 
 fn saved(session: &str) -> Map<String, Value> {
     let text = fs::read_to_string(path(session)).unwrap_or_default();
-    serde_json::from_str(&text).unwrap_or_default()
+    match json::read(&text) {
+        Ok(Value::Object(marker)) => marker,
+        _ => Map::new(),
+    }
 }
 
 pub fn update(session: &str, change: impl FnOnce(&mut Map<String, Value>)) -> Result<(), Fault> {
     let failed = || Fault::new("IoError", "write-marker");
-    fs::create_dir_all(folder()).map_err(|_| failed())?;
-    let _held = lock(&folder(), &format!("{session}.json.lock")).map_err(|_| failed())?;
-    let mut marker = saved(session);
-    change(&mut marker);
-    replace(&path(session), Value::Object(marker).to_string()).map_err(|_| failed())
+    edit_marker(&marker_folder(), session, change).map_err(|_| failed())
 }
 
 fn waiting(marker: &Map<String, Value>, guard: &str) -> Option<usize> {

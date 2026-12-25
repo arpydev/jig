@@ -60,6 +60,46 @@ class MarkerLock(unittest.TestCase):
                 self.assertEqual(writer.wait(timeout=10), 0)
                 self.assertNotEqual(self.read(), before)
 
+    def test_one_override_waited_for_by_two_calls_lifts_one(self):
+        with open(self.marker, "w") as f:
+            json.dump({"overrides": [{"guard": "run-guard", "reason": "r"}]}, f)
+        project = os.path.join(self.home, "project")
+        os.makedirs(os.path.join(project, ".claude"))
+        subprocess.run(["git", "init", "-q", project], check=True)
+        with open(os.path.join(project, ".claude", "workflow.json"), "w") as f:
+            json.dump({"version": 1}, f)
+        event = json.dumps({"session_id": "s1", "cwd": project, "tool_name": "Write",
+                            "tool_input": {"file_path": os.path.join(project, "a.py")}})
+        with open(self.marker + ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            calls = [subprocess.Popen([jig_binary.BINARY, "guard", "run"], env=self.env, cwd=project,
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) for _ in range(2)]
+            for call in calls:
+                call.stdin.write(event)
+                call.stdin.close()
+            with self.assertRaises(subprocess.TimeoutExpired):
+                calls[0].wait(timeout=1)
+        said = [call.stdout.read() for call in calls]
+        for call in calls:
+            call.stdout.close()
+            call.wait(timeout=10)
+        self.assertEqual(sorted('"deny"' in out for out in said), [False, True], said)
+
+    def test_writers_in_both_languages_at_once_lose_nothing(self):
+        writers = []
+        for n in range(20):
+            typed = dict(TYPED, prompt=f"override git-guard jig {n}")
+            jig = subprocess.Popen([jig_binary.BINARY, "guard", "run"], env=self.env, cwd=self.home,
+                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True)
+            jig.stdin.write(json.dumps(typed))
+            jig.stdin.close()
+            code = f"import override; override.update('s1', lambda m: m.setdefault('seen', []).append({n}))"
+            writers += [jig, subprocess.Popen(python(HOOKS, code), env=self.env)]
+        self.assertEqual([w.wait(timeout=30) for w in writers], [0] * 40)
+        marker = json.loads(self.read())
+        self.assertEqual(sorted(marker["seen"]), list(range(20)))
+        self.assertEqual(len(marker["overrides"]), 21)
+
 
 if __name__ == "__main__":
     unittest.main()

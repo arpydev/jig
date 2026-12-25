@@ -1,8 +1,10 @@
 """`jig guard <run|stage>`: the run and stage guards' answers from the program."""
 import json
 import os
+import pwd
 import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -102,6 +104,78 @@ class Command(test_resolve.Project):
         del self.env["WORKFLOW_CORE"]
         self.assertEqual(self.answer("run", self.write("a.py"), "--hook", hook), {})
         self.assertIn("run-guard", self.reason(self.answer("run", self.write("a.py"))))
+
+    def denied(self, event, **env):
+        r = subprocess.run([jig_binary.BINARY, "guard", "run"], input=event if isinstance(event, bytes) else
+                           json.dumps(event).encode(), cwd=self.root, env=dict(self.env, **env), capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return b'"deny"' in r.stdout
+
+    def test_an_event_python_could_read_is_still_judged(self):
+        text = json.dumps(self.tool("Write", {"file_path": os.path.join(self.root, "a.py"), "content": "HERE"}))
+        for name, value in (("half a surrogate pair", '"\\ud83d"'), ("not a number", "[NaN, -Infinity]"),
+                            ("deep nesting", "[" * 200 + "]" * 200), ("not UTF-8", '"\udcff"')):
+            with self.subTest(name):
+                self.assertTrue(self.denied(text.replace('"HERE"', value).encode("utf-8", "surrogateescape")))
+
+    def test_an_empty_tool_input_of_any_type_is_judged(self):
+        for empty in ("", [], False, 0, None):
+            with self.subTest(empty=empty):
+                self.assertTrue(self.denied(self.tool("Write", empty)))
+
+    def test_half_a_surrogate_pair_in_saved_state_loses_nothing(self):
+        os.makedirs(os.path.dirname(self.marker), exist_ok=True)
+        with open(self.marker, "w") as f:
+            json.dump({"overrides": [{"guard": "run-guard", "reason": "caf\udce9"}]}, f)
+        self.answer("run", self.prompt("override docs-guard why"))
+        self.assertFalse(self.denied(self.write("a.py")))
+        runs = os.path.join(self.settings["runData"], "runs")
+        os.makedirs(runs)
+        with open(os.path.join(runs, "7-implement.json"), "w") as f:
+            json.dump({"sessions": ["s1"], "ended_sessions": ["s1"], "done": ["caf\udce9"], "phase": "build"}, f)
+        push = self.tool("Bash", {"command": "ls"})
+        self.assertIn("stage is over", self.reason(self.answer("stage", push)))
+        r = subprocess.run([jig_binary.BINARY, "ended", "7"], cwd=self.root, env=self.env, capture_output=True,
+                           text=True)
+        self.assertEqual((r.returncode, r.stdout), (0, "s1\n"), r.stderr)
+
+    def test_an_empty_tmpdir_exempts_no_worktree_outside_temp(self):
+        target = os.path.join(jig_binary.CORE, "target")
+        with tempfile.TemporaryDirectory(dir=target) as outside:
+            linked = os.path.join(outside, "linked")
+            git = ["git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+            subprocess.run([*git, "commit", "-qm", "x", "--allow-empty"], check=True, env=self.env)
+            subprocess.run([*git, "worktree", "add", "-q", "--detach", linked], check=True, env=self.env)
+            event = self.tool("Write", {"file_path": os.path.join(linked, "a.py")}, cwd=linked)
+            self.assertTrue(self.denied(event, TMPDIR=""))
+
+    def test_a_commit_after_cd_to_a_named_home_is_seen(self):
+        user = pwd.getpwuid(os.getuid()).pw_name
+        rest = os.path.relpath(self.root, os.path.expanduser(f"~{user}"))
+        command = f"cd ~{user}/{rest.replace(' ', chr(92) + ' ')} && git commit -m x"
+        self.assertTrue(self.denied(self.tool("Bash", {"command": command}, cwd=self.top), HOME=self.top))
+
+    def test_a_typed_override_of_a_protected_check_is_not_kept(self):
+        self.answer("run", self.prompt("override nhs-number why"))
+        self.assertFalse(os.path.exists(self.marker))
+
+    def test_keys_from_each_prompt_add_up(self):
+        self.put(test_resolve.LEGACY, tracker={"kind": "jira", "keyPattern": "ABC-[0-9]+"})
+        for key in ("ABC-1", "ABC-2"):
+            self.answer("run", self.prompt(key))
+        with open(self.marker) as f:
+            self.assertEqual(json.load(f)["keys"], ["ABC-1", "ABC-2"])
+
+    def test_a_rule_overridden_before_says_how_often(self):
+        with open(self.overrides, "w") as f:
+            f.write(json.dumps({"guard": "run-guard", "rule": "code-change-needs-run"}) * 1 + "\n")
+            f.write(json.dumps({"guard": "run-guard", "rule": "code-change-needs-run"}) + "\n")
+        self.assertIn("overridden 2 times already", self.reason(self.answer("run", self.write("a.py"))))
+
+    def test_a_session_id_that_is_a_path_names_no_file(self):
+        event = dict(self.prompt("override run-guard why"), session_id="../escaped")
+        self.answer("run", event)
+        self.assertFalse(os.path.exists(os.path.join(self.home, "escaped.json")))
 
     def test_a_guard_it_does_not_have_is_wrong_usage(self):
         self.assertEqual(self.guard("other", "{}").returncode, 2)

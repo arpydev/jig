@@ -1,5 +1,6 @@
 mod home;
 mod steps;
+mod tilde;
 
 pub use home::{
     claude_home, helper, node, on_path, quote, same_folder, script, shown_home, skill_file,
@@ -9,6 +10,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{absolute, Component, Path, PathBuf};
+pub use tilde::expand_user;
 
 const FILES: [&str; 2] = [".claude/workflow.json", ".jig/workflow.json"];
 const MOST_LINKS: u8 = 40;
@@ -64,15 +66,6 @@ pub fn main_checkout(cwd: &Path) -> Option<PathBuf> {
             return None;
         }
     }
-}
-
-pub fn expand_user(path: &str) -> PathBuf {
-    if path == "~" || path.starts_with("~/") {
-        if let Ok(home) = std::env::var("HOME") {
-            return PathBuf::from(home).join(path.trim_start_matches('~').trim_start_matches('/'));
-        }
-    }
-    PathBuf::from(path)
 }
 
 pub fn settings_files(main: &Path) -> Vec<PathBuf> {

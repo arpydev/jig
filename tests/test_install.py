@@ -109,6 +109,33 @@ class Installed(unittest.TestCase):
 
 
 class Lifecycle(Installed):
+    def test_an_install_over_the_python_guard_entries_leaves_each_guard_once(self):
+        hooks = os.path.join(self.core, "hooks")
+        listed = os.path.join(hooks, "hooks.json")
+        with open(listed) as f:
+            now = f.read()
+        before = json.loads(now)
+        before["entries"] = [e for e in before["entries"] if "jig-guard.sh" not in e["command"]]
+        for name, event in (("run-guard.py", "PreToolUse"), ("run-guard.py", "UserPromptSubmit"),
+                            ("stage-guard.py", "PreToolUse")):
+            before["entries"].append({"event": event, "command": "python3 -I {hooks}/" + name, "timeout": 10})
+        for name in ("run-guard.py", "stage-guard.py"):
+            before["files"].append(name)
+            with open(os.path.join(hooks, name), "w") as f:
+                f.write("import sys\nsys.stdin.read()\n")
+        with open(listed, "w") as f:
+            json.dump(before, f)
+        self.sh("install.sh", "--pack", self.pack, "--owner", "no")
+        self.assertIn("run-guard.py", json.dumps(self.settings()))
+        with open(listed, "w") as f:
+            f.write(now)
+        for name in ("run-guard.py", "stage-guard.py"):
+            os.remove(os.path.join(hooks, name))
+        self.install()
+        self.assert_guarded()
+        for name in ("run-guard.py", "stage-guard.py"):
+            self.assertNotIn(name, json.dumps(self.settings()))
+
     def test_install_twice_update_and_reinstall_keep_each_entry_once(self):
         self.install()
         self.assert_guarded()

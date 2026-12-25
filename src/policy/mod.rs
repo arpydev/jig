@@ -6,7 +6,7 @@ mod stage;
 pub use alone::asked_about;
 pub use run::{change_denial, commit_denial, grill_denial, joined, message_denial, Place};
 pub use said::{adhoc, overrides};
-pub use stage::{push_denial, stage_denial, stage_over};
+pub use stage::{push_denial, runs_in_background, stage_denial, stage_over};
 use std::path::PathBuf;
 
 #[derive(Debug, PartialEq)]

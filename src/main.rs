@@ -7,6 +7,7 @@ mod grill;
 mod guard;
 mod hosts;
 mod init;
+mod json;
 mod launch;
 mod pack;
 mod policy;

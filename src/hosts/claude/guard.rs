@@ -189,10 +189,21 @@ impl Tool<'_> {
     }
 }
 
+fn is_empty(input: &Value) -> bool {
+    match input {
+        Value::Null => true,
+        Value::Bool(set) => !set,
+        Value::Number(number) => number.as_f64() == Some(0.0),
+        Value::String(text) => text.is_empty(),
+        Value::Array(all) => all.is_empty(),
+        Value::Object(_) => false,
+    }
+}
+
 fn call(event: &Value, folder: &Path) -> Result<Call, Fault> {
     let input = match &event["tool_input"] {
         Value::Object(input) => input.clone(),
-        Value::Null => Map::new(),
+        empty if is_empty(empty) => Map::new(),
         _ => return Err(Fault::new("WrongShape", "read-call")),
     };
     let name = event["tool_name"].as_str().unwrap_or_default();

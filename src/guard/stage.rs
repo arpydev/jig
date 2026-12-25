@@ -1,4 +1,5 @@
 use super::{log, marker, project, Fault, Request, Verdict};
+use crate::json;
 use crate::policy::{self, Call, Denial};
 use crate::repo::Settings;
 use serde_json::Value;
@@ -14,7 +15,7 @@ fn saved(folder: &Path, suffix: &str) -> Vec<(String, Value)> {
                 .strip_suffix(suffix)
                 .filter(|_| !file.starts_with('.'))?;
             let text = fs::read_to_string(entry.path()).unwrap_or_default();
-            let Ok(value) = serde_json::from_str(&text) else {
+            let Ok(value) = json::read(&text) else {
                 let fault = Fault::new("NotJson", "read-state");
                 log::note("stage-guard", &fault, &format!("{file}: "));
                 return None;
@@ -28,7 +29,7 @@ fn saved(folder: &Path, suffix: &str) -> Vec<(String, Value)> {
 
 fn joined_run_data(session: &str) -> Option<PathBuf> {
     let text = fs::read_to_string(marker::path(session)).ok()?;
-    let marker: Value = serde_json::from_str(&text).ok()?;
+    let marker = json::read(&text).ok()?;
     let run = Path::new(marker["run"].as_str()?);
     Some(run.parent()?.parent()?.to_path_buf())
 }
@@ -42,7 +43,8 @@ fn in_background(session: &str, run_data: Option<&Path>) -> bool {
         .flat_map(|folder| saved(&folder.join("launches"), ".json"));
     let found = launches.any(|(_, launch)| {
         let named = launch["session"].as_str().filter(|id| !id.is_empty());
-        launch["mode"] == "background" && named.or(launch["id"].as_str()) == Some(session)
+        let background = launch["mode"] == "background";
+        policy::runs_in_background(background, named, launch["id"].as_str(), session)
     });
     found
 }

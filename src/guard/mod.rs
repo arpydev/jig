@@ -4,9 +4,11 @@ mod run;
 mod stage;
 
 use crate::cli::{Failure, Outcome};
+use crate::json;
 use crate::policy::{Call, Denial};
 use crate::repo::{realpath, Settings};
 use serde_json::{json, Value};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 pub const ARGS: &str = "<run|stage> [--judge] [--hook <path>]";
@@ -114,7 +116,7 @@ fn asked(args: &[String]) -> Option<Asked> {
 
 fn parse(text: &str) -> Result<Value, Fault> {
     let malformed = |said| Fault::saying("Malformed", "read-event", said);
-    let event: Value = serde_json::from_str(text).map_err(|_| malformed("the event isn't JSON"))?;
+    let event = json::read(text).map_err(|_| malformed("the event isn't JSON"))?;
     if event.is_object() {
         return Ok(event);
     }
@@ -203,9 +205,11 @@ impl Request<'_> {
 }
 
 fn answered(host: &Host, cwd: &Path, asked: Asked) -> Result<String, Fault> {
-    let text = std::io::read_to_string(std::io::stdin())
+    let mut bytes = Vec::new();
+    std::io::stdin()
+        .read_to_end(&mut bytes)
         .map_err(|_| Fault::new("IoError", "read-event"))?;
-    let event = parse(&text)?;
+    let event = parse(&String::from_utf8_lossy(&bytes))?;
     let folder = event["cwd"].as_str().filter(|cwd| !cwd.is_empty());
     let folder = folder.map_or_else(|| cwd.to_path_buf(), PathBuf::from);
     Request {

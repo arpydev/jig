@@ -1,6 +1,7 @@
 use super::choose::check_installed;
 use super::{resume_command, Ask, Event, Host, InRun, Launch, Launcher, Mode, Status};
 use crate::cli::Outcome;
+use crate::policy::runs_in_background;
 use std::fs::File;
 
 pub struct Turn<'a> {
@@ -39,8 +40,9 @@ impl Launch {
 impl Launcher {
     pub fn in_background(&self, session: &str) -> Result<bool, String> {
         Ok(self.records.readable()?.any(|launch| {
-            launch.ask.mode == Mode::Background
-                && launch.session.as_deref().unwrap_or(&launch.id) == session
+            let background = launch.ask.mode == Mode::Background;
+            let id = Some(launch.id.as_str());
+            runs_in_background(background, launch.session.as_deref(), id, session)
         }))
     }
 

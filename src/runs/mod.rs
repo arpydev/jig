@@ -2,8 +2,10 @@ mod agents;
 mod session;
 mod store;
 
+use crate::json;
 use serde_json::{Map, Value};
 pub use session::calling as calling_session;
+pub use session::{edit_marker, marker_folder};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -137,8 +139,8 @@ fn read(runs: &Path, name: &str, kind: Kind) -> Result<Option<Value>, String> {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(format!("can't read {}: {e}", path.display())),
     };
-    let state: Value = serde_json::from_str(&text)
-        .map_err(|e| format!("{} is not valid JSON: {e}", path.display()))?;
+    let state =
+        json::read(&text).map_err(|e| format!("{} is not valid JSON: {e}", path.display()))?;
     check_format(&state)
         .and_then(|()| kind.problem(&state).map_or(Ok(()), Err))
         .map_err(|problem| format!("{} {problem}", path.display()))?;

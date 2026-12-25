@@ -1,7 +1,10 @@
 #!/bin/sh
 guard=$1
 jig=${JIG_BIN_DIR:-$HOME/.jig/bin}/jig
-if out=$("$jig" --needs 6 guard "$guard" --hook "$0" 2>/dev/null); then
+[ "$PWD" -ef . ] || cd /
+if [ -e "$jig" ] && [ ! -s "$jig" ]; then
+  status=127
+elif out=$("$jig" --needs 6 guard "$guard" --hook "$0" 2>/dev/null); then
   [ -z "$out" ] || printf '%s\n' "$out"
   exit 0
 else

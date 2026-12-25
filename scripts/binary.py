@@ -139,7 +139,8 @@ def asset(tag, folder):
     if not OFFICIAL.search(output("git", "-C", CORE, "config", "--get", "remote.origin.url")):
         raise Skip(f"skipped: this is not a clone of {REPO}, whose releases carry the binary")
     if not tag:
-        raise Skip("skipped: this checkout is not a release. To build it from source: cargo build --release")
+        raise Skip("skipped: this checkout is not a release. To build it from source: cargo build --release, "
+                   f"then copy target/release/jig to {folder.jig}")
     return f"jig-{tag}-{PLATFORMS[output('uname', '-s'), output('uname', '-m')]}"
 
 
