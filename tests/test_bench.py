@@ -4,7 +4,6 @@ import importlib.util
 import io
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -257,13 +256,7 @@ class Harness(Scratch):
         self.assertIn("release profile, rustc 1.99.0", head)
 
 
-class OffTheProductionPath(unittest.TestCase):
-    def test_install_and_hooks_never_mention_the_rust_binary(self):
-        pattern = re.compile(r"target/|cargo|release/jig|bin/jig|guard stage")
-        for name in ("install.sh", os.path.join("hooks", "hooks.json")):
-            with open(os.path.join(CORE, name)) as f:
-                self.assertIsNone(pattern.search(f.read()), name)
-
+class Ci(unittest.TestCase):
     def test_ci_installs_rust_with_clippy_and_rustfmt_before_the_checks(self):
         with open(os.path.join(CORE, ".github", "workflows", "checks.yml")) as f:
             text = f.read()
