@@ -99,8 +99,8 @@ def check_program():
     if code == 0:
         return [], []
     fault = {None: f"no jig program runs at {path}", 2: f"{path} is too old"}.get(code, f"{path} crashed (exit {code})")
-    return [f"{fault}, so the run and stage guards let every call go ahead. Run update.sh, or build it: "
-            "cargo build --release"], []
+    return [f"{fault}, so the run and stage guards let every call go ahead. Run update.sh or install.sh in the "
+            "Jig checkout"], []
 
 
 def matches(matcher, tool):

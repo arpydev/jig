@@ -89,6 +89,8 @@ class Launcher(test_resolve.Project):
                 with mock.patch.dict(os.environ, JIG_BIN_DIR=self.bin):
                     problems, _ = doctor.check_program()
                 self.assertIn(words, problems[0])
+                self.assertIn("update.sh or install.sh", problems[0])
+                self.assertNotIn("cargo build", problems[0])
         with mock.patch.dict(os.environ, JIG_BIN_DIR=jig_binary.FOLDER):
             self.assertEqual(doctor.check_program(), ([], []))
 
