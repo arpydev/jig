@@ -103,7 +103,7 @@ def python_current(case):
 
 
 def rust(case):
-    args = ["bench-pre-tool"] if case["kind"] == "pre-tool" else [case["kind"], *run_args(case)]
+    args = ["guard", "stage"] if case["kind"] == "pre-tool" else [case["kind"], *run_args(case)]
     return [[BINARY, *args]] if os.path.exists(BINARY) else None
 
 

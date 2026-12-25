@@ -303,7 +303,7 @@ class Harness(Scratch):
 
 class OffTheProductionPath(unittest.TestCase):
     def test_install_and_hooks_never_mention_the_rust_binary(self):
-        pattern = re.compile(r"target/|cargo|release/jig|bin/jig|bench-pre-tool")
+        pattern = re.compile(r"target/|cargo|release/jig|bin/jig|guard stage")
         for name in ("install.sh", os.path.join("hooks", "hooks.json")):
             with open(os.path.join(CORE, name)) as f:
                 self.assertIsNone(pattern.search(f.read()), name)

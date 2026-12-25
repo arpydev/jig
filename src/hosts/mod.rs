@@ -4,6 +4,7 @@ mod codex;
 use crate::cli::Command;
 use crate::doctor;
 use crate::grill;
+use crate::guard;
 use crate::launch::{self, Hosts};
 use crate::transition;
 use crate::workflow::{implement, implement_spec, resume, retro, review, spec, tickets};
@@ -86,6 +87,13 @@ pub const LAUNCH: Command = Command {
     args: launch::ARGS,
     about: launch::ABOUT,
     run: |cwd, args| launch::run(ALL, cwd, args),
+};
+
+pub const GUARD: Command = Command {
+    name: "guard",
+    args: guard::ARGS,
+    about: guard::ABOUT,
+    run: |cwd, args| guard::run(&claude::GUARDED, cwd, args),
 };
 
 pub const DOCTOR: Command = Command {

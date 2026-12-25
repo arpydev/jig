@@ -1,0 +1,83 @@
+use super::{log, marker, project, Fault, Request, Verdict};
+use crate::policy::{self, Call, Denial};
+use crate::repo::Settings;
+use serde_json::Value;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn saved(folder: &Path, suffix: &str) -> Vec<(String, Value)> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut found: Vec<(String, Value)> = entries
+        .filter_map(|entry| {
+            let file = entry.file_name().to_string_lossy().into_owned();
+            let name = file
+                .strip_suffix(suffix)
+                .filter(|_| !file.starts_with('.'))?;
+            let text = fs::read_to_string(entry.path()).unwrap_or_default();
+            let Ok(value) = serde_json::from_str(&text) else {
+                let fault = Fault::new("NotJson", "read-state");
+                log::note("stage-guard", &fault, &format!("{file}: "));
+                return None;
+            };
+            Some((name.to_string(), value))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found
+}
+
+fn joined_run_data(session: &str) -> Option<PathBuf> {
+    let text = fs::read_to_string(marker::path(session)).ok()?;
+    let marker: Value = serde_json::from_str(&text).ok()?;
+    let run = Path::new(marker["run"].as_str()?);
+    Some(run.parent()?.parent()?.to_path_buf())
+}
+
+fn in_background(session: &str, run_data: Option<&Path>) -> bool {
+    let joined = joined_run_data(session);
+    let folders: [Option<&Path>; 2] = [run_data, joined.as_deref()];
+    let mut launches = folders
+        .into_iter()
+        .flatten()
+        .flat_map(|folder| saved(&folder.join("launches"), ".json"));
+    let found = launches.any(|(_, launch)| {
+        let named = launch["session"].as_str().filter(|id| !id.is_empty());
+        launch["mode"] == "background" && named.or(launch["id"].as_str()) == Some(session)
+    });
+    found
+}
+
+fn judge(call: &Call, session: &str, settings: Option<&Settings>) -> Result<Option<Denial>, Fault> {
+    let run_data = settings
+        .filter(|settings| {
+            settings.values["runData"]
+                .as_str()
+                .is_some_and(|f| !f.is_empty())
+        })
+        .and_then(|settings| settings.run_data().ok());
+    let push = policy::push_denial(&call.command);
+    if push.is_some() && in_background(session, run_data.as_deref()) {
+        return Ok(push);
+    }
+    let Some(runs) = run_data.map(|folder| folder.join("runs")) else {
+        return Ok(None);
+    };
+    let states = saved(&runs, "-implement.json");
+    if states.iter().any(|(_, state)| !state.is_object()) {
+        return Err(Fault::new("NotAnObject", "read-state"));
+    }
+    Ok(policy::stage_denial(call, session, &runs, &states))
+}
+
+pub fn verdict(request: &Request) -> Result<Verdict, Fault> {
+    let Some(session) = request.session() else {
+        return Ok(Verdict::default());
+    };
+    let found = project(&request.folder)?;
+    let call = (request.host.call)(&request.event, &request.folder)?;
+    let denial = judge(&call, session, found.settings.as_ref())?;
+    Ok(Verdict {
+        denial,
+        warning: found.warning,
+    })
+}

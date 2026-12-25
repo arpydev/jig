@@ -1,10 +1,10 @@
-mod bench;
 mod brief;
 mod claim;
 mod cli;
 mod doctor;
 mod gate;
 mod grill;
+mod guard;
 mod hosts;
 mod init;
 mod launch;
@@ -39,7 +39,7 @@ const COMMANDS: &[cli::Command] = &[
     transition::MERGE,
     hosts::ADVANCE,
     brief::COMMAND,
-    bench::PRE_TOOL_COMMAND,
+    hosts::GUARD,
 ];
 
 fn main() -> std::process::ExitCode {

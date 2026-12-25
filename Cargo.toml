@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
 
 [lints.clippy]
 pedantic = { level = "deny", priority = -1 }

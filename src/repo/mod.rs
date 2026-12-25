@@ -66,7 +66,7 @@ pub fn main_checkout(cwd: &Path) -> Option<PathBuf> {
     }
 }
 
-fn expand_user(path: &str) -> PathBuf {
+pub fn expand_user(path: &str) -> PathBuf {
     if path == "~" || path.starts_with("~/") {
         if let Ok(home) = std::env::var("HOME") {
             return PathBuf::from(home).join(path.trim_start_matches('~').trim_start_matches('/'));
