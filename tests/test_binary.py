@@ -2,6 +2,7 @@
 cargo, against a local release folder served by a fake gh."""
 import hashlib
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -45,7 +46,9 @@ def executable(path, text):
 
 
 def program(version):
-    return f'#!/bin/sh\necho "jig {version}"\n'
+    """A release's `jig` for these tests: it names its version, and hands a guard call to this checkout's build."""
+    built = os.path.join(CORE, "target", "debug", "jig")
+    return f'#!/bin/sh\n[ "$3" = guard ] && exec {shlex.quote(built)} "$@"\necho "jig {version}"\n'
 
 
 class Released(unittest.TestCase):

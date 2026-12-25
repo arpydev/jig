@@ -12,7 +12,7 @@
     "skills/track-record/scripts/track_record.py": 267,
     "tests/test_drive.py": 503,
     "tests/test_grade_run.py": 294,
-    "tests/test_hooks.py": 989,
+    "tests/test_hooks.py": 988,
     "tests/test_setup_workflow.py": 247,
     "tests/test_stage.py": 300,
     "tests/test_status_flow.py": 13,

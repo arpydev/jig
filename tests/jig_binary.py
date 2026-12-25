@@ -1,8 +1,10 @@
 """The `jig` program the tests run: this checkout's debug build, from its own folder or installed in a home of theirs."""
+import functools
 import os
 import re
 import shutil
 import subprocess
+import sys
 import unittest
 
 CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -14,6 +16,23 @@ def setUpModule():
     if not shutil.which("cargo"):
         raise unittest.SkipTest("cargo not installed")
     subprocess.run(["cargo", "build", "-q", "--manifest-path", os.path.join(CORE, "Cargo.toml")], check=True)
+
+
+LAUNCHED = {"run-guard.py": "run", "stage-guard.py": "stage"}
+
+
+@functools.cache
+def built():
+    setUpModule()
+
+
+def guard(hooks, name, env=None):
+    """(argv, environment) of a guard's hook: the run and stage guards go through the launcher to this build."""
+    if name not in LAUNCHED:
+        return [sys.executable, "-I", os.path.join(hooks, name)], env
+    built()
+    env = dict(os.environ if env is None else env, JIG_BIN_DIR=FOLDER)
+    return ["sh", os.path.join(hooks, "jig-guard.sh"), LAUNCHED[name]], env
 
 
 def template(reference):

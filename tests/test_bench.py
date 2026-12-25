@@ -275,8 +275,8 @@ class Harness(Scratch):
     def test_the_chain_baseline_is_every_pre_tool_hook_that_runs_on_bash(self):
         chain = bench.BASELINES["python-chain"]({"kind": "pre-tool"})
         self.assertEqual([os.path.basename(a[-1]) for a in chain],
-                         ["zsh-guard.py", "inline-guard.py", "git-guard.py", "outbound-guard.py", "stage-guard.py",
-                          "run-guard.py"])
+                         ["zsh-guard.py", "inline-guard.py", "git-guard.py", "outbound-guard.py", "stage",
+                          "run"])
         self.assertIsNone(bench.BASELINES["python-chain"]({"kind": "status"}))
 
     def test_report_has_the_agreed_columns(self):

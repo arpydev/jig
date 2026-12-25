@@ -17,6 +17,7 @@
     "comment-guard.py",
     "stage-guard.py",
     "run-guard.py",
+    "jig-guard.sh",
     "update-check.py",
     "jobs.py",
     "tidy.py"
@@ -66,18 +67,18 @@
     },
     {
       "event": "PreToolUse",
-      "command": "python3 -I {hooks}/stage-guard.py",
+      "command": "sh {hooks}/jig-guard.sh stage",
       "timeout": 10
     },
     {
       "event": "PreToolUse",
       "matcher": "Write|Edit|NotebookEdit|Bash|Skill|SendMessage|mcp__ccd_session__start_session|mcp__ccd_session_mgmt__send_message",
-      "command": "python3 -I {hooks}/run-guard.py",
+      "command": "sh {hooks}/jig-guard.sh run",
       "timeout": 10
     },
     {
       "event": "UserPromptSubmit",
-      "command": "python3 -I {hooks}/run-guard.py",
+      "command": "sh {hooks}/jig-guard.sh run prompt",
       "timeout": 10
     },
     {

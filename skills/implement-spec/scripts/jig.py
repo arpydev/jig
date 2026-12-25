@@ -11,7 +11,7 @@ import os
 import subprocess
 import sys
 
-NEEDS = "5"
+NEEDS = "6"
 CORE = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
 
 

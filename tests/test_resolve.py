@@ -83,8 +83,8 @@ class Project(unittest.TestCase):
     def hook(self, name, tool, tool_input, session="s1", cwd=None, **more):
         """(decision, reason, warning) of a guard's answer; None for each part it leaves out."""
         payload = {"session_id": session, "cwd": cwd or self.root, "tool_name": tool, "tool_input": tool_input, **more}
-        r = subprocess.run([sys.executable, "-I", os.path.join(HOOKS, name)], input=json.dumps(payload), env=self.env,
-                           capture_output=True, text=True, check=True)
+        argv, env = jig_binary.guard(HOOKS, name, self.env)
+        r = subprocess.run(argv, input=json.dumps(payload), env=env, capture_output=True, text=True, check=True)
         self.assertEqual(r.stderr, "")
         out = json.loads(r.stdout or "{}")
         decision = out.get("hookSpecificOutput", {})
@@ -305,7 +305,7 @@ class GuardSettings(Project):
         self.put(LEGACY)
         hooks = os.path.join(self.home, "hooks")
         os.makedirs(hooks)
-        for name in ("stage-guard.py", "run-guard.py", "docs-guard.py", "git-guard.py"):
+        for name in ("jig-guard.sh", "docs-guard.py", "git-guard.py"):
             os.symlink(os.path.join(HOOKS, name), os.path.join(hooks, name))
         with mock.patch(f"{__name__}.HOOKS", hooks):
             self.assert_guarded()

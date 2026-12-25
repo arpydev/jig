@@ -121,9 +121,9 @@ class RunGuardTest(StageBase):
     def edit(self):
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Edit", "session_id": "s1", "cwd": self.root,
                    "tool_input": {"file_path": os.path.join(self.root, "a.ts")}}
-        hook = os.path.join(jig_binary.CORE, "hooks", "run-guard.py")
-        out = subprocess.run([sys.executable, "-I", hook], input=json.dumps(payload), capture_output=True, text=True,
-                             check=True, env=dict(self.env, WORKFLOW_CORE=jig_binary.CORE)).stdout
+        argv, env = jig_binary.guard(os.path.join(jig_binary.CORE, "hooks"), "run-guard.py",
+                                     dict(self.env, WORKFLOW_CORE=jig_binary.CORE))
+        out = subprocess.run(argv, input=json.dumps(payload), capture_output=True, text=True, check=True, env=env).stdout
         return json.loads(out)["hookSpecificOutput"]["permissionDecision"] if out.strip() else None
 
     def test_an_edit_goes_through_once_start_joined_the_session(self):

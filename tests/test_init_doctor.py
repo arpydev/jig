@@ -173,7 +173,7 @@ class Doctor(Project):
         with open(path) as f:
             settings = json.load(f)
         for group in settings["hooks"]["PreToolUse"]:
-            group["hooks"] = [h for h in group["hooks"] if "run-guard.py" not in h["command"]]
+            group["hooks"] = [h for h in group["hooks"] if "jig-guard.sh run" not in h["command"]]
         with open(path, "w") as f:
             json.dump(settings, f)
         out = self.jig_("doctor", code=1)
@@ -229,7 +229,9 @@ class Doctor(Project):
 
     def test_no_binary_is_a_note(self):
         shutil.rmtree(self.bin)
-        self.assertRegex(self.section(self.jig_("doctor"), "Binary"), r"note +Jig has installed no binary")
+        out = self.jig_("doctor", code=1)
+        self.assertRegex(self.section(out, "Binary"), r"note +Jig has installed no binary")
+        self.assertRegex(self.section(out, "Guards registered"), r"FAIL +no jig program runs")
 
     def test_optional_programs_are_notes_and_python_is_required(self):
         os.remove(os.path.join(self.path, "gh"))

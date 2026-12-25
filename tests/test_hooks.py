@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+import jig_binary
 
 CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOOKS = os.path.join(CORE, "hooks")
@@ -14,8 +15,8 @@ HOOKS_PY = os.path.join(CORE, "scripts", "hooks.py")
 
 def reason(hook, tool, tool_input, cwd="/tmp", env=None):
     payload = json.dumps({"tool_name": tool, "tool_input": tool_input, "cwd": cwd, "session_id": "t"})
-    out = subprocess.run([sys.executable, "-I", os.path.join(HOOKS, hook)], input=payload,
-                         capture_output=True, text=True, check=True, env=env).stdout.strip()
+    argv, env = jig_binary.guard(HOOKS, hook, env)
+    out = subprocess.run(argv, input=payload, capture_output=True, text=True, check=True, env=env).stdout.strip()
     return json.loads(out)["hookSpecificOutput"] if out else None
 
 
@@ -947,19 +948,16 @@ class StageGuard(unittest.TestCase):
         with open(os.path.join(self.runs, "7-implement.json"), "w") as f:
             f.write("not json")
         self.assertIsNone(self.call("Edit", {"file_path": os.path.join(self.repo, "a.py")}))
-        out = subprocess.run([sys.executable, "-I", os.path.join(HOOKS, self.H)], input="garbage",
-                             capture_output=True, text=True, env=dict(os.environ, CLAUDE_HOME=self.repo))
+        argv, env = jig_binary.guard(HOOKS, self.H, dict(os.environ, CLAUDE_HOME=self.repo))
+        out = subprocess.run(argv, input="garbage", capture_output=True, text=True, env=env)
         self.assertEqual((out.returncode, out.stdout), (0, ""))
 
     def test_registered_for_every_tool(self):
         with open(os.path.join(HOOKS, "hooks.json")) as f:
             spec = json.load(f)
-        self.assertIn(self.H, spec["files"])
-        entries = [e for e in spec["entries"] if self.H in e["command"]]
-        self.assertEqual(len(entries), 1)
-        self.assertEqual(entries[0]["event"], "PreToolUse")
-        self.assertNotIn("matcher", entries[0])
-        self.assertIn("python3 -I", entries[0]["command"])
+        self.assertIn("jig-guard.sh", spec["files"])
+        entry, = [e for e in spec["entries"] if e["command"].endswith("jig-guard.sh stage")]
+        self.assertEqual((entry["event"], entry.get("matcher")), ("PreToolUse", None))
 
 
 class RunGuard(unittest.TestCase):
@@ -986,8 +984,9 @@ class RunGuard(unittest.TestCase):
 
     def hook(self, payload):
         payload = dict({"session_id": "t", "cwd": self.repo}, **payload)
-        return subprocess.run([sys.executable, "-I", os.path.join(HOOKS, self.H)], input=json.dumps(payload),
-                              capture_output=True, text=True, check=True, env=self.env).stdout.strip()
+        argv, env = jig_binary.guard(HOOKS, self.H, self.env)
+        return subprocess.run(argv, input=json.dumps(payload), capture_output=True, check=True, env=env,
+                              encoding="utf-8").stdout.strip()
 
     def call(self, tool, tool_input, cwd=None):
         out = self.hook({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input,
@@ -1093,15 +1092,15 @@ class RunGuard(unittest.TestCase):
         with open(os.path.join(self.repo, ".claude", "workflow.json"), "w") as f:
             f.write("not json")
         self.assertIsNone(self.decision("Edit", {"file_path": os.path.join(self.repo, "a.ts")}))
-        out = subprocess.run([sys.executable, "-I", os.path.join(HOOKS, self.H)], input="garbage",
-                             capture_output=True, text=True, env=self.env)
+        argv, env = jig_binary.guard(HOOKS, self.H, self.env)
+        out = subprocess.run(argv, input="garbage", capture_output=True, text=True, env=env)
         self.assertEqual((out.returncode, out.stdout), (0, ""))
 
     def test_registered(self):
         with open(os.path.join(HOOKS, "hooks.json")) as f:
             spec = json.load(f)
-        self.assertIn(self.H, spec["files"])
-        events = {e["event"]: e for e in spec["entries"] if self.H in e["command"]}
+        self.assertIn("jig-guard.sh", spec["files"])
+        events = {e["event"]: e for e in spec["entries"] if "jig-guard.sh run" in e["command"]}
         self.assertEqual(set(events), {"PreToolUse", "UserPromptSubmit"})
         for tool in ("Write", "Edit", "NotebookEdit", "Bash", "Skill", "SendMessage", "mcp__ccd_session__start_session"):
             self.assertIn(tool, events["PreToolUse"]["matcher"].split("|"))
@@ -1124,8 +1123,8 @@ class Override(unittest.TestCase):
 
     def type(self, prompt):
         payload = {"hook_event_name": "UserPromptSubmit", "prompt": prompt, "session_id": "t", "cwd": self.root}
-        subprocess.run([sys.executable, "-I", os.path.join(HOOKS, "run-guard.py")], input=json.dumps(payload),
-                       capture_output=True, text=True, check=True, env=self.env)
+        argv, env = jig_binary.guard(HOOKS, "run-guard.py", self.env)
+        subprocess.run(argv, input=json.dumps(payload), capture_output=True, text=True, check=True, env=env)
 
     def call(self, hook, tool, tool_input, cwd=None, env=None):
         return reason(hook, tool, tool_input, cwd or self.root, env or self.env)

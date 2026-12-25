@@ -4,10 +4,10 @@ import json
 import os
 import re
 import subprocess
-import sys
 
 import fake_ticket
 import fake_tracker
+import jig_binary
 from fake_host import BINARY, CORE
 from workflow_project import Workflows
 
@@ -18,8 +18,8 @@ LIVE = "live-session"
 def judged(name, session, command=None, tool="Bash", cwd="/tmp", env=None, **given):
     """A guard's (decision, reason) on one call, each None when it lets it go ahead."""
     event = {"session_id": session, "cwd": cwd, "tool_name": tool, "tool_input": given or {"command": command}}
-    r = subprocess.run([sys.executable, "-I", os.path.join(HOOKS, name)], input=json.dumps(event), env=env,
-                       capture_output=True, text=True, check=True)
+    argv, env = jig_binary.guard(HOOKS, name, env)
+    r = subprocess.run(argv, input=json.dumps(event), env=env, capture_output=True, text=True, check=True)
     answer = json.loads(r.stdout or "{}").get("hookSpecificOutput", {})
     return answer.get("permissionDecision"), answer.get("permissionDecisionReason")
 

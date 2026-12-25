@@ -3,7 +3,7 @@ use std::io::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
-const SKILLS_MAY_NEED: u32 = 5;
+const SKILLS_MAY_NEED: u32 = 6;
 const VERSION: &str = match option_env!("JIG_VERSION") {
     Some(version) => version,
     None => "built from source",
@@ -164,8 +164,8 @@ mod tests {
 
     #[test]
     fn a_need_it_meets_runs_the_command_and_one_it_does_not_gets_the_help_an_older_one_gives() {
-        assert_eq!(call(&["--needs", "5", "echo", "hi"]), Ok("hi".to_string()));
-        for needs in ["6", "", "x"] {
+        assert_eq!(call(&["--needs", "6", "echo", "hi"]), Ok("hi".to_string()));
+        for needs in ["7", "", "x"] {
             assert_eq!(call(&["--needs", needs, "echo", "hi"]), call(&["nosuch"]));
         }
     }

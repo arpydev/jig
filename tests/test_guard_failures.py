@@ -8,10 +8,18 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jig_binary  # noqa: E402
 import test_resolve  # noqa: E402
 
+setUpModule = test_resolve.setUpModule
 SECRET = "SECRET-PROMPT"
 GUARDS = ("stage", "run", "docs", "git", "outbound", "comment", "context", "brevity")
+JIG = ("stage", "run")
+
+
+def malformed(guard):
+    return "Malformed at read-event" if guard in JIG else "Malformed at claude_events.py:"
+
 
 
 class Failures(test_resolve.Project):
@@ -22,8 +30,8 @@ class Failures(test_resolve.Project):
     def send(self, guard, text):
         """Feed a guard this input. It must exit 0 and say nothing; returns the lines it logged."""
         before = self.logged()
-        r = subprocess.run([sys.executable, "-I", os.path.join(test_resolve.HOOKS, f"{guard}-guard.py")], input=text,
-                           cwd=self.root, env=self.env, capture_output=True, text=True)
+        argv, env = jig_binary.guard(test_resolve.HOOKS, f"{guard}-guard.py", self.env)
+        r = subprocess.run(argv, input=text, cwd=self.root, env=env, capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
         return self.logged()[len(before):]
 
@@ -48,17 +56,17 @@ class Failures(test_resolve.Project):
             for text, why in ((f"{SECRET} {{", "the event isn't JSON"), ("", "the event isn't JSON"),
                               (json.dumps([SECRET]), "the event isn't a JSON object")):
                 with self.subTest(guard=guard, text=text):
-                    self.assert_one_line(self.send(guard, text), guard, "Malformed at claude_events.py:", why)
+                    self.assert_one_line(self.send(guard, text), guard, malformed(guard), why)
 
     def test_a_guard_linked_before_these_modules_existed_still_runs(self):
         hooks = os.path.join(self.home, "hooks")
         os.makedirs(hooks)
-        for guard in GUARDS:
-            os.symlink(os.path.join(test_resolve.HOOKS, f"{guard}-guard.py"), os.path.join(hooks, f"{guard}-guard.py"))
+        for name in ("jig-guard.sh", *(f"{g}-guard.py" for g in GUARDS if g not in JIG)):
+            os.symlink(os.path.join(test_resolve.HOOKS, name), os.path.join(hooks, name))
         with mock.patch("test_resolve.HOOKS", hooks):
             for guard in GUARDS:
                 with self.subTest(guard=guard):
-                    self.assert_one_line(self.send(guard, SECRET), guard, "Malformed at claude_events.py:")
+                    self.assert_one_line(self.send(guard, SECRET), guard, malformed(guard))
 
     def test_a_repository_without_settings_is_no_failure(self):
         write = self.event("Write", {"file_path": os.path.join(self.root, "GLOSSARY.md"), "content": "x"})
@@ -75,8 +83,8 @@ class Failures(test_resolve.Project):
         push = self.event(tool_input={"command": "git push"})
         for guard, event in (("stage", self.event()), ("run", self.event()), ("run", write), ("docs", write), ("git", push)):
             with self.subTest(guard=guard):
-                self.assert_one_line(self.send(guard, event), guard, "Unreadable at resolve.py:",
-                                     f"{path} can't be read as a JSON object")
+                where = "Unreadable at read-settings" if guard in JIG else "Unreadable at resolve.py:"
+                self.assert_one_line(self.send(guard, event), guard, where, f"{path} can't be read as a JSON object")
 
     def test_an_internal_error_is_placed_but_its_message_is_left_out(self):
         self.put(test_resolve.LEGACY)
@@ -93,20 +101,20 @@ class Failures(test_resolve.Project):
             os.makedirs(folder)
             with open(os.path.join(folder, name), "w") as f:
                 json.dump([SECRET], f)
-        self.assert_one_line(self.send("stage", self.event()), "stage", "AttributeError at policy.py:")
-        self.assert_one_line(self.send("run", self.event()), "run", "AttributeError at policy.py:")
+        self.assert_one_line(self.send("stage", self.event()), "stage", "NotAnObject at read-state")
+        self.assert_one_line(self.send("run", self.event()), "run", "NotAnObject at read-marker")
 
     def test_a_state_or_marker_file_that_is_not_json_is_named_and_passed_over(self):
         self.put(test_resolve.LEGACY)
         self.assertEqual(self.send("run", self.event(tool_input={"command": "ls"})), [])
-        for guard, folder, name in (("stage", self.runs, "7-implement.json"),
-                                    ("run", os.path.join(self.home, "run-sessions"), "s1.json")):
+        for guard, folder, name, step in (("stage", self.runs, "7-implement.json", "read-state"),
+                                          ("run", os.path.join(self.home, "run-sessions"), "s1.json", "read-marker")):
             with self.subTest(guard=guard):
                 os.makedirs(folder)
                 with open(os.path.join(folder, name), "w") as f:
                     f.write(f"{{ {SECRET}")
                 self.assert_one_line(self.send(guard, self.event(tool_input={"command": "ls"})), guard,
-                                     f"{name}: JSONDecodeError at {guard}-guard.py:")
+                                     f"{name}: NotJson at {step}")
 
     def test_a_broken_state_file_does_not_hide_another_tickets_stage(self):
         self.put(test_resolve.LEGACY)
@@ -115,8 +123,8 @@ class Failures(test_resolve.Project):
             f.write("{")
         with open(os.path.join(self.runs, "8-implement.json"), "w") as f:
             json.dump({"phase": "build", "sessions": ["s1"], "ended_sessions": ["s1"], "stay": []}, f)
-        r = subprocess.run([sys.executable, "-I", os.path.join(test_resolve.HOOKS, "stage-guard.py")], input=self.event(),
-                           cwd=self.root, env=self.env, capture_output=True, text=True, check=True)
+        argv, env = jig_binary.guard(test_resolve.HOOKS, "stage-guard.py", self.env)
+        r = subprocess.run(argv, input=self.event(), cwd=self.root, env=env, capture_output=True, text=True, check=True)
         self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertEqual(len(self.logged()), 1)
 
@@ -124,7 +132,8 @@ class Failures(test_resolve.Project):
         self.put(test_resolve.LEGACY)
         for guard, tool in (("run", "Bash"), ("docs", "Write"), ("git", "Bash"), ("outbound", "Bash"), ("comment", "Write")):
             with self.subTest(guard=guard):
-                self.assert_one_line(self.send(guard, self.event(tool, SECRET)), guard, "AttributeError at ")
+                where = "WrongShape at read-call" if guard in JIG else "AttributeError at "
+                self.assert_one_line(self.send(guard, self.event(tool, SECRET)), guard, where)
 
     def post(self, **checks):
         """Send a GitHub comment past these outbound checks: the decision, its reason and the lines logged."""

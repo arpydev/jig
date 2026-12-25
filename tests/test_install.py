@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import jig_binary
 
 CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
@@ -38,6 +39,9 @@ class Installed(unittest.TestCase):
             json.dump({"files": ["pack-guard.py"], "entries": [
                 {"event": "PreToolUse", "matcher": "Bash", "command": "python3 {hooks}/pack-guard.py", "timeout": 7}]}, f)
         os.makedirs(self.home)
+        jig_binary.built()
+        os.makedirs(os.path.join(self.tmp, ".jig", "bin"))
+        shutil.copy2(jig_binary.BINARY, os.path.join(self.tmp, ".jig", "bin", "jig"))
         self.write_settings({"theme": "dark", "permissions": {"additionalDirectories": ["/mine"]},
                              "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [dict(USER_HOOK)]}]}})
 
@@ -177,10 +181,10 @@ class Replay(Installed):
         return failed
 
     def test_without_run_guard_the_direct_edit_goes_through(self):
-        self.assert_replay_fails("run-guard.py", "edit outside a run")
+        self.assert_replay_fails("jig-guard.sh run", "edit outside a run")
 
     def test_without_stage_guard_work_after_handoff_goes_through(self):
-        self.assert_replay_fails("stage-guard.py", "work after the stage handoff")
+        self.assert_replay_fails("jig-guard.sh stage", "work after the stage handoff")
 
     def test_without_git_guard_an_unverified_push_only_asks(self):
         self.assert_replay_fails("git-guard.py", "push before the checks pass")
@@ -270,10 +274,10 @@ class Repair(Installed):
         self.assert_named_then_repaired(["missing", "pack-guard.py"])
 
     def test_a_broken_link_is_named_and_install_relinks_it(self):
-        link = os.path.join(self.home, "hooks", "run-guard.py")
+        link = os.path.join(self.home, "hooks", "jig-guard.sh")
         os.remove(link)
-        os.symlink(os.path.join(self.tmp, "gone", "run-guard.py"), link)
-        self.assert_named_then_repaired(["broken link", "run-guard.py"])
+        os.symlink(os.path.join(self.tmp, "gone", "jig-guard.sh"), link)
+        self.assert_named_then_repaired(["broken link", "jig-guard.sh"])
 
     def test_a_deleted_link_is_named_and_install_relinks_it(self):
         os.remove(os.path.join(self.home, "hooks", "outbound-checks", "public-push.py"))
@@ -300,10 +304,10 @@ class Repair(Installed):
         s = self.settings()
         for g in s["hooks"]["PreToolUse"]:
             for h in g["hooks"]:
-                if "stage-guard.py" in h["command"]:
+                if "jig-guard.sh stage" in h["command"]:
                     h["timeout"] = 1
         self.write_settings(s)
-        self.assert_named_then_repaired(["timeout 1", "stage-guard.py"])
+        self.assert_named_then_repaired(["timeout 1", "jig-guard.sh stage"])
 
     def test_a_link_to_somewhere_else_is_named(self):
         link = os.path.join(self.home, "hooks", "git-guard.py")
