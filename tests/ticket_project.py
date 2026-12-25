@@ -111,7 +111,7 @@ class Tickets(Workflows):
         """Run what the open session was told to send the work out with, as its guards allow: each asks first."""
         commands = fake_ticket.outward(text)
         for command in commands:
-            self.assertIsNone(hook("stage-guard.py", LIVE, command, cwd=self.root, env=self.env), command)
+            self.assertIsNone(hook("stage-guard", LIVE, command, cwd=self.root, env=self.env), command)
             self.assertEqual(hook("outbound-guard.py", LIVE, command, cwd=self.root, env=self.env), "ask", command)
             subprocess.run(["bash", "-c", command], cwd=self.root, env=self.env, check=True, capture_output=True)
         return [re.match(r"git|gh", command)[0] for command in commands]

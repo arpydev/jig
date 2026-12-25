@@ -1,0 +1,6 @@
+{
+ "hook_event_name": "UserPromptSubmit",
+ "prompt": "carry on",
+ "session_id": "bench-session",
+ "cwd": "@REPO@"
+}

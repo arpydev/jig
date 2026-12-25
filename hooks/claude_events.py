@@ -1,7 +1,7 @@
-"""Claude Code's side of a guard: read its hook event, say what the call does, print the answer.
+"""Claude Code's side of a guard: read its hook event, read the git commands in it, print the answer.
 
-A guard's main() reads the event here, gathers the facts, asks for a decision (policy.py for the run and stage
-rules) and answers here, so the rules never see Claude's tool names or JSON.
+The run and stage guards are `jig guard`, which has its own reading of an event in src/hosts/claude. This is
+for the guards still in Python.
 
 guarded() runs a guard so that a failure never breaks the session: the call goes ahead with no answer, and
 <claude home>/guard-errors.log gets one line naming the guard, the kind of error and where it happened. The
@@ -16,23 +16,11 @@ import sys
 from datetime import datetime, timezone
 
 import resolve
-try:
-    import override
-except Exception:
-    override = None
 
-START_SESSION = "mcp__ccd_session__start_session"
-SEND_TOOLS = {"SendMessage", "mcp__ccd_session_mgmt__send_message"}
-HANDOFF_TOOLS = {START_SESSION, "ToolSearch", "AskUserQuestion", "mcp__ccd_turn__wrap_up"}
-GRILLS = {"grilling", "grill-with-docs"}
 VALUE = r"""(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"\\])+"""
 GIT_OPTIONS = re.compile(rf"^git((?:\s+-[Cc]\s+{VALUE}|\s+--[\w-]+(?:={VALUE})?)*)(?=\s)")
 SUBCOMMAND = re.compile(rf"\s+({VALUE})")
 CD = re.compile(rf"cd\s+({VALUE}|\S+)")
-COMMITS = {value: re.compile(
-    rf"(?:^\s*|[;&|(]\s*|\b{CD.pattern}\s*&&\s*)git((?:\s+-[Cc]\s+{value})*)\s+commit\b") for value in (r"\S+", VALUE)}
-WORD = re.compile(r"""(?:'[^']*'|"[^"$`\\]*"|[^\s'"\\$`;&|<>(){}*?!\[\]#])+""")
-ALONE = re.compile(rf"{WORD.pattern}(?:[ \t]+{WORD.pattern})*")
 LOG_MAX_BYTES = 64_000
 
 
@@ -65,9 +53,9 @@ def cd_folder(command, folder):
     return os.path.join(folder, os.path.expanduser(unquoted(found[1]))) if found else folder
 
 
-def git_folder(options, folder, value_is=VALUE):
+def git_folder(options, folder):
     """The folder git works in, given the options before its command and the folder it is run from."""
-    for flag, value in re.findall(rf"\s(-[Cc])\s+({value_is})", options):
+    for flag, value in re.findall(rf"\s(-[Cc])\s+({VALUE})", options):
         if flag == "-C":
             folder = os.path.join(folder, os.path.expanduser(unquoted(value)))
     return folder
@@ -85,110 +73,6 @@ def git_readings(command, folder):
     plain = SUBCOMMAND.sub(lambda word: " " + unquoted(word[1]), written, count=1)
     if plain != written or re.search(r"['\"\\]", found[1]):
         yield "git" + plain, git_folder(found[1], folder)
-
-
-def is_prompt(event):
-    return event.get("hook_event_name") == "UserPromptSubmit" or "prompt" in event and "tool_name" not in event
-
-
-class Call:
-    """What a tool call does, as the facts policy.py decides on. A fact that doesn't apply is None or False. Each
-    is worked out when asked for, so a guard fails only on input it uses."""
-
-    def __init__(self, event):
-        self.tool, self.input = event.get("tool_name", ""), event.get("tool_input") or {}
-        self.folder = event.get("cwd") or os.getcwd()
-
-    @property
-    def opens(self):
-        """The file a Read, Write or Edit is for."""
-        if self.tool not in ("Read", "Write", "Edit"):
-            return None
-        return os.path.realpath(self._path(self.input.get("file_path", "")))
-
-    @property
-    def changes(self):
-        """The file or notebook this writes to."""
-        if self.tool not in ("Write", "Edit", "NotebookEdit"):
-            return None
-        return self._path(self.input.get("file_path") or self.input.get("notebook_path") or "")
-
-    @property
-    def command(self):
-        """The shell command this runs, "" when it runs none."""
-        return self.input.get("command", "") if self.tool == "Bash" else ""
-
-    @property
-    def commits_in(self):
-        """The folders a `git commit` in this command may run in: one, unless a quoted path can be read two ways."""
-        folders = []
-        for value_is, pattern in COMMITS.items():
-            found = pattern.search(self.command)
-            if found:
-                start = cd_folder(f"cd {found[1]}", self.folder) if found[1] else self.folder
-                folders.append(git_folder(found[2], start, value_is))
-        return list(dict.fromkeys(folders))
-
-    @property
-    def runs_stage(self):
-        """It runs implement's stage.py."""
-        return "implement/scripts/stage.py" in self.command
-
-    @property
-    def runs_alone(self):
-        """The words of the one command this runs, each with its quotes as written, or None when the shell would do
-        anything else: run a second command, redirect, expand a variable or a command, or carry on past an open quote."""
-        command = self.command.strip()
-        return WORD.findall(command) if ALONE.fullmatch(command) else None
-
-    @property
-    def grill(self):
-        """What a grill skill is asked to grill, "" when it doesn't say."""
-        if self.tool != "Skill" or self.input.get("skill", "").split(":")[-1] not in GRILLS:
-            return None
-        return str(self.input.get("args") or "")
-
-    @property
-    def messages_session(self):
-        """It sends a message to another Claude session, not to a subagent."""
-        target = self.input.get("to") or self.input.get("session_id") if self.tool in SEND_TOOLS else None
-        return str(target or "").startswith("local_")
-
-    @property
-    def brief(self):
-        """The brief a new session is started with."""
-        return "\n".join(_texts(self.input)) if self.tool == START_SESSION else None
-
-    @property
-    def words(self):
-        """Each text a brief or message carries to another session or agent."""
-        return list(_texts(self.input)) if self.tool == START_SESSION or self.tool in SEND_TOOLS else None
-
-    @property
-    def offers_session(self):
-        """It is part of offering the developer a fresh session."""
-        return self.tool in HANDOFF_TOOLS
-
-    def _path(self, path):
-        return os.path.join(self.folder, os.path.expanduser(path))
-
-
-def _texts(node):
-    if isinstance(node, str):
-        yield node
-    elif isinstance(node, (dict, list)):
-        for value in node.values() if isinstance(node, dict) else node:
-            yield from _texts(value)
-
-
-def refusal(event, guard, denial):
-    """The reason to deny the call, or None when there is no denial or the developer's override lifts it."""
-    if not denial:
-        return None
-    reason = f"{guard}: {denial.reason}"
-    if not denial.rule or not override:
-        return reason
-    return None if override.lifted(event, guard, denial.rule) else reason + override.note(guard, denial.rule)
 
 
 def answer(event, decision, reason, warning):

@@ -91,7 +91,7 @@ class Project(unittest.TestCase):
         return decision.get("permissionDecision"), decision.get("permissionDecisionReason"), out.get("systemMessage")
 
     def edit(self, session="s1", cwd=None):
-        return self.hook("run-guard.py", "Write", {"file_path": os.path.join(cwd or self.root, "a.py")}, session, cwd)
+        return self.hook("run-guard", "Write", {"file_path": os.path.join(cwd or self.root, "a.py")}, session, cwd)
 
     def state(self, name):
         with open(os.path.join(self.runs, name)) as f:
@@ -137,8 +137,8 @@ class SessionIdentity(Project):
         state = dict(self.state("7-implement.json"), ended_sessions=["terminal"])
         with open(os.path.join(self.runs, "7-implement.json"), "w") as f:
             json.dump(state, f)
-        self.assertEqual(self.hook("stage-guard.py", "Bash", {"command": "ls"}, "terminal")[0], "deny")
-        self.assertIsNone(self.hook("stage-guard.py", "Bash", {"command": "ls"}, "other")[0])
+        self.assertEqual(self.hook("stage-guard", "Bash", {"command": "ls"}, "terminal")[0], "deny")
+        self.assertIsNone(self.hook("stage-guard", "Bash", {"command": "ls"}, "other")[0])
 
     def test_a_session_id_that_cannot_name_a_marker_is_refused(self):
         self.start_spec()
@@ -245,10 +245,10 @@ class GuardSettings(Project):
 
     def answers(self, cwd=None):
         cwd = cwd or self.root
-        return {"stage": self.hook("stage-guard.py", "Bash", {"command": "ls"}, "over", cwd),
+        return {"stage": self.hook("stage-guard", "Bash", {"command": "ls"}, "over", cwd),
                 "run": self.edit(cwd=cwd),
-                "docs": self.hook("docs-guard.py", "Write", {"file_path": os.path.join(cwd, "GLOSSARY.md")}, cwd=cwd),
-                "git": self.hook("git-guard.py", "Bash", {"command": "git push"}, cwd=cwd)}
+                "docs": self.hook("docs-guard.py","Write", {"file_path": os.path.join(cwd, "GLOSSARY.md")}, cwd=cwd),
+                "git": self.hook("git-guard.py","Bash", {"command": "git push"}, cwd=cwd)}
 
     def assert_guarded(self, cwd=None):
         """Every guard denies; returns their warnings."""
@@ -289,7 +289,7 @@ class GuardSettings(Project):
             with self.subTest(guard=guard):
                 self.assertIsNone(answers[guard][0])
                 self.assertIn("workflow.json", answers[guard][2] or "")
-        prompt = self.hook("run-guard.py", "", {}, hook_event_name="UserPromptSubmit", prompt="hello")
+        prompt = self.hook("run-guard", "", {}, hook_event_name="UserPromptSubmit", prompt="hello")
         self.assertIn("workflow.json", prompt[2] or "")
 
     def test_an_unreadable_claude_file_beside_a_good_neutral_one_keeps_every_guard_on(self):
@@ -309,22 +309,6 @@ class GuardSettings(Project):
             os.symlink(os.path.join(HOOKS, name), os.path.join(hooks, name))
         with mock.patch(f"{__name__}.HOOKS", hooks):
             self.assert_guarded()
-
-    def test_the_stage_guard_starts_no_subprocess(self):
-        self.put(LEGACY)
-        self.put(NEUTRAL, **self.HARMLESS)
-        script = os.path.join(self.top, "no children.py")
-        with open(script, "w") as f:
-            f.write("import runpy, sys\n"
-                    "def refuse(event, args):\n"
-                    "    if event in ('subprocess.Popen', 'os.fork', 'os.forkpty', 'os.exec', 'os.posix_spawn', 'os.system'):\n"
-                    "        sys.stderr.write(event)\n"
-                    "sys.addaudithook(refuse)\n"
-                    f"runpy.run_path({os.path.join(HOOKS, 'stage-guard.py')!r}, run_name='__main__')\n")
-        payload = {"session_id": "over", "cwd": self.linked, "tool_name": "Bash", "tool_input": {"command": "ls"}}
-        r = subprocess.run([sys.executable, "-I", script], input=json.dumps(payload), env=self.env, capture_output=True, text=True)
-        self.assertEqual(r.stderr, "")
-        self.assertIn('"deny"', r.stdout)
 
 
 class ClaudeHome(Project):
@@ -378,10 +362,10 @@ class ClaudeHome(Project):
         os.makedirs(self.runs)
         with open(os.path.join(self.runs, "7-implement.json"), "w") as f:
             json.dump({"sessions": ["over"], "ended_sessions": ["over"], "phase": "build"}, f)
-        over = self.hook("stage-guard.py", "Bash", {"command": "ls"}, "over")
+        over = self.hook("stage-guard", "Bash", {"command": "ls"}, "over")
         self.assertIn("`~/.jig/bin/jig advance 7 --check`", over[1])
         for script, answer in (("stage.py", self.edit()), ("drive.py", self.edit()),
-                               ("checks.py", self.hook("git-guard.py", "Bash", {"command": "git push"}))):
+                               ("checks.py", self.hook("git-guard.py","Bash", {"command": "git push"}))):
             with self.subTest(script=script):
                 path = shlex.split(self.generated(answer[1], script))[1]
                 self.assertEqual(os.path.commonpath([path, self.home]), self.home)

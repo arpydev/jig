@@ -18,7 +18,7 @@ def setUpModule():
     subprocess.run(["cargo", "build", "-q", "--manifest-path", os.path.join(CORE, "Cargo.toml")], check=True)
 
 
-LAUNCHED = {"run-guard.py": "run", "stage-guard.py": "stage"}
+LAUNCHED = {"run-guard": "run", "stage-guard": "stage"}
 
 
 @functools.cache

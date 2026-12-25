@@ -2,7 +2,6 @@
   "files": [
     "override.py",
     "resolve.py",
-    "policy.py",
     "claude_events.py",
     "context-guard.py",
     "brevity-guard.py",
@@ -15,8 +14,6 @@
     "outbound-checks/brevity.py",
     "docs-guard.py",
     "comment-guard.py",
-    "stage-guard.py",
-    "run-guard.py",
     "jig-guard.sh",
     "update-check.py",
     "jobs.py",

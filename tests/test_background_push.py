@@ -25,7 +25,7 @@ def setUpModule():
 
 class BackgroundPush(Tickets):
     def stage_guard(self, session, command, cwd=None):
-        return judged("stage-guard.py", session, command, cwd=cwd or self.tree, env=self.env)
+        return judged("stage-guard", session, command, cwd=cwd or self.tree, env=self.env)
 
     def build_stage(self):
         """The session of a build stage that ran in the background and waits for the developer's yes to verify."""

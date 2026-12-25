@@ -121,7 +121,7 @@ class RunGuardTest(StageBase):
     def edit(self):
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Edit", "session_id": "s1", "cwd": self.root,
                    "tool_input": {"file_path": os.path.join(self.root, "a.ts")}}
-        argv, env = jig_binary.guard(os.path.join(jig_binary.CORE, "hooks"), "run-guard.py",
+        argv, env = jig_binary.guard(os.path.join(jig_binary.CORE, "hooks"), "run-guard",
                                      dict(self.env, WORKFLOW_CORE=jig_binary.CORE))
         out = subprocess.run(argv, input=json.dumps(payload), capture_output=True, text=True, check=True, env=env).stdout
         return json.loads(out)["hookSpecificOutput"]["permissionDecision"] if out.strip() else None

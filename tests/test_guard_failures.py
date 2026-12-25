@@ -30,7 +30,8 @@ class Failures(test_resolve.Project):
     def send(self, guard, text):
         """Feed a guard this input. It must exit 0 and say nothing; returns the lines it logged."""
         before = self.logged()
-        argv, env = jig_binary.guard(test_resolve.HOOKS, f"{guard}-guard.py", self.env)
+        name = f"{guard}-guard" if guard in JIG else f"{guard}-guard.py"
+        argv, env = jig_binary.guard(test_resolve.HOOKS, name, self.env)
         r = subprocess.run(argv, input=text, cwd=self.root, env=env, capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
         return self.logged()[len(before):]
@@ -123,7 +124,7 @@ class Failures(test_resolve.Project):
             f.write("{")
         with open(os.path.join(self.runs, "8-implement.json"), "w") as f:
             json.dump({"phase": "build", "sessions": ["s1"], "ended_sessions": ["s1"], "stay": []}, f)
-        argv, env = jig_binary.guard(test_resolve.HOOKS, "stage-guard.py", self.env)
+        argv, env = jig_binary.guard(test_resolve.HOOKS, "stage-guard", self.env)
         r = subprocess.run(argv, input=self.event(), cwd=self.root, env=env, capture_output=True, text=True, check=True)
         self.assertEqual(json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertEqual(len(self.logged()), 1)

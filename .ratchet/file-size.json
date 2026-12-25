@@ -3,7 +3,6 @@
   "command": "python3 scripts/code_size.py files",
   "reason": "Files past 400 lines are hard to hold in mind; split them by what changes together",
   "baseline": {
-    "scripts/bench.py": 13,
     "skills/grade-run/scripts/ledger.py": 58,
     "skills/implement-spec/scripts/drive.py": 370,
     "skills/implement/scripts/stage.py": 71,

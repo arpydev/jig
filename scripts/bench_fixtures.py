@@ -22,7 +22,11 @@ TOUCHES = ["src/model", "src/model/field.py", "src/page", "src/form", "src/form/
 SETTINGS = {"version": 1, "committed": True, "tracker": {"kind": "github", "tickets": "gh issue view"},
             "checks": "true", "docs": {"glossary": "GLOSSARY.md", "adr": "docs/adr"},
             "runData": ".claude/workflow-runs", "verifySkill": "verify-demo", "implementers": 6}
-EVENTS = {"ls": "ls", "stage": "python3 ~/.claude/skills/implement/scripts/stage.py stay 72"}
+EVENTS = {"ls": "ls", "stage": "python3 ~/.claude/skills/implement/scripts/stage.py stay 72",
+          "commit": "git commit -m bench"}
+RUN_EVENTS = {"edit": {"hook_event_name": "PreToolUse", "tool_name": "Write",
+                       "tool_input": {"file_path": "@REPO@/a.py"}},
+              "prompt": {"hook_event_name": "UserPromptSubmit", "prompt": "carry on"}}
 
 
 COMMITTER = {f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
@@ -85,6 +89,8 @@ def write_fixtures(dest=FIXTURES):
              "implement-over.json": dumps({"sessions": [SESSION], "ended_sessions": [SESSION], "phase": "verify"})}
     for name, command in EVENTS.items():
         files[f"event-{name}.json"] = dumps(event(command))
+    for name, given in RUN_EVENTS.items():
+        files[f"event-{name}.json"] = dumps(dict(given, session_id=SESSION, cwd="@REPO@"))
     files.update({f"state-{name}.json": state_text(name) for name in SPECS if name not in GENERATED})
     for name, text in files.items():
         with open(os.path.join(dest, name), "w") as f:

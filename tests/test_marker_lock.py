@@ -7,13 +7,25 @@ import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jig_binary  # noqa: E402
+
 CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOOKS = os.path.join(CORE, "hooks")
 DRIVE = os.path.join(CORE, "skills", "implement-spec", "scripts")
+TYPED = {"session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": "override git-guard why"}
+
+
+def python(folder, code):
+    return [sys.executable, "-c", f"import sys; sys.path.insert(0, {folder!r}); {code}"]
+
+
+setUpModule = jig_binary.setUpModule
 WRITERS = {
-    "a typed override": (HOOKS, "import override; override.record_prompt('s1', 'override git-guard why')"),
-    "a spent override": (HOOKS, "import override; override.lifted({'session_id': 's1'}, 'docs-guard', 'r')"),
-    "joining a run": (DRIVE, "import drive; drive.mark_session('s1', 'state.json')"),
+    "a typed override, written by jig": ([jig_binary.BINARY, "guard", "run"], TYPED),
+    "a spent override": (python(HOOKS, "import override; override.lifted({'session_id': 's1'}, 'docs-guard', 'r')"),
+                         None),
+    "joining a run": (python(DRIVE, "import drive; drive.mark_session('s1', 'state.json')"), None),
 }
 
 
@@ -34,13 +46,14 @@ class MarkerLock(unittest.TestCase):
             return f.read()
 
     def test_no_writer_changes_the_marker_while_another_holds_its_lock(self):
-        for name, (folder, code) in WRITERS.items():
+        for name, (argv, event) in WRITERS.items():
             with self.subTest(name):
                 before = self.read()
                 with open(self.marker + ".lock", "w") as lock:
                     fcntl.flock(lock, fcntl.LOCK_EX)
-                    writer = subprocess.Popen([sys.executable, "-c", f"import sys; sys.path.insert(0, {folder!r}); "
-                                               + code], env=self.env, cwd=self.home)
+                    writer = subprocess.Popen(argv, env=self.env, cwd=self.home, stdin=subprocess.PIPE, text=True)
+                    writer.stdin.write(json.dumps(event) if event else "")
+                    writer.stdin.close()
                     with self.assertRaises(subprocess.TimeoutExpired):
                         writer.wait(timeout=1)
                     self.assertEqual(self.read(), before)

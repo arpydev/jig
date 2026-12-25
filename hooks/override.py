@@ -26,7 +26,6 @@ import re
 from datetime import datetime, timezone
 
 PROTECTED = {"nhs-number"}
-REQUEST = re.compile(r"(?<![\w-])override[ \t]+`?([a-z][a-z0-9]*(?:-[a-z0-9]+)+)`?(?![\w-])(?:[ \t]+([^\n]*))?", re.I)
 REPEAT_AT = 2
 
 
@@ -79,20 +78,6 @@ def update(session, change):
         marker = _read(session)
         change(marker)
         _write(session, marker)
-
-
-def requests(text):
-    """[(guard, reason)] for each `override <guard> <reason>` in text."""
-    return [(m.group(1).lower(), (m.group(2) or "").strip()) for m in REQUEST.finditer(text or "")]
-
-
-def record_prompt(session, prompt):
-    """Store each override the developer typed; called on UserPromptSubmit."""
-    found = [(g, r) for g, r in requests(prompt) if g not in PROTECTED]
-    if not found or not _valid(session):
-        return
-    typed = [{"guard": g, "reason": r} for g, r in found]
-    update(session, lambda marker: marker.update(overrides=marker.get("overrides", []) + typed))
 
 
 def log(guard, rule, command, reason, session=None):

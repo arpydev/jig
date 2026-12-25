@@ -54,20 +54,22 @@ class Fixtures(Scratch):
         self.assertTrue({"merged", "pending", "running", "pass", "issues", "conflict", "blocked"} <= statuses, statuses)
 
 
-class StageGuard(Scratch):
-    def test_stage_over_ls_is_a_deny_so_the_deny_case_is_really_exercised(self):
-        bench.setup_repo(self.root, "over")
-        env = dict(bench.base_env(self.home), CLAUDE_CODE_SESSION_ID="bench-session")
-        r = subprocess.run([sys.executable, bench.STAGE_GUARD], cwd=self.root, env=env,
-                           input=bench.event_text("ls", self.root), capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        decision = json.loads(r.stdout)["hookSpecificOutput"]
-        self.assertEqual(decision["permissionDecision"], "deny")
-        self.assertTrue(decision["permissionDecisionReason"].startswith("stage-guard: this session's stage is over"))
+@needs_jig
+class Guards(Scratch):
+    def test_the_deny_cases_really_deny(self):
+        for name, start in (("pre-tool ls (stage over)", "stage-guard:"), ("run edit", "run-guard:"),
+                            ("run commit", "run-guard:")):
+            with self.subTest(name):
+                case, = (c for c in bench.CASES if c["name"] == name)
+                bench.fresh(case, self.root, self.home)
+                r = bench.launch(bench.PATHS["rust"](case), self.root, bench.case_env(self.home),
+                                 bench.case_input(case, self.root))
+                decision = json.loads(r["stdout"])["hookSpecificOutput"]
+                self.assertEqual(decision["permissionDecision"], "deny")
+                self.assertTrue(decision["permissionDecisionReason"].startswith(start))
 
 
 STATUS_CASE = {"name": "status bench10", "kind": "status", "spec": "bench10", "implement": "active"}
-CURRENT = {"python-current": bench.PATHS["python-current"]}
 RUST = {"rust": bench.PATHS["rust"]}
 COLUMNS = ["Case", "Path", "Result", "Warm median ms", "Warm p95 ms", "Cold median ms", "Peak RSS MB",
            "Processes", "Writes"]
@@ -123,16 +125,10 @@ class Harness(Scratch):
         self.assertEqual(code, 1)
         self.assertIn("rust: refused: writes repo:written", out)
 
-    def test_the_drivers_commands_run_as_python_only_from_an_older_ref(self):
-        self.assertEqual(bench.PATHS["python-current"](STATUS_CASE), [])
-        [argv] = bench.python(STATUS_CASE, self.tmp)
-        self.assertEqual(argv[2:], ["status", "bench10"])
-        self.assertTrue(argv[1].startswith(self.tmp))
-
     def test_a_claim_must_write_what_the_reference_does(self):
         case, = (c for c in bench.CASES if c["kind"] == "claim")
         silent = "print('x')"
-        paths = {"python-current": fake_path("open('claimed', 'w').write('1'); print('x')"), "silent": fake_path(silent),
+        paths = {"first": fake_path("open('claimed', 'w').write('1'); print('x')"), "silent": fake_path(silent),
                  "same": fake_path("open('claimed', 'w').write('2'); print('x')")}
         with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [case]):
             code, out = self.run_main(["--check"])
@@ -140,59 +136,19 @@ class Harness(Scratch):
         self.assertIn("silent: refused: writes nothing", out)
         self.assertIn("same: ok", out)
 
-    def test_before_runs_the_scripts_of_that_ref_first_and_holds_the_others_to_them(self):
-        case = {"name": "pre-tool ls (run active)", "kind": "pre-tool", "event": "ls", "implement": "active"}
-        with mock.patch.object(bench, "CASES", [case]), mock.patch.object(bench, "PATHS", CURRENT):
-            code, out = self.run_main(["--check", "--before", "HEAD"])
-        self.assertEqual(code, 0, out)
-        self.assertRegex(out, r"(?s)python-before: ok.*python-current: ok")
-
     def test_a_path_with_the_same_output_but_another_exit_code_is_refused(self):
-        case = {"name": "pre-tool ls (run active)", "kind": "pre-tool", "event": "ls", "implement": "active"}
-        paths = dict(CURRENT, failing=fake_path("import sys; sys.exit(2)"))
-        with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [case]):
+        paths = {"first": fake_path("print('x')"), "failing": fake_path("import sys; print('x'); sys.exit(2)")}
+        with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [STATUS_CASE]):
             code, out = self.run_main(["--check"])
         self.assertEqual(code, 1)
-        self.assertIn("failing: refused: exit 2, python-current exits 0", out)
-
-    def test_a_deny_matches_on_decision_and_the_whole_reason_but_not_the_override_note(self):
-        def deny(reason, decision="deny"):
-            return json.dumps({"hookSpecificOutput": {"permissionDecision": decision,
-                                                      "permissionDecisionReason": reason}})
-        reason = "stage-guard: this session's stage is over (72 moves to the verify phase). Write 72-handoff.md."
-        ref = deny(reason + " If this rule is wrong here, ask the developer to type `override stage-guard`.")
-        self.assertTrue(bench.same_decision(ref, deny(reason)))
-        self.assertTrue(bench.same_decision(deny(reason), deny(reason)))
-        self.assertFalse(bench.same_decision(ref, deny(reason.replace("72", "73"))))
-        self.assertFalse(bench.same_decision(ref, deny(reason.replace("verify", "review"))))
-        self.assertFalse(bench.same_decision(ref, deny("stage-guard: this session's stage is over")))
-        self.assertFalse(bench.same_decision(ref, deny(reason, "allow")))
-        self.assertFalse(bench.same_decision(ref, ""))
-
-    @needs_jig
-    def test_a_path_that_differs_only_by_fixing_a_flagged_defect_is_flagged_and_timed(self):
-        rewrite = "print(out.replace('bench10', %r), end='')"
-        paths = dict(RUST, fixer=status_then(rewrite % "BENCH10"), other=status_then(rewrite % "elsewhere"))
-        defects = {"status bench10": ("drive.py names the spec in lower case", "bench10", "BENCH10")}
-        with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [STATUS_CASE]), \
-                mock.patch.object(bench, "DEFECTS", defects):
-            code, out = self.run_main(["--check"])
-            self.assertEqual(code, 1)
-            self.assertIn("fixer: flagged: fixes a known defect in rust: drive.py names the spec in "
-                          "lower case", out)
-            self.assertIn("other: refused: output differs", out)
-            del paths["other"]
-            code, out = self.run_main(["--samples", "1", "--cold", "0", "--out", self.tmp])
-        self.assertEqual(code, 0, out)
-        with open(os.path.join(self.tmp, "bench.json")) as f:
-            rows = {r["path"]: r for r in json.load(f)["rows"]}
-        self.assertTrue(rows["fixer"]["result"].startswith("timed; flagged"), rows["fixer"]["result"])
-        self.assertEqual(len(rows["fixer"]["warm"]), 1)
+        self.assertIn("failing: refused: exit 2, first exits 0", out)
 
     def test_every_path_is_checked_on_fresh_inputs_not_on_what_the_reference_left(self):
-        paths = {"python-current": fake_path("open('left-behind', 'w').write('1'); print('x')"),
-                 "reader": fake_path("import os; print('dirty' if os.path.exists('left-behind') else 'x')")}
-        with mock.patch.object(bench, "PATHS", paths), mock.patch.object(bench, "CASES", [STATUS_CASE]):
+        leave = "open('left-behind', 'w').write('1')"
+        paths = {"first": fake_path(leave + "; print('x')"),
+                 "reader": fake_path("import os; print('dirty' if os.path.exists('left-behind') else 'x'); " + leave)}
+        with mock.patch.object(bench, "PATHS", paths), \
+                mock.patch.object(bench, "CASES", [dict(STATUS_CASE, writes=True)]):
             code, out = self.run_main(["--check"])
         self.assertEqual(code, 0, out)
         self.assertIn("reader: ok", out)
@@ -254,7 +210,7 @@ class Harness(Scratch):
         theirs = os.path.join(core, ".claude", "worktrees", "other", "hooks", "__pycache__")
         for folder in (ours, theirs):
             os.makedirs(folder)
-        argvs = [[sys.executable, bench.DRIVE, "status", "bench10"]]
+        argvs = [["sh", bench.LAUNCHER, "stage"]]
         with mock.patch.object(bench, "CORE", core):
             self.assertEqual(bench.clear_cold(argvs, self.tmp), argvs)
         self.assertFalse(os.path.exists(ours))
@@ -273,11 +229,11 @@ class Harness(Scratch):
             self.assertEqual(f.read(), b"bin")
 
     def test_the_chain_baseline_is_every_pre_tool_hook_that_runs_on_bash(self):
-        chain = bench.BASELINES["python-chain"]({"kind": "pre-tool"})
+        chain = bench.BASELINES["chain"]({"kind": "pre-tool"})
         self.assertEqual([os.path.basename(a[-1]) for a in chain],
                          ["zsh-guard.py", "inline-guard.py", "git-guard.py", "outbound-guard.py", "stage",
                           "run"])
-        self.assertIsNone(bench.BASELINES["python-chain"]({"kind": "status"}))
+        self.assertIsNone(bench.BASELINES["chain"]({"kind": "status"}))
 
     def test_report_has_the_agreed_columns(self):
         row = {"case": "c", "path": "p", "result": "timed", "warm": [2_000_000, 1_000_000], "cold": [3_000_000],
@@ -316,10 +272,6 @@ class OffTheProductionPath(unittest.TestCase):
         self.assertLess(text.index("dtolnay/rust-toolchain"), text.index("scripts/check.sh"))
 
 
-def paths_of(case):
-    return ["python-current", "rust"] if case["kind"] == "pre-tool" else ["rust"]
-
-
 @needs_jig
 class RealPaths(Scratch):
     """The real paths, end to end."""
@@ -328,8 +280,7 @@ class RealPaths(Scratch):
         r = subprocess.run([sys.executable, bench.__file__, "--check"], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         for case in bench.CASES:
-            for path in paths_of(case):
-                self.assertIn(f"{case['name']} | {path}: ok", r.stdout)
+            self.assertIn(f"{case['name']} | rust: ok", r.stdout)
 
     def test_one_sample_times_every_path_and_writes_the_report(self):
         r = subprocess.run([sys.executable, bench.__file__, "--samples", "1", "--cold", "1", "--out", self.tmp],
@@ -339,12 +290,11 @@ class RealPaths(Scratch):
             report = json.load(f)
         self.assertTrue(report["limits"])
         timed = {(row["case"], row["path"]) for row in report["rows"]
-                 if row["result"] in ("timed", "baseline") or row["result"].startswith("timed; flagged")}
+                 if row["result"] in ("timed", "baseline")}
         for case in bench.CASES:
-            for path in paths_of(case):
-                self.assertIn((case["name"], path), timed)
+            self.assertIn((case["name"], "rust"), timed)
             if case["kind"] == "pre-tool":
-                self.assertIn((case["name"], "python-chain"), timed)
+                self.assertIn((case["name"], "chain"), timed)
         with open(os.path.join(self.tmp, "bench.md")) as f:
             self.assertIn("| " + " | ".join(COLUMNS) + " |", f.read())
 
