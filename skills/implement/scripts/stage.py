@@ -63,7 +63,7 @@ import stage_stats  # noqa: E402
 sys.path.insert(0, os.path.join(SKILLS, "implement-spec", "scripts"))
 import jig  # noqa: E402
 sys.path.insert(0, HERE)
-from worktree import adopt, check_run_data, current_place, fail  # noqa: E402
+from worktree import check_run_data, current_place, fail, note_place, spend_takeover  # noqa: E402
 from for_jig import Unread, drive, log_override, pull_request  # noqa: E402
 from log import log_lock  # noqa: E402
 
@@ -153,39 +153,10 @@ def own(run, state, session, host, take, repo):
     live = [s for s in state["hosts"] if s != session and s not in over]
     new_session = session not in state["hosts"]
     state["hosts"][session] = host
-    note_place(state, repo, took, adopt_ok=new_session, live=live)
+    taken = note_place(state, repo, took, session, adopt_ok=new_session, live=live)
     if take and host != named:
         log_override("take-run", take, session, f"start {run.spec}: {was} -> {host}")
-
-
-def note_place(state, repo, may_move, adopt_ok=False, live=()):
-    """Record the branch and worktree the first time a command runs in a linked worktree; after that refuse
-    another worktree, except the next host's first start, which may move the run to its own worktree, and a
-    session new to the run, which adopts it into its own fresh worktree."""
-    here = current_place(repo)
-    owner = state.get("owner")
-    if not owner:
-        return
-    if here is None:
-        if owner.get("worktree") and state["phase"] != "retro":
-            fail(f"this run builds on branch {owner['branch']} in {owner['worktree']}; work there, not in the main "
-                 "checkout. Only the retro, after the merge, runs from the main checkout.")
-        return
-    if not owner.get("worktree"):
-        owner["branch"], owner["worktree"] = here["branch"], here["worktree"]
-    elif here["worktree"] != owner["worktree"]:
-        if may_move and here["branch"] == owner["branch"]:
-            owner["worktree"] = here["worktree"]
-            return
-        if adopt_ok and live:
-            fail(f"session {live[0]} hasn't ended and still works on {owner['branch']} in {owner['worktree']}. "
-                 "Advance or finish it there first; adopting now would detach its worktree.")
-        if adopt_ok:
-            adopt(owner, here, repo)
-            return
-        fail(f"this run builds on branch {owner['branch']} in {owner['worktree']}, and this is {here['worktree']} "
-             f"({here['branch']}). Work in the recorded worktree. After a handover the next host's first `start` on "
-             "that branch re-records its own worktree (git won't check one branch out in two worktrees).")
+    return taken
 
 
 def note_session(run, session):
@@ -239,13 +210,15 @@ def cmd_start(run, session, repo, host, take):
     if state.get("finished"):
         print(f"{run.spec}: finished on {state['finished']}; nothing left to run.")
         return
-    own(run, state, session, host, take, repo)
+    taken = own(run, state, session, host, take, repo)
     if session not in state["sessions"]:
         state["sessions"].append(session)
     state.pop("advancing", None)
     note_phase(state, session)
     run.save(state)
     drive().mark_session(session, run.state_path)
+    if taken:
+        spend_takeover(session, run.spec)
     with log_lock(run.log_path):
         note_session(run, session)
     phase = state["phase"]

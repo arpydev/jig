@@ -1,10 +1,14 @@
 """Where an implement run builds: git helpers, the runData check and adopting a run into a new worktree.
 
-Imported by stage.py; not run on its own.
+Imported by stage.py, which puts hooks/ on the path first; not run on its own.
 """
 import os
 import subprocess
 import sys
+
+import override
+
+TAKEOVER = "take-over"
 
 
 def fail(msg):
@@ -78,3 +82,50 @@ def adopt(owner, here, repo):
         git_out(repo, "branch", "-D", here["branch"])
     owner["worktree"] = here["worktree"]
 
+
+
+def take_over(state, sessions):
+    """End each session that stopped without ending, and remember it as taken over."""
+    for key in ("ended_sessions", "taken_over") if sessions else ():
+        state[key] = list(dict.fromkeys([*state.get(key, []), *sessions]))
+    state["stay"] = [s for s in state["stay"] if s not in sessions]
+
+
+def spend_takeover(session, ticket):
+    """Spend the developer's words and log their reason, once the takeover is saved."""
+    data = {"session_id": session, "tool_input": {"command": f"start {ticket}"}}
+    override.lifted(data, TAKEOVER, "unended-session")
+
+
+def note_place(state, repo, may_move, session, adopt_ok=False, live=()):
+    """Record the branch and worktree the first time a command runs in a linked worktree; after that refuse
+    another worktree, except the next host's first start, which may move the run to its own worktree, and a
+    session new to the run, which adopts it into its own fresh worktree. While another session hasn't ended,
+    that needs the developer's `override take-over`; returns True when those words took the run over."""
+    here = current_place(repo)
+    owner = state.get("owner")
+    if not owner:
+        return
+    if here is None:
+        if owner.get("worktree") and state["phase"] != "retro":
+            fail(f"this run builds on branch {owner['branch']} in {owner['worktree']}; work there, not in the main "
+                 "checkout. Only the retro, after the merge, runs from the main checkout.")
+        return
+    if not owner.get("worktree"):
+        owner["branch"], owner["worktree"] = here["branch"], here["worktree"]
+    elif here["worktree"] != owner["worktree"]:
+        if may_move and here["branch"] == owner["branch"]:
+            owner["worktree"] = here["worktree"]
+            return
+        if adopt_ok:
+            if live and not override.pending(session, TAKEOVER):
+                fail(f"session {live[0]} hasn't ended and still works on {owner['branch']} in {owner['worktree']}. "
+                     "Advance or finish it there first; adopting now would detach its worktree. If it stopped without "
+                     f"ending, ask the developer to type `override {TAKEOVER} <reason>` in this session, then rerun "
+                     "`start`. Never write it yourself.")
+            adopt(owner, here, repo)
+            take_over(state, live)
+            return bool(live)
+        fail(f"this run builds on branch {owner['branch']} in {owner['worktree']}, and this is {here['worktree']} "
+             f"({here['branch']}). Work in the recorded worktree. After a handover the next host's first `start` on "
+             "that branch re-records its own worktree (git won't check one branch out in two worktrees).")
