@@ -1,4 +1,4 @@
-use super::{docs, git, log, marker, run, stage, Fault, Request, Verdict};
+use super::{comment, docs, git, log, marker, outbound, run, stage, Fault, Request, Verdict};
 use crate::policy::{self, Call, Denial, Shell};
 use serde_json::{json, Map, Value};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -10,16 +10,20 @@ pub enum Guard {
     Zsh,
     Inline,
     Git,
+    Outbound,
     Docs,
+    Comment,
 }
 
-pub const ALL: [Guard; 6] = [
+pub const ALL: [Guard; 8] = [
     Guard::Stage,
     Guard::Run,
     Guard::Zsh,
     Guard::Inline,
     Guard::Git,
+    Guard::Outbound,
     Guard::Docs,
+    Guard::Comment,
 ];
 
 impl Guard {
@@ -30,7 +34,9 @@ impl Guard {
             Guard::Zsh => "zsh",
             Guard::Inline => "inline",
             Guard::Git => "git",
+            Guard::Outbound => "outbound",
             Guard::Docs => "docs",
+            Guard::Comment => "comment",
         }
     }
 
@@ -91,6 +97,8 @@ fn verdict(request: &Request, guard: Guard) -> Result<Verdict, Fault> {
         Guard::Run => run::verdict(request),
         Guard::Stage => stage::verdict(request),
         Guard::Docs => docs::verdict(&call()?),
+        Guard::Comment => comment::verdict(request, &call()?),
+        Guard::Outbound => outbound::verdict(request, &call()?),
         Guard::Zsh | Guard::Inline | Guard::Git => shell_verdict(guard, &call()?),
     }
 }
@@ -106,6 +114,17 @@ fn refusal(request: &Request, guard: Guard, denial: &Denial) -> Result<Option<St
     Ok(Some(reason + &marker::note(&guard.name(), rule)))
 }
 
+fn question(guard: Guard, verdict: &Verdict, lifted: &[String]) -> Option<String> {
+    let lead = verdict.ask.as_ref()?;
+    let mut text = format!("{}: {lead}", guard.name());
+    if let Some(after) = &verdict.after_ask {
+        for part in lifted.iter().chain(after) {
+            text = text + " " + part;
+        }
+    }
+    Some(text)
+}
+
 fn listed(guard: Guard, verdict: &Verdict, found: &mut Vec<Value>) {
     for denial in &verdict.denials {
         let note = denial.rule.map(|rule| marker::note(&guard.name(), rule));
@@ -114,8 +133,7 @@ fn listed(guard: Guard, verdict: &Verdict, found: &mut Vec<Value>) {
             "reason": guard.reason(denial), "note": note.unwrap_or_default()}),
         );
     }
-    if let Some(ask) = &verdict.ask {
-        let reason = format!("{}: {ask}", guard.name());
+    if let Some(reason) = question(guard, verdict, &[]) {
         found.push(json!({"guard": guard.name(), "decision": "ask", "reason": reason}));
     }
 }
@@ -127,15 +145,16 @@ fn settle(request: &Request, guard: Guard, answers: &mut Answers) -> Result<(), 
         listed(guard, &verdict, &mut answers.found);
         return Ok(());
     }
+    let mut lifted = Vec::new();
     for denial in &verdict.denials {
         if let Some(reason) = refusal(request, guard, denial)? {
             answers.denials.push(reason);
             break;
         }
+        let rule = denial.rule.unwrap_or_default();
+        lifted.push(policy::overridden(rule, &denial.reason));
     }
-    if let Some(ask) = &verdict.ask {
-        answers.asks.push(format!("{}: {ask}", guard.name()));
-    }
+    answers.asks.extend(question(guard, &verdict, &lifted));
     Ok(())
 }
 

@@ -1,8 +1,11 @@
 mod chain;
+mod comment;
 mod docs;
 mod git;
 mod log;
 mod marker;
+mod outbound;
+mod python;
 mod run;
 mod stage;
 
@@ -15,7 +18,8 @@ use serde_json::Value;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-pub const ARGS: &str = "<call|stage|run|zsh|inline|git|docs> [--judge] [--hook <path>]";
+pub const ARGS: &str =
+    "<call|stage|run|zsh|inline|git|outbound|docs|comment> [--judge] [--hook <path>]";
 pub const ABOUT: &str = "Answers a guard's hook for the event on stdin. --judge prints the rule and reason, and spends no override.";
 
 type Answer = fn(event: &str, decision: Option<(&str, &str)>, warning: Option<&str>) -> String;
@@ -52,12 +56,14 @@ struct Asked {
     guard: Option<Guard>,
     judge: bool,
     core: Option<PathBuf>,
+    hook: Option<PathBuf>,
 }
 
 #[derive(Default)]
 struct Verdict {
     denials: Vec<Denial>,
     ask: Option<String>,
+    after_ask: Option<Vec<String>>,
     warning: Option<String>,
 }
 
@@ -98,6 +104,7 @@ fn asked(args: &[String]) -> Option<Asked> {
         guard,
         judge: false,
         core: None,
+        hook: None,
     };
     while let Some((flag, after)) = rest.split_first() {
         rest = after;
@@ -106,6 +113,7 @@ fn asked(args: &[String]) -> Option<Asked> {
             "--hook" => {
                 let (path, after) = rest.split_first()?;
                 asked.core = core_beside(Path::new(path));
+                asked.hook = Some(PathBuf::from(path));
                 rest = after;
             }
             _ => return None,

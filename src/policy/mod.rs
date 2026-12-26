@@ -1,7 +1,9 @@
 mod alone;
+mod comment;
 mod docs;
 pub mod git;
 mod inline;
+mod outbound;
 mod run;
 mod said;
 mod shell;
@@ -9,8 +11,10 @@ mod stage;
 mod zsh;
 
 pub use alone::asked_about;
+pub use comment::{added, denial as comment_denial, may_add};
 pub use docs::{doc_kind, docs_denial};
 pub use inline::inline_denial;
+pub use outbound::{built_in, failures, overridden, publishes, question};
 pub use run::{change_denial, commit_denial, grill_denial, joined, message_denial, Place};
 pub use said::{adhoc, overrides};
 pub use shell::segments;
@@ -36,8 +40,20 @@ pub enum Shell {
     Unread,
 }
 
+pub struct Connector {
+    pub action: String,
+    pub input: serde_json::Value,
+}
+
+pub enum Edit {
+    Unread,
+    Text { new: String, old: Option<String> },
+}
+
 #[derive(Default)]
 pub struct Call {
+    pub connector: Option<Connector>,
+    pub edit: Option<Edit>,
     pub folder: PathBuf,
     pub opens: Option<PathBuf>,
     pub changes: Option<PathBuf>,

@@ -9,6 +9,7 @@
     "inline-guard.py",
     "git-guard.py",
     "outbound-guard.py",
+    "outbound-runner.py",
     "outbound-checks/knowledge.py",
     "outbound-checks/public-push.py",
     "outbound-checks/brevity.py",
