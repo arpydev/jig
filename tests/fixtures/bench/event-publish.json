@@ -1,0 +1,8 @@
+{
+ "session_id": "bench-session",
+ "cwd": "@REPO@",
+ "tool_name": "Bash",
+ "tool_input": {
+  "command": "publish release"
+ }
+}

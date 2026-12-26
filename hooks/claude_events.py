@@ -1,7 +1,7 @@
-"""Claude Code's side of a guard: read its hook event, read the git commands in it, print the answer.
+"""Claude Code's side of the hooks still in Python: read the hook event, read the git commands in it, log a failure.
 
-The run and stage guards are `jig guard`, which has its own reading of an event in src/hosts/claude. This is
-for the guards still in Python.
+The guards on a tool call are `jig guard`, which has its own reading of an event in src/hosts/claude. This is
+for the context and brevity guards and the outbound checks.
 
 guarded() runs a guard so that a failure never breaks the session: the call goes ahead with no answer, and
 <claude home>/guard-errors.log gets one line naming the guard, the kind of error and where it happened. The
@@ -20,7 +20,6 @@ import resolve
 VALUE = r"""(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"\\])+"""
 GIT_OPTIONS = re.compile(rf"^git((?:\s+-[Cc]\s+{VALUE}|\s+--[\w-]+(?:={VALUE})?)*)(?=\s)")
 SUBCOMMAND = re.compile(rf"\s+({VALUE})")
-CD = re.compile(rf"cd\s+({VALUE}|\S+)")
 LOG_MAX_BYTES = 64_000
 
 
@@ -47,12 +46,6 @@ def unquoted(value):
         return value.strip("'\"")
 
 
-def cd_folder(command, folder):
-    """The folder the shell is in after command, run in folder: another one only when it is a plain `cd`."""
-    found = CD.fullmatch(command)
-    return os.path.join(folder, os.path.expanduser(unquoted(found[1]))) if found else folder
-
-
 def git_folder(options, folder):
     """The folder git works in, given the options before its command and the folder it is run from."""
     for flag, value in re.findall(rf"\s(-[Cc])\s+({VALUE})", options):
@@ -73,16 +66,6 @@ def git_readings(command, folder):
     plain = SUBCOMMAND.sub(lambda word: " " + unquoted(word[1]), written, count=1)
     if plain != written or re.search(r"['\"\\]", found[1]):
         yield "git" + plain, git_folder(found[1], folder)
-
-
-def answer(event, decision, reason, warning):
-    """Print a guard's answer: its decision when it has one, and the settings warning beside it."""
-    out = {"systemMessage": warning} if warning else {}
-    if decision:
-        out["hookSpecificOutput"] = {"hookEventName": event, "permissionDecision": decision,
-                                     "permissionDecisionReason": reason}
-    if out:
-        print(json.dumps(out))
 
 
 def guarded(guard, main, catch=Exception):

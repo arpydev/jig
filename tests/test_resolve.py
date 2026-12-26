@@ -305,7 +305,7 @@ class GuardSettings(Project):
         self.put(LEGACY)
         hooks = os.path.join(self.home, "hooks")
         os.makedirs(hooks)
-        for name in ("jig-guard.sh", "docs-guard.py", "git-guard.py"):
+        for name in ("jig-guard.sh",):
             os.symlink(os.path.join(HOOKS, name), os.path.join(hooks, name))
         with mock.patch(f"{__name__}.HOOKS", hooks):
             self.assert_guarded()

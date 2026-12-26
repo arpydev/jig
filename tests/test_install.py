@@ -207,18 +207,12 @@ class Replay(Installed):
         self.assertTrue(any(scenario in line for line in failed), r.stdout)
         return failed
 
-    def test_without_run_guard_the_direct_edit_goes_through(self):
-        self.assert_replay_fails("jig-guard.sh run", "edit outside a run")
-
-    def test_without_stage_guard_work_after_handoff_goes_through(self):
-        self.assert_replay_fails("jig-guard.sh stage", "work after the stage handoff")
-
-    def test_without_git_guard_an_unverified_push_only_asks(self):
-        self.assert_replay_fails("git-guard.py", "push before the checks pass")
-
-    def test_without_outbound_guard_outward_actions_go_through(self):
-        failed = self.assert_replay_fails("outbound-guard.py", "gh pr create")
-        self.assertTrue(any("tracker write" in line for line in failed), failed)
+    def test_without_the_guard_entry_every_guarded_call_goes_through(self):
+        for scenario in ("edit outside a run", "work after the stage handoff", "push before the checks pass",
+                         "gh pr create", "tracker write"):
+            with self.subTest(scenario=scenario):
+                self.install()
+                self.assert_replay_fails("jig-guard.sh call", scenario)
 
     def test_a_hook_that_denies_everything_fails_the_allowed_counterparts(self):
         s = self.settings()
@@ -292,9 +286,13 @@ class Repair(Installed):
         self.install()
         self.assert_guarded()
 
+    def guard_entry(self, settings):
+        return next((g, h) for g in settings["hooks"]["PreToolUse"] for h in g["hooks"]
+                    if "jig-guard.sh call" in h["command"])
+
     def test_a_removed_entry_is_named_and_install_restores_it(self):
-        self.remove_entry("git-guard.py")
-        self.assert_named_then_repaired(["missing", "PreToolUse", "Bash", "git-guard.py"])
+        self.remove_entry("jig-guard.sh call")
+        self.assert_named_then_repaired(["missing", "PreToolUse", "jig-guard.sh call"])
 
     def test_a_removed_pack_entry_is_named_and_install_restores_it(self):
         self.remove_entry("pack-guard.py")
@@ -312,32 +310,31 @@ class Repair(Installed):
 
     def test_a_duplicated_entry_is_named_and_install_drops_the_copy(self):
         s = self.settings()
-        group = next(g for g in s["hooks"]["PreToolUse"] if g.get("matcher") == "Bash")
-        group["hooks"].append(dict(next(h for h in group["hooks"] if "git-guard.py" in h["command"])))
+        group, hook = self.guard_entry(s)
+        group["hooks"].append(dict(hook))
         self.write_settings(s)
-        self.assert_named_then_repaired(["2 times", "git-guard.py"])
+        self.assert_named_then_repaired(["2 times", "jig-guard.sh call"])
 
     def test_a_copy_in_a_second_group_with_the_same_matcher_is_named_and_install_drops_it(self):
         s = self.settings()
-        group = next(g for g in s["hooks"]["PreToolUse"] if g.get("matcher") == "Bash")
-        copy = dict(next(h for h in group["hooks"] if "git-guard.py" in h["command"]))
-        s["hooks"]["PreToolUse"].append({"matcher": "Bash", "hooks": [copy]})
+        _, hook = self.guard_entry(s)
+        s["hooks"]["PreToolUse"].append({"hooks": [dict(hook)]})
         self.write_settings(s)
-        self.assert_named_then_repaired(["2 times", "git-guard.py"])
-        self.assertEqual(sum(g.get("matcher") == "Bash" for g in self.settings()["hooks"]["PreToolUse"]), 1,
+        self.assert_named_then_repaired(["2 times", "jig-guard.sh call"])
+        self.assertEqual(sum(g.get("matcher") is None for g in self.settings()["hooks"]["PreToolUse"]), 1,
                          "the group left empty is removed")
 
     def test_a_changed_timeout_is_named_and_install_restores_it(self):
         s = self.settings()
         for g in s["hooks"]["PreToolUse"]:
             for h in g["hooks"]:
-                if "jig-guard.sh stage" in h["command"]:
+                if "jig-guard.sh call" in h["command"]:
                     h["timeout"] = 1
         self.write_settings(s)
-        self.assert_named_then_repaired(["timeout 1", "jig-guard.sh stage"])
+        self.assert_named_then_repaired(["timeout 1", "jig-guard.sh call"])
 
     def test_a_link_to_somewhere_else_is_named(self):
-        link = os.path.join(self.home, "hooks", "git-guard.py")
+        link = os.path.join(self.home, "hooks", "outbound-runner.py")
         os.remove(link)
         other = os.path.join(self.tmp, "other.py")
         with open(other, "w") as f:

@@ -18,7 +18,8 @@ def setUpModule():
     subprocess.run(["cargo", "build", "-q", "--manifest-path", os.path.join(CORE, "Cargo.toml")], check=True)
 
 
-LAUNCHED = {"run-guard": "run", "stage-guard": "stage"}
+LAUNCHED = {"run-guard": "run", "stage-guard": "stage",
+            **{f"{name}-guard.py": name for name in ("zsh", "inline", "git", "outbound", "docs", "comment")}}
 
 
 @functools.cache
@@ -27,7 +28,7 @@ def built():
 
 
 def guard(hooks, name, env=None):
-    """(argv, environment) of a guard's hook: the run and stage guards go through the launcher to this build."""
+    """(argv, environment) of a guard's hook: a guard `jig` answers goes through the launcher to this build."""
     if name not in LAUNCHED:
         return [sys.executable, "-I", os.path.join(hooks, name)], env
     built()

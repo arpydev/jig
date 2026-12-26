@@ -68,6 +68,10 @@ CASES += [{"name": "brief bench10", "kind": "brief", "spec": "bench10", "impleme
 CASES += [{"name": "pre-tool ls (run active)", "kind": "pre-tool", "event": "ls", "implement": "active"},
           {"name": "pre-tool ls (stage over)", "kind": "pre-tool", "event": "ls", "implement": "over"},
           {"name": "pre-tool stage.py (stage over)", "kind": "pre-tool", "event": "stage", "implement": "over"}]
+CASES += [{"name": f"call {event}", "kind": "pre-tool", "event": event, "implement": "active"}
+          for event in ("push", "comment")]
+CASES += [{"name": "call pack write", "kind": "pre-tool", "event": "publish", "implement": "active",
+           "check": 'WRITES = [("^publish", "publish")]\n'}]
 CASES += [{"name": f"run {event}", "kind": "run", "event": event, "implement": "active"}
           for event in ("edit", "commit")]
 CASES += [{"name": "run prompt", "kind": "run", "event": "prompt", "implement": "active", "writes": True}]
@@ -85,7 +89,7 @@ def run_args(case):
 
 
 def guard_of(case):
-    return {"pre-tool": "stage", "run": "run"}.get(case["kind"])
+    return {"pre-tool": "call", "run": "run"}.get(case["kind"])
 
 
 def rust(case):
@@ -115,8 +119,11 @@ def case_input(case, root):
     return event_text(case["event"], root) if guard_of(case) else None
 
 
-def case_env(home):
-    return dict(base_env(home), CLAUDE_CODE_SESSION_ID=SESSION)
+def case_env(case, home):
+    env = dict(base_env(home), CLAUDE_CODE_SESSION_ID=SESSION)
+    if "check" in case:
+        env["OUTBOUND_CHECKS_DIR"] = os.path.join(home, "checks")
+    return env
 
 
 def count_children(trace):
@@ -186,6 +193,10 @@ def fresh(case, root, home):
         prepare_claim(root, case["spec"], case["ticket"])
     shutil.rmtree(home, ignore_errors=True)
     os.makedirs(home)
+    if "check" in case:
+        os.makedirs(os.path.join(home, "checks"))
+        with open(os.path.join(home, "checks", "bench.py"), "w") as f:
+            f.write(case["check"])
 
 
 def check(case, root, home):
@@ -195,7 +206,7 @@ def check(case, root, home):
         return {"result": "skipped: not built (no cargo)", "wrote": []}
     fresh(case, root, home)
     before = snapshot(root, home)
-    r = launch(argvs, root, case_env(home), case_input(case, root))
+    r = launch(argvs, root, case_env(case, home), case_input(case, root))
     wrote = changed(before, snapshot(root, home))
     return {"result": verdict(case, r, wrote), "wrote": wrote}
 
@@ -224,7 +235,7 @@ def clear_cold(argvs, scratch):
 
 
 def measure(case, argvs, root, home, samples, cold, scratch):
-    env, stdin = case_env(home), case_input(case, root)
+    env, stdin = case_env(case, home), case_input(case, root)
 
     def once(argvs, **dirs):
         if case["kind"] == "claim":

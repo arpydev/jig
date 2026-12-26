@@ -245,7 +245,7 @@ class CodexLimits(test_codex_guard.GuardBase):
             shutil.copytree(core / folder, self.repo / folder, ignore=shutil.ignore_patterns("__pycache__"))
         own = dict(script=self.repo / "scripts/codex_guard.py")
         self.call(event="UserPromptSubmit", prompt="adhoc", **own)
-        for name in ("scripts/codex_guard.py", "scripts/tempfile.py", "hooks/git-guard.py",
+        for name in ("scripts/codex_guard.py", "scripts/tempfile.py", "hooks/outbound-runner.py",
                      "skills/implement/scripts/stage.py"):
             with self.subTest(name=name):
                 self.assertIn("linked worktree", self.refused(add(name), **own))

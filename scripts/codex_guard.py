@@ -1,11 +1,9 @@
 """Translate Codex hook input to Jig decisions. Never execute the requested tool."""
 import contextlib
-import io
 import json
 import os
 from pathlib import Path
 import re
-import runpy
 import sys
 import subprocess
 import shlex
@@ -157,45 +155,29 @@ def normalize(data):
 
 
 def ask_jig(name, data):
-    """The run and stage rules live in `jig`. No answer raises, so the call is denied."""
+    """The guard rules live in `jig`. No answer raises, so the call is denied."""
     from codex_setup import jig
-    import override
 
     judge = [] if data["hook_event_name"] == "UserPromptSubmit" else ["--judge"]
     command = [jig.program(), "--needs", jig.NEEDS, "guard", name, "--hook", HOOKS / "jig-guard.sh", *judge]
     result = subprocess.run(command, input=json.dumps(data), capture_output=True, text=True, timeout=10, check=True)
     said = json.loads(result.stdout or "{}")
     data["_warnings"].extend(filter(None, [said.get("warning") or said.get("systemMessage")]))
-    if "reason" not in said or said["rule"] and override.lifted(data, f"{name}-guard", said["rule"]):
+    return said
+
+
+def refused(data, guard, found):
+    """The reason a denial stands with, or None when one of the developer's overrides lifts it."""
+    import override
+
+    if found["rule"] and override.lifted(data, guard, found["rule"]):
         return None
-    return said["reason"] + said["note"]
+    return found["reason"] + found["note"]
 
 
 def run_guard(name, data):
-    if name in ("run", "stage"):
-        return ask_jig(name, data)
-    output, errors = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
-        sys.stdin = io.StringIO(json.dumps(data))
-        try:
-            module = runpy.run_path(str(HOOKS / f"{name}-guard.py"))
-            if name != "zsh":
-                module["main"]()
-        except SystemExit as error:
-            if error.code == 2:
-                return errors.getvalue() or f"{name} blocked"
-            if error.code != 0 or name != "zsh":
-                raise RuntimeError(name) from error
-    if output.getvalue():
-        result = json.loads(output.getvalue()).get("hookSpecificOutput")
-        if not result:
-            return None
-        if result["permissionDecision"] not in ("deny", "ask"):
-            raise ValueError(name)
-        reason = result["permissionDecisionReason"] or name
-        if result["permissionDecision"] == "ask":
-            reason = re.sub(r"Approve[^.]*\.", "", reason).strip()
-        return reason
+    said = ask_jig(name, data)
+    return refused(data, f"{name}-guard", said) if "reason" in said else None
 
 
 SKILLS = HOOKS.parent / "skills"
@@ -317,18 +299,14 @@ def evaluate(actions):
 
 
 def check_tool(action):
-    shell = action["tool_name"] == "Bash"
-    connector = action["tool_name"].startswith("mcp__")
-    guards = ("docs", "comment")
-    if shell:
-        guards = ("zsh", "inline", "git", "outbound")
-    elif connector:
-        guards = ("outbound",)
-    for name in ("stage", "run", *guards):
-        reason = run_guard(name, action)
+    for found in ask_jig("call", action).get("found", []):
+        if found["decision"] == "ask":
+            return re.sub(r"Approve[^.]*\.", "", found["reason"]).strip()
+        reason = refused(action, found["guard"], found)
         if reason:
             return reason
-    if connector and action["tool_name"] != "mcp__plugin_atlassian_atlassian__getJiraIssue":
+    name = action["tool_name"]
+    if name.startswith("mcp__") and name != "mcp__plugin_atlassian_atlassian__getJiraIssue":
         return "Unsupported connector"
 
 

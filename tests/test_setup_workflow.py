@@ -351,12 +351,12 @@ class InstallTest(unittest.TestCase):
         r = self.install("--owner", "no")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         hooks = os.path.join(self.home, "hooks")
-        self.assertEqual(os.readlink(os.path.join(hooks, "git-guard.py")), os.path.join(CORE, "hooks", "git-guard.py"))
+        self.assertEqual(os.readlink(os.path.join(hooks, "jig-guard.sh")), os.path.join(CORE, "hooks", "jig-guard.sh"))
         self.assertTrue(os.path.islink(os.path.join(hooks, "checks", "c.py")))
         with open(os.path.join(self.home, "settings.json")) as f:
-            bash = [g for g in json.load(f)["hooks"]["PreToolUse"] if g.get("matcher") == "Bash"][0]
-        commands = [h["command"] for h in bash["hooks"]]
-        self.assertIn(f"python3 -I {hooks}/git-guard.py", commands)
+            groups = json.load(f)["hooks"]["PreToolUse"]
+        commands = [h["command"] for g in groups for h in g["hooks"]]
+        self.assertIn(f"sh {hooks}/jig-guard.sh call", commands)
         self.assertIn(f"python3 {hooks}/p.py", commands)
         self.assertNotIn("added", self.install().stdout)
 
@@ -420,7 +420,7 @@ class UninstallTest(unittest.TestCase):
         for name in ("setup-workflow", "pack-skill"):
             self.assertFalse(os.path.lexists(os.path.join(self.home, "skills", name)))
         self.assertFalse(os.path.lexists(os.path.join(self.home, "agents", "pack-worker.md")))
-        self.assertFalse(os.path.lexists(os.path.join(self.home, "hooks", "git-guard.py")))
+        self.assertFalse(os.path.lexists(os.path.join(self.home, "hooks", "jig-guard.sh")))
         self.assertTrue(os.path.isdir(mine))
 
     def test_removes_its_hook_entries_and_keeps_your_own(self):

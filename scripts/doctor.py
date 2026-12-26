@@ -86,7 +86,7 @@ def check_links(home, files):
 
 
 def check_program():
-    """Name a `jig` the run and stage guards can't use; its launcher lets every call go ahead then."""
+    """Name a `jig` the guards can't use; its launcher lets every call go ahead then."""
     with open(os.path.join(CORE, "hooks", "jig-guard.sh")) as f:
         needs = re.search(r"--needs (\d+) ", f.read())[1]
     path = os.path.join(os.path.abspath(os.path.expanduser(os.environ.get("JIG_BIN_DIR") or "~/.jig/bin")), "jig")
@@ -99,7 +99,7 @@ def check_program():
     if code == 0:
         return [], []
     fault = {None: f"no jig program runs at {path}", 2: f"{path} is too old"}.get(code, f"{path} crashed (exit {code})")
-    return [f"{fault}, so the run and stage guards let every call go ahead. Run update.sh or install.sh in the "
+    return [f"{fault}, so the guards let every call go ahead. Run update.sh or install.sh in the "
             "Jig checkout"], []
 
 

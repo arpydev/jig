@@ -1,0 +1,10 @@
+{
+ "hook_event_name": "PreToolUse",
+ "tool_name": "Write",
+ "tool_input": {
+  "file_path": "@REPO@/a.py",
+  "content": "# bench\n"
+ },
+ "session_id": "bench-session",
+ "cwd": "@REPO@"
+}

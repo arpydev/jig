@@ -1,4 +1,4 @@
-"""The launcher hooks.json registers for the run and stage guards: what it does when `jig` can't answer."""
+"""The launcher hooks.json registers for the guards: what it does when `jig` can't answer."""
 import json
 import os
 import re
@@ -59,9 +59,9 @@ class Launcher(test_resolve.Project):
         with open(path) as f:
             return f.read().splitlines()
 
-    def test_the_run_guard_has_two_entries_and_the_stage_guard_one(self):
+    def test_one_entry_answers_a_tool_call_and_one_a_prompt(self):
         found = [(event, command.split()[2]) for event, command in registered()]
-        self.assertEqual(sorted(found), [("PreToolUse", "run"), ("PreToolUse", "stage"), ("UserPromptSubmit", "run")])
+        self.assertEqual(sorted(found), [("PreToolUse", "call"), ("UserPromptSubmit", "run")])
 
     def test_a_missing_old_or_crashing_jig_is_logged_and_never_blocks(self):
         for kind, words in (("missing", "Missing"), ("old", "TooOld"), ("crashing", "Crashed"),

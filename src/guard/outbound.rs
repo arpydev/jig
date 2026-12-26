@@ -170,6 +170,9 @@ pub fn verdict(request: &Request, call: &Call) -> Result<Verdict, Fault> {
         None => outgoing.known.map(|(_, label)| label.to_string()),
     };
     let Some(label) = label else {
+        if request.asked.judge && !report.failed.is_empty() {
+            return Err(Fault::new("CheckFailed", "run-checks"));
+        }
         return Ok(Verdict::default());
     };
     let mut after = report.warnings;
