@@ -10,6 +10,7 @@ import tempfile
 import time
 import unittest
 
+import jig_binary
 from test_resolve import SETTINGS_PY
 from test_setup_workflow import GOOD as GOOD_SETTINGS
 
@@ -19,12 +20,7 @@ BINARY = os.path.join(CORE, "target", "debug", "jig")
 PACKS = os.path.join(HERE, "fixtures", "pack-checks")
 HELPER = os.path.join(CORE, "scripts", "pack_check.py")
 PASS, FAIL, USAGE, NEEDS_DEVELOPER, NO_ANSWER = 0, 1, 2, 3, 4
-
-
-def setUpModule():
-    if not shutil.which("cargo"):
-        raise unittest.SkipTest("cargo not installed")
-    subprocess.run(["cargo", "build", "-q", "--manifest-path", os.path.join(CORE, "Cargo.toml")], check=True)
+setUpModule = jig_binary.setUpModule
 
 
 def write(path, text):

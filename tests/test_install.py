@@ -12,7 +12,8 @@ CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
            "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 USER_HOOK = {"type": "command", "command": "true # mine", "timeout": 3}
-SKIP = shutil.ignore_patterns(".git", ".claude", ".scratch", "website", "node_modules", "__pycache__", "tests")
+SKIP = shutil.ignore_patterns(".git", ".claude", ".scratch", "website", "node_modules", "__pycache__", "tests",
+                              "target")
 
 
 class Installed(unittest.TestCase):
@@ -46,7 +47,8 @@ class Installed(unittest.TestCase):
                              "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [dict(USER_HOOK)]}]}})
 
     def git(self, cwd, *args):
-        subprocess.run(["git", *args], cwd=cwd, env=self.env, capture_output=True, text=True, check=True)
+        r = subprocess.run(["git", *args], cwd=cwd, env=self.env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def sh(self, script, *args):
         return subprocess.run([os.path.join(self.core, script), *args], env=self.env, capture_output=True, text=True)

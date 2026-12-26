@@ -1,4 +1,6 @@
 """The `jig` program the tests run: this checkout's debug build, from its own folder or installed in a home of theirs."""
+import fcntl
+import filecmp
 import functools
 import os
 import re
@@ -13,9 +15,21 @@ BINARY = os.path.join(FOLDER, "jig")
 
 
 def setUpModule():
+    """Build BINARY while other test modules use it. Cargo on macOS removes and copies its output on every build, so
+    it builds in a folder of its own, and BINARY is replaced in one step, only when it changed."""
     if not shutil.which("cargo"):
         raise unittest.SkipTest("cargo not installed")
-    subprocess.run(["cargo", "build", "-q", "--manifest-path", os.path.join(CORE, "Cargo.toml")], check=True)
+    apart = os.path.join(CORE, "target", "tests")
+    built = os.path.join(apart, "debug", "jig")
+    os.makedirs(apart, exist_ok=True)
+    os.makedirs(FOLDER, exist_ok=True)
+    with open(os.path.join(apart, "build.lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        subprocess.run(["cargo", "build", "-q", "--manifest-path", os.path.join(CORE, "Cargo.toml"),
+                        "--target-dir", apart], check=True)
+        if not os.path.exists(BINARY) or not filecmp.cmp(built, BINARY, shallow=False):
+            shutil.copy2(built, BINARY + ".new")
+            os.replace(BINARY + ".new", BINARY)
 
 
 LAUNCHED = {"run-guard": "run", "stage-guard": "stage",
