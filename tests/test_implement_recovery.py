@@ -48,6 +48,17 @@ class InATerminal(CutOff):
         self.assertEqual(self.state()["phase"], "build")
         self.assertEqual(len(self.state()["sessions"]), 2)
 
+    def test_a_stage_whose_session_was_taken_over_opens_no_second_one(self):
+        code, shown = self.terminal("implement", "--host", "claude", "7", FAKE_TAKEN="build")
+        self.assertNotEqual(code, 0, shown)
+        self.assertIn("took over", shown)
+        self.assertEqual(len(self.calls()), 2, shown)
+
+    def test_a_stage_that_took_over_a_stopped_session_still_opens_the_next(self):
+        code, shown = self.terminal("implement", "--host", "claude", "7", FAKE_TOOK="build")
+        self.assertEqual(code, 0, shown)
+        self.assertIn("Run 7 is finished", shown)
+
     def test_a_push_that_went_out_is_not_made_again(self):
         self.run_as_told(self.ready_to_go_out())
         code, shown = self.terminal("implement", "7")

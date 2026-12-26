@@ -49,6 +49,14 @@ impl Launcher {
                 .is_ok_and(|known| known == *session)
     }
 
+    pub fn opened_any(&self, role: &str, sessions: &[&str]) -> Result<bool, String> {
+        let Some(launch) = self.latest(&[role], None)? else {
+            return Ok(false);
+        };
+        let session = self.known_session(self.host(&launch.host)?, &launch)?;
+        Ok(sessions.contains(&session.as_str()))
+    }
+
     pub fn carry_on(&self, id: &str, ask: &Ask) -> Outcome {
         check_terminal(Mode::Interactive)?;
         let lock = self.records.lock()?;

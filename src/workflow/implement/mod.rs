@@ -160,11 +160,26 @@ impl Ticket<'_> {
             self.ready(&state)?;
             let closed = self.run.open(&self.work(&state, &ask));
             let now = self.state()?;
+            if !now["finished"].is_string() && self.taken_over(&ask.role, &state, &now)? {
+                return Err(format!(
+                    "another session took over run {0} from this stage's session, so nothing more is opened here: carry it on in that session",
+                    self.run.name
+                )
+                .into());
+            }
             let ended = |state: &Value| names(state, "ended_sessions").len();
             if !now["finished"].is_string() && ended(&now) <= ended(&state) {
                 return closed;
             }
         }
+    }
+
+    fn taken_over(&self, role: &str, before: &Value, now: &Value) -> Result<bool, String> {
+        let already = names(before, "taken_over");
+        let mut taken = names(now, "taken_over");
+        taken.retain(|session| !already.contains(session));
+        let launcher = &self.run.workflow.launcher;
+        Ok(!taken.is_empty() && launcher.opened_any(role, &taken)?)
     }
 
     fn in_session(&self, (host, session): &Session, answer: Option<Answer>) -> Outcome {
