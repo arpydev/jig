@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 import unittest
 
@@ -98,9 +99,9 @@ class Takeover(StageBase):
         self.assertEqual(state["taken_over"], ["b", "d"])
         self.assertNotIn("b", state["stay"])
 
-    def guarded(self, session, tool, **tool_input):
+    def guarded(self, session, tool, cwd=None, **tool_input):
         out = self.hooked("stage-guard", hook_event_name="PreToolUse", tool_name=tool, tool_input=tool_input,
-                          session_id=session, cwd=self.wt2)
+                          session_id=session, cwd=cwd or self.wt2)
         return json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"] if out else None
 
     def test_the_old_session_is_refused_every_tool_even_after_it_was_told_to_stay(self):
@@ -115,6 +116,15 @@ class Takeover(StageBase):
         for tool, given in calls:
             self.assertIn("took over", self.guarded("b", tool, **given) or "", f"{tool} {given}")
             self.assertIsNone(self.guarded("c", tool, **given), f"{tool} {given}")
+
+    def test_the_old_session_is_refused_from_a_folder_outside_the_project(self):
+        self.type(f"{WORDS} crashed")
+        self.take()
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside)
+        push = f"git -C {self.wt2} push"
+        self.assertIn("took over", self.guarded("b", "Bash", cwd=outside, command=push) or "")
+        self.assertIsNone(self.guarded("c", "Bash", cwd=outside, command=push))
 
     def test_no_override_lets_the_old_session_through(self):
         self.type(f"{WORDS} crashed")

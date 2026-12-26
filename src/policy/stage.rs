@@ -48,11 +48,8 @@ pub fn stage_denial(
     runs: &Path,
     states: &[(String, Value)],
 ) -> Option<Denial> {
-    let taken = states
-        .iter()
-        .find(|(_, state)| lists(state, "taken_over", session));
-    if let Some((ticket, _)) = taken {
-        return Some(taken_from(ticket));
+    if let Some(denial) = taken_denial(session, states) {
+        return Some(denial);
     }
     let member = states
         .iter()
@@ -66,13 +63,16 @@ pub fn stage_denial(
     (!hands_over(call, runs, ticket)).then(|| over(runs, ticket, state))
 }
 
-fn taken_from(ticket: &str) -> Denial {
-    Denial {
+pub fn taken_denial(session: &str, states: &[(String, Value)]) -> Option<Denial> {
+    let (ticket, _) = states
+        .iter()
+        .find(|(_, state)| lists(state, "taken_over", session))?;
+    Some(Denial {
         rule: None,
         reason: format!(
             "another session took over {ticket} from this one, on the developer's yes, so this session can't change the run any more: every tool is refused here. Tell the developer, and end the turn."
         ),
-    }
+    })
 }
 
 fn over(runs: &Path, ticket: &str, state: &Value) -> Denial {
