@@ -79,8 +79,8 @@ def main():
             modules.append((name, module))
     known = request["known"]
     label = pack_write(modules, request["segments"], known) or (known or {}).get("label")
-    say(write=label)
-    if label:
+    say(write=None if label is None else str(label))
+    if label is not None:
         text = request["text"]
         if text is None:
             text = json.dumps(request["data"], ensure_ascii=False)

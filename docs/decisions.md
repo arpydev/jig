@@ -322,13 +322,12 @@ Ask what decides the outcome, not which language is handiest. The table says whe
 | Encodes one project's convention | That project's pack, in any language its check can run in | A Node check reports a migration that needs review |
 | Works already, and only its speed is in question | The code there now, until a measurement says otherwise | The Node diagram tools stay |
 
-Claims, scheduling, reports, checks, merges, a ticket run's stage moves, status, briefs, and the run and stage guards are `jig`'s, so a change to those goes in Rust alone (#128, #75, #140, #141, #152). The other guards are still Python until #142:
+Claims, scheduling, reports, checks, merges, a ticket run's stage moves, status, briefs, and every guard on a tool call are `jig`'s, so a change to those goes in Rust alone (#128, #75, #140, #141, #142, #152):
 
-- **A rule about runs or stages goes in Rust:** the decision in `src/policy`, what it reads in `src/guard`.
-- **Any other new guard goes in Python:** a guard in `hooks/`, listed in `hooks/hooks.json`.
+- **A guard or a rule it judges by goes in Rust:** the decision in `src/policy`, what it reads in `src/guard`. The one `jig guard call` hook runs it, so `hooks/hooks.json` gains no entry.
 - **A new fact from a host's event goes with the guard that needs it:** for Claude, `src/hosts/claude` for the guards and `hooks/claude_events.py` for the hooks still in Python; for Codex, `scripts/codex_events.py`. Launching a session is already in `src/hosts/`.
 - **A new rule about when a stage ends goes in Rust:** `src/transition/advance`. How a run starts and closes is still `stage.py`'s.
-- **Where Python and Rust hold the same rule, change both.** That covers the two rules `stage.py start` shares with `jig advance`, and spending an override (`hooks/override.py` and `src/guard`).
+- **Where Python and Rust hold the same rule, change both.** That covers the two rules `stage.py start` shares with `jig advance`, spending an override (`hooks/override.py` and `src/guard`), and reading the git commands in a shell line (`hooks/claude_events.py`, for the public-push check, and `src/hosts/claude`).
 
 In both cases:
 
@@ -354,6 +353,8 @@ Python that no other ticket covered, sorted by the rule above. `hooks/override.p
 | `hooks/tidy.py`, `hooks/jobs.py`, `hooks/update-check.py` | Stay | Chores and reminders, not rules |
 
 The guards move in two steps: the run and stage guards first, then the rest. The first step also changed `stage.py`, which asks `jig ended` whose stage is over, and the Codex guard, which asks `jig guard --judge`. In the second, `jig` took over one hook for every tool call. It starts Python only for the outbound checks packs ship as Python files and for `ratchet.py`'s comment parser, so each has one implementation.
+
+The one hook also means one time limit: the host kills the whole chain, and with it every guard's answer. So all the Python the chain starts shares one 8-second deadline, counted from when `jig` starts, and a check that finds less time left gets less. `git` calls have no limit of their own, so a repository where they alone take 10 seconds still loses the answer (#142).
 
 `context-guard.py` and `brevity-guard.py` stay in Python: they remind and never judge a call.
 

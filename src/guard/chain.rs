@@ -158,18 +158,31 @@ fn settle(request: &Request, guard: Guard, answers: &mut Answers) -> Result<(), 
     Ok(())
 }
 
-fn contained(judge: impl FnOnce() -> Result<(), Fault>) -> Result<(), Fault> {
-    catch_unwind(AssertUnwindSafe(judge)).unwrap_or_else(|_| Err(Fault::new("Panic", "judge")))
+fn each(
+    guards: &[Guard],
+    mut judge: impl FnMut(Guard) -> Result<(), Fault>,
+    mut failed: impl FnMut(Guard, Fault),
+) {
+    for &guard in guards {
+        let judged = catch_unwind(AssertUnwindSafe(|| judge(guard)));
+        if let Err(fault) = judged.unwrap_or_else(|_| Err(Fault::new("Panic", "judge"))) {
+            failed(guard, fault);
+        }
+    }
 }
 
 pub fn answers(request: &Request, guards: &[Guard]) -> Answers {
     let mut answers = Answers::default();
-    for &guard in guards {
-        if let Err(fault) = contained(|| settle(request, guard, &mut answers)) {
+    let mut said = None;
+    each(
+        guards,
+        |guard| settle(request, guard, &mut answers),
+        |guard, fault| {
             let line = log::note(&guard.name(), &fault, "");
-            answers.fault.get_or_insert(line);
-        }
-    }
+            said.get_or_insert(line);
+        },
+    );
+    answers.fault = said;
     answers
 }
 
@@ -203,8 +216,17 @@ mod tests {
 
     #[test]
     fn a_guard_that_panics_is_a_fault_and_not_the_end_of_the_others() {
-        let fault = contained(|| panic!("broken guard")).unwrap_err();
-        assert_eq!(fault.kind, "Panic");
-        assert!(contained(|| Ok(())).is_ok());
+        let (mut judged, mut failed) = (Vec::new(), Vec::new());
+        each(
+            &[Guard::Zsh, Guard::Git],
+            |guard| {
+                judged.push(guard.short());
+                assert!(guard != Guard::Zsh, "broken guard");
+                Ok(())
+            },
+            |guard, fault| failed.push((guard.short(), fault.kind)),
+        );
+        assert_eq!(judged, ["zsh", "git"]);
+        assert_eq!(failed, [("zsh", "Panic")]);
     }
 }

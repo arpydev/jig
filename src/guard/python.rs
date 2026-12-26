@@ -7,6 +7,10 @@ use std::time::{Duration, Instant};
 
 const LIMIT: Duration = Duration::from_secs(8);
 
+pub fn deadline() -> Instant {
+    Instant::now() + LIMIT
+}
+
 fn spoken(child: &mut Child) -> Option<Receiver<String>> {
     let out = child.stdout.take()?;
     let (send, lines) = channel();
@@ -22,9 +26,9 @@ fn spoken(child: &mut Child) -> Option<Receiver<String>> {
 
 fn heard(
     lines: &Receiver<String>,
+    deadline: Instant,
     mut take: impl FnMut(&str) -> Option<bool>,
 ) -> Option<&'static str> {
-    let deadline = Instant::now() + LIMIT;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         let line = match lines.recv_timeout(left) {
@@ -44,6 +48,7 @@ pub fn run(
     script: &Path,
     args: &[&str],
     input: String,
+    until: Instant,
     take: impl FnMut(&str) -> Option<bool>,
 ) -> Result<(), &'static str> {
     let mut child = Command::new("python3")
@@ -58,7 +63,7 @@ pub fn run(
     if let Some(mut stdin) = child.stdin.take() {
         thread::spawn(move || stdin.write_all(input.as_bytes()));
     }
-    let failed = spoken(&mut child).map_or(Some("Stopped"), |lines| heard(&lines, take));
+    let failed = spoken(&mut child).map_or(Some("Stopped"), |lines| heard(&lines, until, take));
     let _ = child.kill();
     let _ = child.wait();
     failed.map_or(Ok(()), Err)

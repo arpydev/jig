@@ -110,6 +110,32 @@ class Chain(test_resolve.Project):
         self.assertIn("The shell is zsh.", self.bash("echo ===== && git push")[1])
         self.assertEqual(sum(" git-guard gave no answer: Unreadable" in line for line in self.logged()), 1)
 
+    def test_the_registered_command_answers_for_every_guard_that_moved(self):
+        with open(os.path.join(test_resolve.HOOKS, "hooks.json")) as f:
+            entry, = [e for e in json.load(f)["entries"] if e["event"] == "PreToolUse"]
+        self.put(test_resolve.LEGACY, docs={"glossary": "../elsewhere/GLOSSARY.md"})
+        self.env["JIG_BIN_DIR"] = jig_binary.FOLDER
+        cases = (
+            ("zsh", "deny", "The shell is zsh.", "Bash", {"command": "echo ====="}),
+            ("inline", "deny", "Inline code denied", "Bash", {"command": "cat > src/a.ts <<'EOF'\nx\nEOF"}),
+            ("git", "deny", "git-guard: ", "Bash", {"command": "git push -f"}),
+            ("outbound", "ask", "outbound-guard: ", "Bash", {"command": "gh issue create -t x -b y"}),
+            ("docs", "deny", "docs-guard: ", "Write",
+             {"file_path": os.path.join(self.root, "GLOSSARY.md"), "content": "x"}),
+            ("comment", "deny", "comment-guard: ", "Write",
+             {"file_path": os.path.join(self.root, "a.py"), "content": "# hi\n"}),
+        )
+        for guard, decision, part, tool, tool_input in cases:
+            with self.subTest(guard=guard):
+                event = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input,
+                         "cwd": self.root, "session_id": "s1"}
+                done = subprocess.run(entry["command"].replace("{hooks}", test_resolve.HOOKS), shell=True,
+                                      input=json.dumps(event), capture_output=True, text=True, env=self.env,
+                                      check=True)
+                said = json.loads(done.stdout)["hookSpecificOutput"]
+                self.assertEqual(said["permissionDecision"], decision, said)
+                self.assertIn(part, said["permissionDecisionReason"])
+
     def test_judge_lists_every_denial_and_ask_with_its_rule(self):
         found = self.ask("Bash", {"command": "echo ===== && git pull"}, "--judge")["found"]
         self.assertEqual([(f["guard"], f["decision"], f.get("rule")) for f in found],

@@ -110,6 +110,38 @@ class Started(test_resolve.Project):
         self.assertIn("External write (createJiraIssue)", reason)
         self.assertEqual(self.ask("outbound", "mcp__my_atlassian__getJiraIssue", {}), (None, ""))
 
+    def test_the_pack_checks_judge_a_connector_write(self):
+        self.pack()
+        tool = "mcp__my_atlassian__createJiraIssue"
+        decision, reason = self.ask("outbound", tool, {"summary": "secret"})
+        self.assertEqual(decision, "deny")
+        self.assertTrue(reason.startswith("outbound-guard: no secrets If this rule"), reason)
+        decision, reason = self.ask("outbound", tool, {"summary": "plain"})
+        self.assertEqual(decision, "ask")
+        self.assertIn("Mind the area. These checks didn't run because they failed: e-broken, d-crash.", reason)
+
+    def test_slow_git_and_a_hung_check_still_answer_inside_the_hook_limit(self):
+        self.pack(**{"f-hang.py": HANG})
+        slow = os.path.join(self.checks, "git")
+        with open(slow, "w") as f:
+            f.write(f'#!/bin/sh\nsleep 0.6\nexec {shutil.which("git")} "$@"\n')
+        os.chmod(slow, 0o755)
+        self.env["PATH"] = self.checks + os.pathsep + self.env["PATH"]
+        start = time.monotonic()
+        decision, reason = self.ask("call", "Bash", {"command": "git push"})
+        self.assertLess(time.monotonic() - start, 9.5)
+        self.assertEqual(decision, "deny")
+        self.assertIn("git-guard: ", reason)
+
+    def test_a_check_that_cannot_be_read_as_text_still_adds_its_write(self):
+        with open(os.path.join(self.checks, "z.py"), "wb") as f:
+            f.write(b"# coding: latin-1\n# \xe9\nWRITES = [(r'^tracker post', 'tracker post')]\n")
+        self.assertIn("External write (tracker post)", self.bash("tracker post 1")[1])
+
+    def test_a_write_with_a_label_that_is_not_text_still_asks(self):
+        self.pack(**{"c-writes.py": "WRITES = [(r'^tracker post', 5)]\n"})
+        self.assertIn("External write (5)", self.bash("tracker post 1")[1])
+
     def test_a_new_comment_is_denied_and_a_kept_one_is_not(self):
         path = os.path.join(self.root, "a.py")
         decision, reason = self.ask("comment", "Write", {"file_path": path, "content": "x = 1\r\n# hi\r\n"})

@@ -17,6 +17,7 @@ use chain::Guard;
 use serde_json::Value;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 pub const ARGS: &str =
     "<call|stage|run|zsh|inline|git|outbound|docs|comment> [--judge] [--hook <path>]";
@@ -141,6 +142,7 @@ struct Request<'a> {
     asked: Asked,
     event: Value,
     folder: PathBuf,
+    until: Instant,
 }
 
 impl Request<'_> {
@@ -182,6 +184,7 @@ impl Request<'_> {
 }
 
 fn answered(host: &Host, cwd: &Path, asked: Asked) -> Result<String, Fault> {
+    let until = python::deadline();
     let mut bytes = Vec::new();
     std::io::stdin()
         .read_to_end(&mut bytes)
@@ -194,6 +197,7 @@ fn answered(host: &Host, cwd: &Path, asked: Asked) -> Result<String, Fault> {
         asked,
         event,
         folder,
+        until,
     }
     .answer()
 }

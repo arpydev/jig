@@ -91,9 +91,9 @@ fn checks_in(folder: &Path) -> Vec<PathBuf> {
 }
 
 fn declares_writes(checks: &[PathBuf]) -> bool {
-    checks
-        .iter()
-        .any(|path| fs::read_to_string(path).is_ok_and(|source| source.contains("WRITES")))
+    checks.iter().any(|path| {
+        fs::read(path).is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains("WRITES"))
+    })
 }
 
 struct Outgoing<'a> {
@@ -136,7 +136,8 @@ impl Outgoing<'_> {
         let core = request.asked.core.as_deref();
         let ran = core.ok_or("NoCore").and_then(|core| {
             let runner = core.join("hooks/outbound-runner.py");
-            python::run(&runner, &[], self.input(&folder), |line| report.take(line))
+            let input = self.input(&folder);
+            python::run(&runner, &[], input, request.until, |line| report.take(line))
         });
         let ran = match ran {
             Ok(()) if !report.done => Err("Stopped"),
