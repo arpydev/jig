@@ -11,6 +11,7 @@ import unittest
 
 import jig_binary
 import test_stage_owner as owners
+from file_locks import blocked_on
 from test_stage import CORE, GOOD_HANDOFF, StageBase, setUpModule  # noqa: F401
 
 HOOKS = os.path.join(CORE, "hooks")
@@ -150,12 +151,10 @@ class Takeover(StageBase):
         self.assertEqual(self.state(), state)
 
     def wait_until_blocked_on(self, lock, process):
-        waiter = f":{os.fstat(lock.fileno()).st_ino} "
         deadline = time.time() + 30
         while time.time() < deadline and process.poll() is None:
-            with open("/proc/locks") as f:
-                if any("->" in line and waiter in line for line in f):
-                    return
+            if blocked_on(lock):
+                return
             time.sleep(0.02)
         self.fail("the command never waited for the run's lock")
 

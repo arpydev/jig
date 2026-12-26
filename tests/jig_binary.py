@@ -36,6 +36,13 @@ def guard(hooks, name, env=None):
     return ["sh", os.path.join(hooks, "jig-guard.sh"), LAUNCHED[name]], env
 
 
+def unread():
+    """An output whose reader has gone, so every write to it fails."""
+    reader, writer = os.pipe()
+    os.close(reader)
+    return open(writer, "w")
+
+
 def template(reference):
     """What an implement reference file says to write: its one `markdown` block."""
     with open(os.path.join(CORE, "skills", "implement", "references", reference)) as f:

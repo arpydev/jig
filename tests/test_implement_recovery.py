@@ -6,6 +6,7 @@ import subprocess
 import unittest
 
 from fake_host import BINARY, build
+from jig_binary import unread
 from ticket_project import LIVE, Tickets
 
 
@@ -266,8 +267,8 @@ class InASession(CutOff):
 
     def test_a_report_nobody_read_is_given_again_without_a_new_turn(self):
         self.grill_and_plan()
-        with open("/dev/full", "w") as full:
-            r = subprocess.run([BINARY, "implement", "7"], cwd=self.root, stdout=full, stderr=subprocess.PIPE,
+        with unread() as gone:
+            r = subprocess.run([BINARY, "implement", "7"], cwd=self.root, stdout=gone, stderr=subprocess.PIPE,
                                env={**self.env, "CLAUDE_CODE_SESSION_ID": LIVE}, text=True)
         self.assertEqual(r.returncode, 1)
         self.assertIn("May I start the verify phase?", self.says("7"))

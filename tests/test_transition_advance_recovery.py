@@ -103,8 +103,8 @@ class Interrupted(Crash):
                 self.at("plan", ended_sessions=[])
                 self.ready("build")
                 command = jig_binary.as_session(["advance", "7", "build", "--approved"], "s1")
-                with open("/dev/full", "w") as full:
-                    r = subprocess.run(command, cwd=self.root, env=self.env, stdout=full, stderr=subprocess.PIPE, text=True)
+                with jig_binary.unread() as gone:
+                    r = subprocess.run(command, cwd=self.root, env=self.env, stdout=gone, stderr=subprocess.PIPE, text=True)
                 self.assertEqual((r.returncode, "can't print" in r.stderr), (1, True), r.stderr)
                 self.assertIn("stage A is over", self.go(way, "build").stdout)
                 self.ended_once("build")
