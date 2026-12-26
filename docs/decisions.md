@@ -93,6 +93,8 @@ Trade-offs: most of today's status and next cost is process launches, not work, 
 
 The run and stage guards met it before their switch (#141): warm medians of 1.4 to 2.1 ms through `jig`, against 16 to 21 ms for the Python guards.
 
+`jig` reads events and saved state tolerantly, so input Python accepted can't turn a guard off: a lone surrogate becomes U+FFFD, NaN and Infinity become null, and anything nested past 100 levels becomes null (#141).
+
 **Why:** the numbers separate launch cost from work, so the engine grows where it pays.
 
 ### `jig status` reads a run and writes nothing (#73)
