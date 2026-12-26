@@ -61,7 +61,7 @@ class Guards(Scratch):
             with self.subTest(name):
                 case, = (c for c in bench.CASES if c["name"] == name)
                 bench.fresh(case, self.root, self.home)
-                r = bench.launch(bench.rust(case), self.root, bench.case_env(self.home),
+                r = bench.launch(bench.rust(case), self.root, bench.case_env(case, self.home),
                                  bench.case_input(case, self.root))
                 decision = json.loads(r["stdout"])["hookSpecificOutput"]
                 self.assertEqual(decision["permissionDecision"], "deny")
@@ -171,8 +171,7 @@ class Harness(Scratch):
     def test_the_chain_baseline_is_every_pre_tool_hook_that_runs_on_bash(self):
         chain = bench.BASELINES["chain"]({"kind": "pre-tool"})
         self.assertEqual([os.path.basename(a[-1]) for a in chain],
-                         ["zsh-guard.py", "inline-guard.py", "git-guard.py", "outbound-guard.py", "stage",
-                          "run"])
+                         ["call"])
         self.assertIsNone(bench.BASELINES["chain"]({"kind": "status"}))
 
     def test_report_has_the_agreed_columns(self):

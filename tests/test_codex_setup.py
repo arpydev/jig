@@ -159,7 +159,7 @@ class CodexSetup(unittest.TestCase):
         for name in ("grade-run/scripts/ledger.py", "implement/scripts/stage.py", "implement/scripts/worktree.py",
                      "implement-spec/scripts/drive.py", "diagram/scripts/compare.mjs", "knowledge-map/scripts/knowledge.py", "retro/scripts/log.py",
                      "setup-workflow/scripts/ratchet.py", "setup-workflow/scripts/settings.py",
-                     "../hooks/git-guard.py", "../hooks/override.py", "../scripts/codex_guard.py",
+                     "../hooks/outbound-runner.py", "../hooks/override.py", "../scripts/codex_guard.py",
                      "../scripts/codex_setup.py"):
             with self.subTest(name=name):
                 script = copy / "skills" / name

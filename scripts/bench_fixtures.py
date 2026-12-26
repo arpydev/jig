@@ -23,10 +23,13 @@ SETTINGS = {"version": 1, "committed": True, "tracker": {"kind": "github", "tick
             "checks": "true", "docs": {"glossary": "GLOSSARY.md", "adr": "docs/adr"},
             "runData": ".claude/workflow-runs", "verifySkill": "verify-demo", "implementers": 6}
 EVENTS = {"ls": "ls", "stage": "python3 ~/.claude/skills/implement/scripts/stage.py stay 72",
-          "commit": "git commit -m bench"}
+          "commit": "git commit -m bench", "push": "git push origin main",
+          "publish": "publish release"}
 RUN_EVENTS = {"edit": {"hook_event_name": "PreToolUse", "tool_name": "Write",
                        "tool_input": {"file_path": "@REPO@/a.py"}},
-              "prompt": {"hook_event_name": "UserPromptSubmit", "prompt": "carry on"}}
+              "prompt": {"hook_event_name": "UserPromptSubmit", "prompt": "carry on"},
+              "comment": {"hook_event_name": "PreToolUse", "tool_name": "Write",
+                          "tool_input": {"file_path": "@REPO@/a.py", "content": "# bench\n"}}}
 
 
 COMMITTER = {f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")

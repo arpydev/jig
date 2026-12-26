@@ -93,6 +93,8 @@ Trade-offs: most of today's status and next cost is process launches, not work, 
 
 The run and stage guards met it before their switch (#141): warm medians of 1.4 to 2.1 ms through `jig`, against 16 to 21 ms for the Python guards.
 
+The other six met it before theirs (#142), all eight now one hook: an ordinary Bash call takes 5.9 ms in two processes, where those six alone took 13 to 25 ms each. A push takes 32 ms, an edit that may add a comment 30 ms, and a write a pack adds 24 ms, because each starts Python.
+
 `jig` reads events and saved state tolerantly, so input Python accepted can't turn a guard off: a lone surrogate becomes U+FFFD, NaN and Infinity become null, and anything nested past 100 levels becomes null (#141).
 
 **Why:** the numbers separate launch cost from work, so the engine grows where it pays.
@@ -320,13 +322,12 @@ Ask what decides the outcome, not which language is handiest. The table says whe
 | Encodes one project's convention | That project's pack, in any language its check can run in | A Node check reports a migration that needs review |
 | Works already, and only its speed is in question | The code there now, until a measurement says otherwise | The Node diagram tools stay |
 
-Claims, scheduling, reports, checks, merges, a ticket run's stage moves, status, briefs, and the run and stage guards are `jig`'s, so a change to those goes in Rust alone (#128, #75, #140, #141, #152). The other guards are still Python until #142:
+Claims, scheduling, reports, checks, merges, a ticket run's stage moves, status, briefs, and every guard on a tool call are `jig`'s, so a change to those goes in Rust alone (#128, #75, #140, #141, #142, #152):
 
-- **A rule about runs or stages goes in Rust:** the decision in `src/policy`, what it reads in `src/guard`.
-- **Any other new guard goes in Python:** a guard in `hooks/`, listed in `hooks/hooks.json`.
-- **A new fact from a host's event goes with the guard that needs it:** for Claude, `src/hosts/claude` for the run and stage guards and `hooks/claude_events.py` for the rest; for Codex, `scripts/codex_events.py`. Launching a session is already in `src/hosts/`.
+- **A guard or a rule it judges by goes in Rust:** the decision in `src/policy`, what it reads in `src/guard`. The one `jig guard call` hook runs it, so `hooks/hooks.json` gains no entry.
+- **A new fact from a host's event goes with the guard that needs it:** for Claude, `src/hosts/claude` for the guards and `hooks/claude_events.py` for the hooks still in Python; for Codex, `scripts/codex_events.py`. Launching a session is already in `src/hosts/`.
 - **A new rule about when a stage ends goes in Rust:** `src/transition/advance`. How a run starts and closes is still `stage.py`'s.
-- **Where Python and Rust hold the same rule, change both.** That covers the two rules `stage.py start` shares with `jig advance`, and spending an override (`hooks/override.py` and `src/guard`).
+- **Where Python and Rust hold the same rule, change both.** That covers the two rules `stage.py start` shares with `jig advance`, spending an override (`hooks/override.py` and `src/guard`), and reading the git commands in a shell line (`hooks/claude_events.py`, for the public-push check, and `src/hosts/claude`).
 
 In both cases:
 
@@ -346,12 +347,14 @@ Python that no other ticket covered, sorted by the rule above. `hooks/override.p
 | Python | Decision | Reason |
 |---|---|---|
 | `rust_source.py` and `scip.py`, in `skills/ast/scripts/` | Stay | They answer lookups. Moving them would stop the Rust code index on a machine without `jig`, and add the `syn` and `scip` crates to the package's dependencies. No fault is known; look again if the parser misreads real code |
-| `hooks/policy.py`, `hooks/claude_events.py` | Move, with the guards | `policy.py` decided what is allowed, and moved to `src/policy/` in #141. `claude_events.py` translates Claude's events, so it goes to `src/hosts/` with the last Python guard |
+| `hooks/policy.py`, `hooks/claude_events.py` | Moved, with the guards | `policy.py` decided what is allowed, and moved to `src/policy/` in #141. What the guards need of `claude_events.py` moved to `src/hosts/` in #142; the rest stays for the context and brevity guards and the outbound checks |
 | `hooks/resolve.py` | Stays for now | The drivers, the setup scripts and the Codex guard import it. It goes with the last of them |
 | The guards on tool calls | Move: the run and stage guards in #141, the rest in #142 | They decide what is allowed, and six Python starts cost about 105 ms on each Bash call. No release has a macOS binary yet, so a moved guard on a Mac rests on a `jig` built by hand |
 | `hooks/tidy.py`, `hooks/jobs.py`, `hooks/update-check.py` | Stay | Chores and reminders, not rules |
 
-The guards move in two steps: the run and stage guards first, then the rest. The first step also changed `stage.py`, which asks `jig ended` whose stage is over, and the Codex guard, which asks `jig guard --judge`. `claude_events.py` stays in Python until the second, because the other guards read their events through it.
+The guards move in two steps: the run and stage guards first, then the rest. The first step also changed `stage.py`, which asks `jig ended` whose stage is over, and the Codex guard, which asks `jig guard --judge`. In the second, `jig` took over one hook for every tool call. It starts Python only for the outbound checks packs ship as Python files and for `ratchet.py`'s comment parser, so each has one implementation.
+
+The one hook also means one time limit: the host kills the whole chain, and with it every guard's answer. So all the Python the chain starts shares one 8-second deadline, counted from when `jig` starts, and a check that finds less time left gets less. `git` calls have no limit of their own, so a repository where they alone take 10 seconds still loses the answer (#142). A stopped helper is killed with every process it started. If it stops before saying whether a command writes and a pack declares writes, the command asks, so a broken Python asks on every command until it is fixed.
 
 `context-guard.py` and `brevity-guard.py` stay in Python: they remind and never judge a call.
 
@@ -359,7 +362,7 @@ The guards move in two steps: the run and stage guards first, then the rest. The
 
 ### One rule finds the settings, the session and the Claude home (#66)
 
-`hooks/resolve.py` answers three questions: which settings file, which session, which Claude home. The Python guards that read a project's settings, both drivers, the setup scripts and the Codex guard ask it. Some code still works out the Claude home for itself, such as `override.py`, `hooks.py` and the track record. The Rust `repo` module follows the same rule, and the run and stage guards ask that.
+`hooks/resolve.py` answers three questions: which settings file, which session, which Claude home. Both drivers, the setup scripts and the Codex guard ask it. Some code still works out the Claude home for itself, such as `override.py`, `hooks.py` and the track record. The Rust `repo` module follows the same rule, and the guards ask that.
 
 - Settings come from the main checkout, in `.jig/workflow.json` or `.claude/workflow.json`. Two files that differ stop a command; a guard uses the `.claude` file and warns.
 - The session is `--session`, then `JIG_SESSION_ID`, then `CLAUDE_CODE_SESSION_ID`.
@@ -367,11 +370,11 @@ The guards move in two steps: the run and stage guards first, then the rest. The
 
 **Why:** each hook held its own copy of the lookup, so a new location would have reached some guards and not others. A command can stop and ask, but a guard that stopped would switch protection off.
 
-### The run and stage rules don't know which host asks (#67)
+### The guard rules don't know which host asks (#67)
 
-Three parts, in `jig` since #141:
+Three parts, in `jig` since #141 and #142:
 
-- `src/hosts/claude` names Claude's tools, turns a call into facts, such as "commits in this folder", and writes the reply. The Python guards still read their events through `claude_events.py`, apart from `inline-guard` and `zsh-guard`.
+- `src/hosts/claude` names Claude's tools, turns a call into facts, such as "commits in this folder", and writes the reply.
 - `src/policy` decides from facts and returns a rule and a reason. It reads no file and starts no process. `stage.py` asks whose stage is over through `jig ended`, so the guard and the command can't disagree.
 - `src/guard` gathers what a rule needs (the marker, the state files, the settings) and spends the developer's override.
 

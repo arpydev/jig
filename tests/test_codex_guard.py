@@ -79,6 +79,17 @@ class CodexGuard(GuardBase):
         self.assertEqual(self.call(comment, "apply_patch"), {})
         self.assertIn("comment-guard", self.denied(comment, "apply_patch"))
 
+    def test_an_override_is_not_spent_while_another_guard_denies(self):
+        def patch(*body):
+            return "\n".join(["*** Begin Patch", *body, "*** End Patch"])
+
+        self.call(event="UserPromptSubmit", prompt="adhoc")
+        self.call(event="UserPromptSubmit", prompt="override comment-guard example")
+        comment = ["*** Add File: b.py", "+# note"]
+        glossary = ["*** Update File: b", "*** Move to: GLOSSARY.md", "@@", "+x"]
+        self.assertIn("docs-guard", self.denied(patch(*comment, *glossary), "apply_patch"))
+        self.assertEqual(self.call(patch(*comment), "apply_patch"), {})
+
     def test_tools_and_identity(self):
         connector = "mcp__plugin_atlassian_atlassian__"
         self.assertIn("outbound-guard", self.denied(tool=connector + "createJiraIssue", tool_input={}))
@@ -155,8 +166,9 @@ class CodexGuard(GuardBase):
         self.assertIn("pack blocked", self.denied("publish"))
         module.write_text('def warn(text, cwd): return ["pack warning"]\n')
         self.assertIn("pack warning", self.denied("gh issue create"))
-        module.write_text('raise RuntimeError("broken")\n')
+        module.write_text('WRITES = []\nraise RuntimeError("broken")\n')
         self.assertIn("Claude", self.denied())
+        self.assertIn("Claude", self.denied("gh issue create"))
         module.unlink()
         checks.rename(self.root / "offline")
         self.assertIn("Claude", self.denied())

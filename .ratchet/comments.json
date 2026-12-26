@@ -3,9 +3,7 @@
   "command": "python3 skills/setup-workflow/scripts/ratchet.py comments",
   "reason": "Let names, types and tests carry the meaning; a decision goes to an ADR",
   "baseline": {
-    "hooks/outbound-guard.py": 2,
     "hooks/update-check.py": 1,
-    "hooks/zsh-guard.py": 2,
     "install.sh": 19,
     "release.sh": 11,
     "scripts/skill_refs.py": 1,

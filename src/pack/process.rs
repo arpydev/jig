@@ -55,6 +55,14 @@ fn exit_problem(status: ExitStatus) -> Option<String> {
     (!status.success()).then(|| format!("exited with code {}", status.code().unwrap_or(-1)))
 }
 
+pub fn kill_group(leader: u32) {
+    let _ = Command::new("kill")
+        .args(["-KILL", "--", &format!("-{leader}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
 fn start(command: &mut Command) -> Result<Child, String> {
     let spawned = command
         .stdin(Stdio::piped())
@@ -128,12 +136,7 @@ impl Running {
     }
 
     fn stop_with_children(&mut self, why: &str) -> String {
-        let group = format!("-{}", self.child.id());
-        let _ = Command::new("kill")
-            .args(["-KILL", "--", &group])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        kill_group(self.child.id());
         let _ = self.child.kill();
         let _ = self.child.wait();
         let last_words = self.stderr.recv_timeout(LAST_WORDS);

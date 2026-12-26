@@ -7,6 +7,8 @@ use answer::{Answer, Verdict};
 use std::fmt::Write as _;
 use std::path::Path;
 
+pub use process::kill_group;
+
 const FAILED: u8 = 1;
 const NEEDS_DEVELOPER: u8 = 3;
 const NO_ANSWER: u8 = 4;

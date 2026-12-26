@@ -710,13 +710,14 @@ class BrevityGuard(unittest.TestCase):
 
 class Zsh(unittest.TestCase):
     def guard(self, cmd, shell="/bin/zsh"):
-        return subprocess.run([sys.executable, os.path.join(HOOKS, "zsh-guard.py")], capture_output=True, text=True,
-                              input=json.dumps({"tool_input": {"command": cmd}}), env=dict(os.environ, SHELL=shell))
+        argv, env = jig_binary.guard(HOOKS, "zsh-guard.py", dict(os.environ, SHELL=shell))
+        return subprocess.run(argv, capture_output=True, text=True, env=env,
+                              input=json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}}))
 
     def test_unquoted_glob_and_equals_word_blocked(self):
         for cmd in ("grep -r --include=*.ts x .", "echo =====",):
             out = self.guard(cmd)
-            self.assertTrue(out.returncode == 2 or out.stdout.strip(), cmd)
+            self.assertIn('"deny"', out.stdout, cmd)
 
     def test_quoted_passes(self):
         out = self.guard("grep -r --include='*.ts' x .")
@@ -769,8 +770,9 @@ class CommentGuard(unittest.TestCase):
 
 class Inline(unittest.TestCase):
     def guard(self, cmd):
-        return subprocess.run([sys.executable, os.path.join(HOOKS, "inline-guard.py")], capture_output=True,
-                              text=True, input=json.dumps({"tool_input": {"command": cmd}}))
+        argv, env = jig_binary.guard(HOOKS, "inline-guard.py")
+        return subprocess.run(argv, capture_output=True, text=True, env=env,
+                              input=json.dumps({"tool_name": "Bash", "tool_input": {"command": cmd}}))
 
     def test_inline_programs_and_heredoc_file_writes_denied(self):
         for cmd in (
@@ -785,8 +787,8 @@ class Inline(unittest.TestCase):
             "cat <<EOF | tee notes.md\nhi\nEOF",
         ):
             out = self.guard(cmd)
-            self.assertEqual(out.returncode, 2, cmd)
-            self.assertIn("Edit or Write", out.stderr)
+            self.assertIn('"deny"', out.stdout, cmd)
+            self.assertIn("Edit or Write", out.stdout)
 
     def test_scripts_data_heredocs_and_short_one_liners_pass(self):
         for cmd in (
@@ -800,7 +802,7 @@ class Inline(unittest.TestCase):
             "echo 'python3 - <<EOF' | grep python",
         ):
             out = self.guard(cmd)
-            self.assertEqual((out.returncode, out.stderr), (0, ""), cmd)
+            self.assertEqual((out.returncode, out.stdout, out.stderr), (0, "", ""), cmd)
 
 
 class Docs(unittest.TestCase):
@@ -956,7 +958,7 @@ class StageGuard(unittest.TestCase):
         with open(os.path.join(HOOKS, "hooks.json")) as f:
             spec = json.load(f)
         self.assertIn("jig-guard.sh", spec["files"])
-        entry, = [e for e in spec["entries"] if e["command"].endswith("jig-guard.sh stage")]
+        entry, = [e for e in spec["entries"] if e["command"].endswith("jig-guard.sh call")]
         self.assertEqual((entry["event"], entry.get("matcher")), ("PreToolUse", None))
 
 
@@ -1100,10 +1102,8 @@ class RunGuard(unittest.TestCase):
         with open(os.path.join(HOOKS, "hooks.json")) as f:
             spec = json.load(f)
         self.assertIn("jig-guard.sh", spec["files"])
-        events = {e["event"]: e for e in spec["entries"] if "jig-guard.sh run" in e["command"]}
-        self.assertEqual(set(events), {"PreToolUse", "UserPromptSubmit"})
-        for tool in ("Write", "Edit", "NotebookEdit", "Bash", "Skill", "SendMessage", "mcp__ccd_session__start_session"):
-            self.assertIn(tool, events["PreToolUse"]["matcher"].split("|"))
+        entry, = [e for e in spec["entries"] if "jig-guard.sh run" in e["command"]]
+        self.assertEqual(entry["event"], "UserPromptSubmit")
 
 
 class Override(unittest.TestCase):

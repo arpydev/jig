@@ -84,7 +84,7 @@ pub fn verdict(request: &Request) -> Result<Verdict, Fault> {
     let call = (request.host.call)(&request.event, &request.folder)?;
     let denial = judge(&call, session, found.settings.as_ref())?;
     Ok(Verdict {
-        denial,
         warning: found.warning,
+        ..Verdict::of(denial)
     })
 }

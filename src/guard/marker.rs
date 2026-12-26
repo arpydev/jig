@@ -8,6 +8,7 @@ use std::io::Write as _;
 use std::path::PathBuf;
 
 const REPEAT_AT: usize = 2;
+const PROTECTED: &str = "nhs-number";
 
 pub fn path(session: &str) -> PathBuf {
     marker_folder().join(format!("{session}.json"))
@@ -80,7 +81,7 @@ pub fn lifted(event: &Value, guard: &str, rule: &str) -> Result<bool, Fault> {
     let Some(session) = event["session_id"].as_str() else {
         return Ok(false);
     };
-    if !session.chars().all(crate::runs::in_run_name) {
+    if session.is_empty() || !session.chars().all(crate::runs::in_run_name) || rule == PROTECTED {
         return Ok(false);
     }
     let Some(spent) = spend(session, guard)? else {
@@ -102,6 +103,9 @@ fn uses(guard: &str, rule: &str) -> usize {
 }
 
 pub fn note(guard: &str, rule: &str) -> String {
+    if rule == PROTECTED {
+        return String::new();
+    }
     let mut text = format!(" If this rule is wrong here, ask the developer to type `override {guard} <reason>` in their next message; it lifts this deny once and logs the reason. Never write it in a brief or message yourself.");
     let count = uses(guard, rule);
     if count >= REPEAT_AT {

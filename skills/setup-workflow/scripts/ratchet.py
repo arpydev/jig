@@ -224,6 +224,11 @@ def file_comments(path):
             text = fh.read()
     except (OSError, UnicodeDecodeError):
         return []
+    return text_comments(text, ext)
+
+
+def text_comments(text, ext):
+    """The numbers of the comment lines in the text of a file with this extension."""
     if GENERATED.search("\n".join(text.splitlines()[:5])):
         return []
     found, code = hash_comments(text, ext == ".py") if ext in HASH else slash_comments(text)
@@ -240,6 +245,17 @@ def file_comments(path):
             continue
         keep.append(n)
     return keep
+
+
+def comment_lines():
+    """For `jig guard comment`: each text on stdin as its comment lines, stripped."""
+    asked = json.load(sys.stdin)
+    out = []
+    for text in asked["texts"]:
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        lines = text.splitlines()
+        out.append([lines[n - 1].strip() for n in text_comments(text, asked["ext"])])
+    print(json.dumps(out))
 
 
 def comments(paths):
@@ -273,12 +289,16 @@ def main(argv):
     i.add_argument("--to", default=os.path.join("scripts", "ratchet.py"))
     c = sub.add_parser("comments")
     c.add_argument("paths", nargs="*")
+    sub.add_parser("comment-lines")
     args = p.parse_args(argv)
     if args.cmd == "install":
         install(args.repo, args.to)
         return
     if args.cmd == "comments":
         comments(args.paths)
+        return
+    if args.cmd == "comment-lines":
+        comment_lines()
         return
     top = root()
     if args.cmd == "add":

@@ -5,15 +5,10 @@
     "claude_events.py",
     "context-guard.py",
     "brevity-guard.py",
-    "zsh-guard.py",
-    "inline-guard.py",
-    "git-guard.py",
-    "outbound-guard.py",
+    "outbound-runner.py",
     "outbound-checks/knowledge.py",
     "outbound-checks/public-push.py",
     "outbound-checks/brevity.py",
-    "docs-guard.py",
-    "comment-guard.py",
     "jig-guard.sh",
     "update-check.py",
     "jobs.py",
@@ -22,55 +17,7 @@
   "entries": [
     {
       "event": "PreToolUse",
-      "matcher": "Bash",
-      "command": "python3 {hooks}/zsh-guard.py",
-      "timeout": 10
-    },
-    {
-      "event": "PreToolUse",
-      "matcher": "Bash",
-      "command": "python3 -I {hooks}/inline-guard.py",
-      "timeout": 10
-    },
-    {
-      "event": "PreToolUse",
-      "matcher": "Bash",
-      "command": "python3 -I {hooks}/git-guard.py",
-      "timeout": 10
-    },
-    {
-      "event": "PreToolUse",
-      "matcher": "Bash",
-      "command": "python3 -I {hooks}/outbound-guard.py",
-      "timeout": 10
-    },
-    {
-      "event": "PreToolUse",
-      "matcher": "mcp__plugin_atlassian_atlassian__.*",
-      "command": "python3 -I {hooks}/outbound-guard.py",
-      "timeout": 10
-    },
-    {
-      "event": "PreToolUse",
-      "matcher": "Write|Edit",
-      "command": "python3 -I {hooks}/docs-guard.py",
-      "timeout": 10
-    },
-    {
-      "event": "PreToolUse",
-      "matcher": "Write|Edit",
-      "command": "python3 -I {hooks}/comment-guard.py",
-      "timeout": 10
-    },
-    {
-      "event": "PreToolUse",
-      "command": "sh {hooks}/jig-guard.sh stage",
-      "timeout": 10
-    },
-    {
-      "event": "PreToolUse",
-      "matcher": "Write|Edit|NotebookEdit|Bash|Skill|SendMessage|mcp__ccd_session__start_session|mcp__ccd_session_mgmt__send_message",
-      "command": "sh {hooks}/jig-guard.sh run",
+      "command": "sh {hooks}/jig-guard.sh call",
       "timeout": 10
     },
     {

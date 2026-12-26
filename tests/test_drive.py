@@ -11,6 +11,7 @@ import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jig_binary  # noqa: E402
 from jig_binary import BINARY, CORE, FOLDER, Commands, setUpModule  # noqa: E402, F401
 DRIVE = os.path.join(CORE, "skills", "implement-spec", "scripts", "drive.py")
 FIXTURES = os.path.join(CORE, "tests", "fixtures", "diagram", "run")
@@ -721,7 +722,6 @@ class DiagramTest(RunRepo):
 class CertifyTest(RunRepo):
     """The checks step certifies only the trees that passed, for git-guard's push check."""
 
-    GUARD = os.path.join(CORE, "hooks", "git-guard.py")
     CHECKS_PY = os.path.join(CORE, "skills", "setup-workflow", "scripts", "checks.py")
 
     def use_checks(self, checks, ignore=""):
@@ -735,8 +735,8 @@ class CertifyTest(RunRepo):
 
     def push(self, wt):
         payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git push origin HEAD"}, "cwd": wt})
-        out = subprocess.run([sys.executable, "-I", self.GUARD], input=payload, capture_output=True, text=True,
-                             env=ENV).stdout.strip()
+        argv, env = jig_binary.guard(os.path.join(CORE, "hooks"), "git-guard.py", ENV)
+        out = subprocess.run(argv, input=payload, capture_output=True, text=True, env=env).stdout.strip()
         return json.loads(out)["hookSpecificOutput"]["permissionDecision"] if out else None
 
     def status(self, wt):

@@ -1,5 +1,6 @@
+use super::reading;
 use crate::guard::{Fault, Host};
-use crate::policy::Call;
+use crate::policy::{Call, Connector, Edit, Shell};
 use crate::repo::{expand_user, realpath};
 use regex::Regex;
 use serde_json::{json, Map, Value};
@@ -14,8 +15,23 @@ const HANDOFF_TOOLS: [&str; 4] = [
     "AskUserQuestion",
     "mcp__ccd_turn__wrap_up",
 ];
+const RUN_WATCHES: [&str; 7] = [
+    "Write",
+    "Edit",
+    "NotebookEdit",
+    "Bash",
+    "Skill",
+    "SendMessage",
+    START_SESSION,
+];
+static ATLASSIAN_WRITE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^mcp__.*atlassian.*__(createJiraIssue|editJiraIssue|addCommentToJiraIssue|addOrEditJiraIssueComment|transitionJiraIssue|createIssueLink|executeWrite|executeDestructive|createConfluenceContent|updateConfluenceContent|createConfluencePage|updateConfluencePage|createConfluenceFooterComment|createConfluenceInlineComment)$",
+    )
+    .unwrap()
+});
 const GRILLS: [&str; 2] = ["grilling", "grill-with-docs"];
-const VALUE: &str = r#"(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"\\])+"#;
+pub const VALUE: &str = r#"(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"\\])+"#;
 
 struct Commit {
     found: Regex,
@@ -70,11 +86,11 @@ fn split_and_joined(value: &str) -> Option<String> {
     Some(out)
 }
 
-fn unquoted(value: &str) -> String {
+pub fn unquoted(value: &str) -> String {
     split_and_joined(value).unwrap_or_else(|| value.trim_matches(['\'', '"']).to_string())
 }
 
-fn entered(folder: &Path, written: &str) -> PathBuf {
+pub fn entered(folder: &Path, written: &str) -> PathBuf {
     folder.join(expand_user(&unquoted(written)))
 }
 
@@ -170,14 +186,62 @@ impl Tool<'_> {
         })
     }
 
+    fn writes_text(&self) -> Option<PathBuf> {
+        ["Write", "Edit"]
+            .contains(&self.name)
+            .then(|| realpath(&self.path(&["file_path"])))
+    }
+
+    fn connector(&self) -> Option<Connector> {
+        let action = ATLASSIAN_WRITE.captures(self.name)?[1].to_string();
+        let input = Value::Object(self.input.clone());
+        Some(Connector { action, input })
+    }
+
+    fn text(&self, key: &str) -> Option<String> {
+        match self.input.get(key) {
+            Some(Value::String(text)) => Some(text.clone()),
+            Some(other) if !is_empty(other) => None,
+            _ => Some(String::new()),
+        }
+    }
+
+    fn edit(&self) -> Option<Edit> {
+        let (new, old) = match self.name {
+            "Write" => (self.text("content"), Some(None)),
+            "Edit" => (self.text("new_string"), self.text("old_string").map(Some)),
+            _ => return None,
+        };
+        let path = self.text("file_path");
+        Some(match (path, new, old) {
+            (Some(_), Some(new), Some(old)) => Edit::Text { new, old },
+            _ => Edit::Unread,
+        })
+    }
+
+    fn shell(&self) -> Shell {
+        let unread = self.input.get("command").is_some_and(|c| !c.is_string());
+        match self.name {
+            "Bash" if unread => Shell::Unread,
+            "Bash" => Shell::Command,
+            _ => Shell::None,
+        }
+    }
+
     fn call(&self) -> Call {
         let command = self.command();
         let words = self.words();
         let brief = words.as_ref().filter(|_| self.name == START_SESSION);
         Call {
             folder: self.folder.to_path_buf(),
+            connector: self.connector(),
+            edit: self.edit(),
             opens: self.opens(),
             changes: self.changes(),
+            writes_text: self.writes_text(),
+            shell: self.shell(),
+            steps: reading::steps(&command, self.folder),
+            run_watches: RUN_WATCHES.contains(&self.name) || SEND_TOOLS.contains(&self.name),
             commits_in: commits_in(&command, self.folder),
             grill: self.grill(),
             messages_session: self.messages_session(),
@@ -215,15 +279,15 @@ fn call(event: &Value, folder: &Path) -> Result<Call, Fault> {
     .call())
 }
 
-fn answer(event: &str, deny: Option<&str>, warning: Option<&str>) -> String {
+fn answer(event: &str, decision: Option<(&str, &str)>, warning: Option<&str>) -> String {
     let mut out = Map::new();
     if let Some(warning) = warning {
         out.insert("systemMessage".into(), warning.into());
     }
-    if let Some(reason) = deny {
+    if let Some((decision, reason)) = decision {
         out.insert(
             "hookSpecificOutput".into(),
-            json!({"hookEventName": event, "permissionDecision": "deny", "permissionDecisionReason": reason}),
+            json!({"hookEventName": event, "permissionDecision": decision, "permissionDecisionReason": reason}),
         );
     }
     if out.is_empty() {

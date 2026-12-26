@@ -4,23 +4,26 @@ jig=${JIG_BIN_DIR:-$HOME/.jig/bin}/jig
 [ "$PWD" -ef . ] || cd /
 if [ -e "$jig" ] && [ ! -s "$jig" ]; then
   status=127
-elif out=$("$jig" --needs 6 guard "$guard" --hook "$0" 2>/dev/null); then
+elif out=$("$jig" --needs 7 guard "$guard" --hook "$0" 2>/dev/null); then
   [ -z "$out" ] || printf '%s\n' "$out"
   exit 0
 else
   status=$?
 fi
 
+subject="the $guard guard is"
+[ "$guard" != call ] || subject="the guards are"
+
 case $status in
   126|127)
     kind=Missing
-    problem="no \`jig\` program runs from JIG_BIN_DIR or ~/.jig/bin, so the $guard guard is off" ;;
+    problem="no \`jig\` program runs from JIG_BIN_DIR or ~/.jig/bin, so $subject off" ;;
   2)
     kind=TooOld
-    problem="the installed \`jig\` is too old, so the $guard guard is off" ;;
+    problem="the installed \`jig\` is too old, so $subject off" ;;
   *)
     kind=Crashed
-    problem="\`jig\` crashed, so the $guard guard did not check this" ;;
+    problem="\`jig\` crashed, so this was not checked" ;;
 esac
 
 home=${CLAUDE_HOME:-$HOME/.claude}

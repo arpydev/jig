@@ -173,7 +173,7 @@ class Doctor(Project):
         with open(path) as f:
             settings = json.load(f)
         for group in settings["hooks"]["PreToolUse"]:
-            group["hooks"] = [h for h in group["hooks"] if "jig-guard.sh run" not in h["command"]]
+            group["hooks"] = [h for h in group["hooks"] if "jig-guard.sh call" not in h["command"]]
         with open(path, "w") as f:
             json.dump(settings, f)
         out = self.jig_("doctor", code=1)
