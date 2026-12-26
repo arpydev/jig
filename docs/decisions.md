@@ -253,6 +253,7 @@ The upgrade from v1.9.0 and the `drive.py` and `stage.py` commands that only cal
 **What stays in Python, for a ticket run:**
 
 - `stage.py start` creates the run, records its owner, and moves it into a new session's worktree. It shares two rules with `jig advance`: Codex stops at review, and work happens in the recorded worktree. A change to either goes in both.
+- A session that stopped without ending is taken over only on the developer's typed `override take-over <reason>` (#168): its worktree may still be in use, so an agent can't decide that. The taken-over session is refused every tool.
 - `stage.py knowledge`, `criteria`, `done` and `stay` save what a session was told, and `finish` closes the run. They take the run's lock only for the save, to keep the [stats](#a-stage-end-saves-its-sessions-stats-93) saved since they read the state.
 - `for_jig.py` answers `jig advance`: the pull request's state and last commit, none, or that it couldn't be read, the ledger's gate with its line in the decision log, the overrides log, and the stats.
 

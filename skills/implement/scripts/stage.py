@@ -22,6 +22,9 @@ Stages: A = grill, plan; B = build; C = deploy, verify; D = review, retro. Going
 a session. A scope change found after a later stage (new behaviour, not a review fix) uses `reopen`: it also needs the handoff
 first and ends this session, so the change re-runs build, verify, review and retro in fresh sessions with their own checks.
 
+`start` in a new worktree refuses while an earlier session hasn't ended its stage. The developer typing
+`override take-over <reason>` in the new session takes the run over, and the old session can't change it again.
+
 `finish` is refused before the retro phase, and while a `claude/retro-*` branch (local or origin) that
 this run created in the core or an installed pack (<claude home>/workflow-packs; CLAUDE_HOME and
 WORKFLOW_CORE override) is not merged into that repository's origin/main (or main without a remote), or
