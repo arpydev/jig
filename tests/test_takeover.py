@@ -165,9 +165,14 @@ class Takeover(StageBase):
         self.assertNotIn("taken_over", self.state())
 
     def test_a_takeover_leaves_the_phase_and_is_no_yes_to_the_checkpoint(self):
+        waiting = {"phase": "deploy", "status": "waiting"}
+        state = {**self.state(), "checkpoint": waiting}
+        with open(os.path.join(self.runs, "7-implement.json"), "w") as f:
+            json.dump(state, f)
         self.type(f"{WORDS} crashed")
         self.take()
         self.assertEqual((self.state()["phase"], self.state()["stage"]), ("build", "B"))
+        self.assertEqual(self.state()["checkpoint"], waiting)
         self.write_handoff(GOOD_HANDOFF.replace("next is build", "next is deploy"))
         argv = jig_binary.as_session(["advance", "7", "deploy", "--skip-diagram", "n/a"], "c")
         r = subprocess.run(argv, cwd=self.wt2, env=self.env, capture_output=True, text=True)

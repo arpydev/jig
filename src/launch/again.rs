@@ -49,10 +49,11 @@ impl Launcher {
                 .is_ok_and(|known| known == *session)
     }
 
-    pub fn opened_any(&self, role: &str, sessions: &[&str]) -> Result<bool, String> {
-        let Some(launch) = self.latest(&[role], None)? else {
+    pub fn opened_one_of(&self, sessions: &[&str]) -> Result<bool, String> {
+        let Some(id) = self.opened.borrow().clone() else {
             return Ok(false);
         };
+        let launch = self.records.load(&id)?;
         let session = self.known_session(self.host(&launch.host)?, &launch)?;
         Ok(sessions.contains(&session.as_str()))
     }

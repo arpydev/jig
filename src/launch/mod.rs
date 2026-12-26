@@ -20,6 +20,7 @@ use crate::cli::{Failure, Outcome};
 use crate::repo::Settings;
 use process::State;
 use record::{Records, Status};
+use std::cell::RefCell;
 use std::io::{stdin, stdout, IsTerminal as _};
 use std::path::PathBuf;
 use std::process::Command;
@@ -80,6 +81,7 @@ pub type Hosts = [&'static dyn Host];
 pub struct Launcher {
     roster: &'static Hosts,
     records: Records,
+    opened: RefCell<Option<String>>,
 }
 
 pub fn has_terminal() -> bool {
@@ -89,7 +91,12 @@ pub fn has_terminal() -> bool {
 impl Launcher {
     pub fn new(roster: &'static Hosts, settings: &Settings) -> Result<Launcher, String> {
         let records = Records::new(&settings.run_data()?);
-        Ok(Launcher { roster, records })
+        let opened = RefCell::default();
+        Ok(Launcher {
+            roster,
+            records,
+            opened,
+        })
     }
 
     pub fn join(&self, host: &dyn Host, session: String, ask: &Ask) -> Outcome {
@@ -294,6 +301,7 @@ mod tests {
         let launcher = Launcher {
             roster: &[&Fake],
             records: Records::new(&folder),
+            opened: RefCell::default(),
         };
         let ask = Ask {
             mode: Mode::Unattended,

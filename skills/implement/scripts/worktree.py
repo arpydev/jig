@@ -84,7 +84,7 @@ def adopt(owner, here, repo):
 
 
 
-def take_over(state, sessions):
+def _take_over(state, sessions):
     """End each session that stopped without ending, and remember it as taken over."""
     for key in ("ended_sessions", "taken_over") if sessions else ():
         state[key] = list(dict.fromkeys([*state.get(key, []), *sessions]))
@@ -124,7 +124,7 @@ def note_place(state, repo, may_move, session, adopt_ok=False, live=()):
                      f"ending, ask the developer to type `override {TAKEOVER} <reason>` in this session, then rerun "
                      "`start`. Never write it yourself.")
             adopt(owner, here, repo)
-            take_over(state, live)
+            _take_over(state, live)
             return bool(live)
         fail(f"this run builds on branch {owner['branch']} in {owner['worktree']}, and this is {here['worktree']} "
              f"({here['branch']}). Work in the recorded worktree. After a handover the next host's first `start` on "

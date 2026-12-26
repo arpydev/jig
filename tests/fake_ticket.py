@@ -111,6 +111,17 @@ class Player:
         for key in ("ended_sessions", "taken_over"):
             state[key] = list(dict.fromkeys([*state.get(key, []), session]))
         write(self.file("implement.json"), json.dumps(state))
+        if self.env.get("FAKE_LATER"):
+            self.another_run_opens()
+
+    def another_run_opens(self):
+        """Another run's stage, opened after this one."""
+        launches = os.path.join(os.path.dirname(os.path.dirname(self.file("implement.json"))), "launches")
+        first = sorted(name for name in os.listdir(launches) if name.endswith(".json"))[0]
+        with open(os.path.join(launches, first)) as f:
+            record = json.load(f)
+        record.update(id="zz-other", run="8", started=record["started"] + 60, session="other")
+        write(os.path.join(launches, "zz-other.json"), json.dumps(record))
 
     def move(self, phase):
         """Move the run on, asking the developer where it waits; returns the last message when it stops there."""

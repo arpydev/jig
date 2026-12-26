@@ -54,6 +54,12 @@ class InATerminal(CutOff):
         self.assertIn("took over", shown)
         self.assertEqual(len(self.calls()), 2, shown)
 
+    def test_another_runs_later_stage_does_not_hide_a_takeover(self):
+        code, shown = self.terminal("implement", "--host", "claude", "7", FAKE_TAKEN="build", FAKE_LATER="1")
+        self.assertIn("took over", shown)
+        self.assertNotEqual(code, 0, shown)
+        self.assertEqual(len(self.calls()), 2, shown)
+
     def test_a_stage_that_took_over_a_stopped_session_still_opens_the_next(self):
         code, shown = self.terminal("implement", "--host", "claude", "7", FAKE_TOOK="build")
         self.assertEqual(code, 0, shown)
@@ -206,6 +212,19 @@ class InASession(CutOff):
         self.assertEqual((again["session"], len(self.calls())), (first["session"], 2))
         self.assertIn("don't repeat anything already done", again["prompt"])
         self.assertEqual(len(self.stages()), 1)
+
+    def test_a_background_stage_that_was_taken_over_opens_no_second_one(self):
+        self.grill_and_plan()
+        shown = self.says("7", code=1, FAKE_TAKEN="build")
+        self.assertIn("took over", shown)
+        self.assertEqual(len(self.calls()), 1, shown)
+
+    def test_a_stage_taken_over_while_it_is_told_something_opens_no_second_one(self):
+        self.grill_and_plan()
+        self.says("7")
+        shown = self.says("7", "--say", "please wait", code=1, FAKE_TAKEN="build")
+        self.assertIn("took over", shown)
+        self.assertEqual(len(self.calls()), 2, shown)
 
     def test_an_answer_the_stage_may_not_have_read_is_sent_again(self):
         self.at_review()
