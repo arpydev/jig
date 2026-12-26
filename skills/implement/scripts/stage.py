@@ -66,7 +66,7 @@ import stage_stats  # noqa: E402
 sys.path.insert(0, os.path.join(SKILLS, "implement-spec", "scripts"))
 import jig  # noqa: E402
 sys.path.insert(0, HERE)
-from worktree import check_run_data, current_place, fail, note_place, spend_takeover  # noqa: E402
+from worktree import check_run_data, fail, note_place, spend_takeover  # noqa: E402
 from for_jig import Unread, drive, log_override, pull_request  # noqa: E402
 from log import log_lock  # noqa: E402
 
@@ -199,6 +199,18 @@ def upstream_drift(repo):
             f"{git('rev-parse', '--abbrev-ref', '@{u}')}: read both before trusting a brief about what the branch holds.")
 
 
+def print_jobs(repo):
+    """The developer's unfinished jobs, when there are any; never blocks."""
+    jobs = os.path.join(os.path.dirname(SKILLS), "hooks", "jobs.py")
+    try:
+        r = subprocess.run([sys.executable, "-I", jobs, "check", "--repo", repo],
+                           capture_output=True, text=True, timeout=20)
+        if r.stdout.strip() and r.stdout.strip() != "No unfinished jobs.":
+            print(r.stdout.strip())
+    except Exception:
+        pass
+
+
 def cmd_start(run, session, repo, host, take):
     jig.require(repo)
     check_run_data(run, repo)
@@ -239,14 +251,7 @@ def cmd_start(run, session, repo, host, take):
         except Unread as e:
             pr = f"couldn't be read ({e})"
         print(f"PR: {pr}." + (" It merged before review: fixes need a follow-up PR; tell the developer." if pr == "MERGED" else ""))
-    jobs =os.path.join(os.path.dirname(SKILLS), "hooks", "jobs.py")
-    try:
-        r = subprocess.run([sys.executable, "-I", jobs, "check", "--repo", repo],
-                           capture_output=True, text=True, timeout=20)
-        if r.stdout.strip() and r.stdout.strip() != "No unfinished jobs.":
-            print(r.stdout.strip())
-    except Exception:
-        pass
+    print_jobs(repo)
     if resumed:
         print()
         jig.hand_over(repo, None, "brief", run.spec, phase, *run.size)

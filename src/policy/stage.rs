@@ -169,8 +169,8 @@ mod tests {
     fn a_taken_over_session_may_not_even_hand_over() {
         let state = json!({"phase": "build", "sessions": ["old"], "ended_sessions": ["old"],
                            "taken_over": ["old"], "stay": []});
-        let stage = ran("python3 ~/.claude/skills/implement/scripts/stage.py stay 7");
-        for call in [Call::default(), stage, ran("git push")] {
+        let runs_stage_py = ran("python3 ~/.claude/skills/implement/scripts/stage.py stay 7");
+        for call in [Call::default(), runs_stage_py, ran("git push")] {
             assert_eq!(rule_in(&state, "old", &call), Some("taken-over"));
         }
         assert_eq!(rule_in(&state, "new", &Call::default()), None);
