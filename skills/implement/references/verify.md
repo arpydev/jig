@@ -11,6 +11,7 @@ If a check needs a browser and the session has no browser pane, say so before ve
 - Cover each acceptance criterion, its negative path (flag off, opt-out, missing data) and multiples (several items, several matches).
 - Probe each refusal from every place and caller that can reach it, not only the one the criterion names (main checkout, another worktree, the previous owner, a session that stays on, an override flag). Review found refusals open from an unprobed place in runs 54 and 86.
 - Build each input the way real ones arrive.
+- When a change replaces a rule's implementation (a guard, a parser), run old and new on the same hostile input (unusual or broken JSON, bad bytes, odd paths, empty environment variables) before deleting the old: friendly cases pass while the new one allows what the old refused (141).
 - A path the developer's environment can't reach (an event from another system, say) is invoked directly and reported as not tested by its real route.
 
 ## Proving results
