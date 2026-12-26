@@ -20,7 +20,7 @@ A request to change one thing ("speed up checkout") is never permission to loose
 - a new negative test ("X still returns 400", "Y still isn't written");
 - a check in the developer's own environment.
 
-If the request implies loosening one of them, ask first.
+If the request implies loosening one of them, ask first. A change that relaxes a refusal also names what the refusal protected and how each is still covered: what it guarded is rarely all in its message.
 
 ## Accessibility
 

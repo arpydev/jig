@@ -2,7 +2,7 @@
 
 ## Fresh review
 
-Call the Skill tool with `review-change`: the fixed point is the branch base, the spec is the ticket, and the run is `<ticket>`. Give it only those; the plan, the conversation and your own view of the risky parts anchor it. Triage its findings as it says, and show the developer the ones you reject, with your reason.
+Call the Skill tool with `review-change`: the fixed point is the branch base, the spec is the ticket, and the run is `<ticket>`. Give it only those; the plan, the conversation and your own view of the risky parts anchor it. Triage its findings as it says, and show the developer the ones you reject, with your reason. A finding that breaks an acceptance criterion as written is fixed, or put to the developer as a change to the criterion: an existing pattern or an earlier note is no reason to leave it, since the criterion still reads as met.
 
 ## Acceptance criteria
 
@@ -14,6 +14,7 @@ Before a fix that needs a module or behaviour the plan didn't list, say so, and 
 
 ## Before the PR
 
+- **PR that won't bind**: when `bind_pr` refuses, read CI once with `gh pr view` and tell the developer nothing is watching it; a retry has not helped yet.
 - **Local-only changes**: list any in the working tree (personal endpoints, local config) and keep them out of what is committed.
 - **Stacked branch**: once the base PR's checks are green and it merges, rebase with `git rebase --onto <main> <base> <branch>`. State the command.
 - **PR description**: the commit's verb bullets only, no headings, diagrams or "Generated with Claude" line. Add one bullet per known limit or test left out on purpose only when a reviewer would otherwise report it as missing. Leave `<runData>/runs/<ticket>-pr.md` out of the body.
