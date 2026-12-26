@@ -81,6 +81,7 @@ def install(home):
 
 
 MOVES = {"advance": ["--approved"], "reopen": ["--reopen"], "check": ["--check"]}
+CLEAN_REVIEW = "## Spec\n\nNo findings\n\n## Correctness\n\nNo findings\n"
 
 
 def as_session(args, session):

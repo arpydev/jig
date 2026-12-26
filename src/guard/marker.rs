@@ -76,21 +76,29 @@ fn record(entry: &Value) -> std::io::Result<()> {
     writeln!(file, "{entry}")
 }
 
-pub fn lifted(event: &Value, guard: &str, rule: &str) -> Result<bool, Fault> {
-    let Some(session) = event["session_id"].as_str() else {
-        return Ok(false);
-    };
+pub fn typed(
+    session: &str,
+    guard: &str,
+    rule: &str,
+    command: &str,
+) -> Result<Option<String>, Fault> {
     if session.is_empty() || !session.chars().all(crate::runs::in_run_name) {
-        return Ok(false);
+        return Ok(None);
     }
     let Some(spent) = spend(session, guard)? else {
-        return Ok(false);
+        return Ok(None);
     };
     let reason = spent["reason"].as_str().filter(|reason| !reason.is_empty());
-    let entry = json!({"guard": guard, "rule": rule, "command": command_of(event), "date": log::now(),
-                       "reason": reason.unwrap_or("(no reason given)"), "session": session});
+    let reason = reason.unwrap_or("(no reason given)");
+    let entry = json!({"guard": guard, "rule": rule, "command": command, "date": log::now(),
+                       "reason": reason, "session": session});
     record(&entry).map_err(|_| Fault::new("IoError", "log-override"))?;
-    Ok(true)
+    Ok(Some(reason.to_string()))
+}
+
+pub fn lifted(event: &Value, guard: &str, rule: &str) -> Result<bool, Fault> {
+    let session = event["session_id"].as_str().unwrap_or_default();
+    Ok(typed(session, guard, rule, &command_of(event))?.is_some())
 }
 
 fn uses(guard: &str, rule: &str) -> usize {

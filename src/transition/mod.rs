@@ -8,6 +8,7 @@ mod merge;
 mod proof;
 mod report;
 mod rules;
+mod triage;
 
 pub use advance::{for_session as advance_for, HostRules, WAITS};
 pub use advance::{run as advance, ABOUT as ADVANCE_ABOUT, ARGS as ADVANCE_ARGS};
@@ -15,6 +16,7 @@ pub use checks::{git, COMMAND as CHECKS};
 pub use ended::COMMAND as ENDED;
 pub use merge::COMMAND as MERGE;
 pub use report::COMMAND as REPORT;
+pub use triage::COMMAND as TRIAGE;
 
 use crate::repo::helper;
 use crate::runs::in_run_name;

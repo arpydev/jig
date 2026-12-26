@@ -15,6 +15,8 @@ import subprocess
 import sys
 import time
 
+import jig_binary
+
 STAGES = {"grill": "A", "plan": "A", "build": "B", "deploy": "C", "verify": "C", "review": "D", "retro": "D"}
 WAITS = 3
 PLAN = "# 7 plan\n\n## Changes\n\n| Change | Why |\n|---|---|\n| `greet()` takes a name | AC1 |\n"
@@ -174,6 +176,7 @@ class Player:
                 return FINDING + " Shall I fix it?"
             return self.move("build")
         write(self.file("review-2.md"), "No findings.")
+        write(self.file("review.md"), jig_binary.CLEAN_REVIEW)
         self.run(sys.executable, os.path.join(self.env["CLAUDE_HOME"], "skills", "setup-workflow", "scripts", "checks.py"))
         write(self.file("pr-body.md"), "- Greets by name\n")
         if not self.developer:

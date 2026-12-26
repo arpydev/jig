@@ -181,6 +181,7 @@ class TicketRun(Switch):
         self.stage("verifier", "advance", "7", "verify")
         self.hand_over("verifier", "review")
         self.stage("reviewer", "start", "7")
+        self.write("data/runs/7-review.md", jig_binary.CLEAN_REVIEW)
         self.stage("reviewer", "advance", "7", "retro", "--no-pr", "a test")
         self.assertIn("finished", self.stage("reviewer", "finish", "7"))
 
