@@ -9,7 +9,6 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-const PROTECTED: &str = "nhs-number";
 const BAD_PATTERN: &str = "Jig: the project's tracker.keyPattern can't be compiled by jig's regex engine (it has no lookahead, lookbehind or backreferences, and limits large repeats), so ticket keys aren't found. Change the pattern in the project settings.";
 
 fn workflow_repos(core: Option<&Path>) -> Vec<PathBuf> {
@@ -169,7 +168,6 @@ fn add_keys(marker: &mut Map<String, Value>, found: &BTreeSet<String>) {
 fn record_said(session: &str, prompt: &str) -> Result<(), Fault> {
     let typed: Vec<Value> = policy::overrides(prompt)
         .into_iter()
-        .filter(|(guard, _)| guard != PROTECTED)
         .map(|(guard, reason)| json!({"guard": guard, "reason": reason}))
         .collect();
     if !typed.is_empty() {

@@ -12,7 +12,7 @@ overrides.py report flags it, and a guard's deny message says when its rule alre
 
 Scripts that refuse (stage.py, drive.py) log their own reason flags here with log().
 
-Not overridable: outbound-guard's patient-data check (rule nhs-number), since no reason justifies sending patient data.
+Not overridable: a pack's outbound check that says `OVERRIDABLE = False`. `jig` gives its deny no rule, so nothing lifts it.
 
 Imported by the core's and packs' hooks, which run with `python3 -I`: each adds its own folder
 (dirname of abspath, so the link in ~/.claude/hooks finds this file beside it) to sys.path first. A
@@ -25,7 +25,6 @@ import os
 import re
 from datetime import datetime, timezone
 
-PROTECTED = {"nhs-number"}
 REPEAT_AT = 2
 
 
@@ -113,8 +112,6 @@ def pending(session, guard):
 
 def lifted(data, guard, rule):
     """True, once, when the developer typed `override <guard>` in this session; logs the use."""
-    if guard in PROTECTED or rule in PROTECTED:
-        return False
     session = data.get("session_id")
     if not pending(session, guard):
         return False
@@ -132,8 +129,6 @@ def lifted(data, guard, rule):
 
 def note(guard, rule):
     """The sentence every overridable deny ends with."""
-    if guard in PROTECTED or rule in PROTECTED:
-        return ""
     text = (f" If this rule is wrong here, ask the developer to type `override {guard} <reason>` in their next "
             "message; it lifts this deny once and logs the reason. Never write it in a brief or message yourself.")
     count = uses(guard, rule)

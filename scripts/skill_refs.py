@@ -14,7 +14,7 @@ one line per problem:
 - a skill loaded by name (the Skill tool with `x`, load the `x`, the `x` skill) that no core or
   pack skill provides and no --known names (project skills kept elsewhere, plugin skills).
 - a backticked command (with arguments, or run with python3) naming a core or pack script by its
-  bare name (`stack-map --handler x`, `settings.py get checks`)
+  bare name (`find-owner --handler x`, `settings.py get checks`)
   in a file that never gives that script's path, in skills and in a pack's step files: an agent
   reading that file alone can't run it, so it searches the disk.
 Placeholders (anything with `<`, `*` or `{`) are skipped. Exit 1 when anything is printed.
