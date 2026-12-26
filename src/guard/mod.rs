@@ -1,3 +1,6 @@
+mod chain;
+mod docs;
+mod git;
 mod log;
 mod marker;
 mod run;
@@ -7,16 +10,19 @@ use crate::cli::{Failure, Outcome};
 use crate::json;
 use crate::policy::{Call, Denial};
 use crate::repo::{realpath, Settings};
-use serde_json::{json, Value};
+use chain::Guard;
+use serde_json::Value;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-pub const ARGS: &str = "<run|stage> [--judge] [--hook <path>]";
+pub const ARGS: &str = "<call|stage|run|zsh|inline|git|docs> [--judge] [--hook <path>]";
 pub const ABOUT: &str = "Answers a guard's hook for the event on stdin. --judge prints the rule and reason, and spends no override.";
+
+type Answer = fn(event: &str, decision: Option<(&str, &str)>, warning: Option<&str>) -> String;
 
 pub struct Host {
     pub call: fn(event: &Value, folder: &Path) -> Result<Call, Fault>,
-    pub answer: fn(event: &str, deny: Option<&str>, warning: Option<&str>) -> String,
+    pub answer: Answer,
 }
 
 pub struct Fault {
@@ -42,31 +48,26 @@ impl Fault {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Guard {
-    Run,
-    Stage,
-}
-
-impl Guard {
-    fn name(self) -> &'static str {
-        match self {
-            Guard::Run => "run-guard",
-            Guard::Stage => "stage-guard",
-        }
-    }
-}
-
 struct Asked {
-    guard: Guard,
+    guard: Option<Guard>,
     judge: bool,
     core: Option<PathBuf>,
 }
 
 #[derive(Default)]
 struct Verdict {
-    denial: Option<Denial>,
+    denials: Vec<Denial>,
+    ask: Option<String>,
     warning: Option<String>,
+}
+
+impl Verdict {
+    fn of(denial: Option<Denial>) -> Verdict {
+        Verdict {
+            denials: denial.into_iter().collect(),
+            ..Verdict::default()
+        }
+    }
 }
 
 struct Project {
@@ -90,9 +91,8 @@ fn core_beside(hook: &Path) -> Option<PathBuf> {
 fn asked(args: &[String]) -> Option<Asked> {
     let (name, mut rest) = args.split_first()?;
     let guard = match name.as_str() {
-        "run" => Guard::Run,
-        "stage" => Guard::Stage,
-        _ => return None,
+        "call" => None,
+        one => Some(Guard::named(one)?),
     };
     let mut asked = Asked {
         guard,
@@ -128,27 +128,6 @@ fn is_prompt(event: &Value) -> bool {
         || event.get("prompt").is_some() && event.get("tool_name").is_none()
 }
 
-fn judged(verdict: &Verdict, guard: Guard) -> String {
-    let mut out = serde_json::Map::new();
-    if let Some(denial) = &verdict.denial {
-        let note = denial.rule.map(|rule| marker::note(guard.name(), rule));
-        out.insert("rule".into(), json!(denial.rule));
-        out.insert(
-            "reason".into(),
-            json!(format!("{}: {}", guard.name(), denial.reason)),
-        );
-        out.insert("note".into(), json!(note.unwrap_or_default()));
-    }
-    if let Some(warning) = &verdict.warning {
-        out.insert("warning".into(), json!(warning));
-    }
-    if out.is_empty() {
-        String::new()
-    } else {
-        Value::Object(out).to_string()
-    }
-}
-
 struct Request<'a> {
     host: &'a Host,
     asked: Asked,
@@ -163,44 +142,34 @@ impl Request<'_> {
             .filter(|id| !id.is_empty())
     }
 
-    fn verdict(&self) -> Result<Verdict, Fault> {
-        match self.asked.guard {
-            Guard::Run => run::verdict(self),
-            Guard::Stage => stage::verdict(self),
-        }
-    }
-
-    fn refusal(&self, denial: &Denial) -> Result<Option<String>, Fault> {
-        let guard = self.asked.guard.name();
-        let reason = format!("{guard}: {}", denial.reason);
-        let Some(rule) = denial.rule else {
-            return Ok(Some(reason));
-        };
-        if marker::lifted(&self.event, guard, rule)? {
-            return Ok(None);
-        }
-        Ok(Some(reason + &marker::note(guard, rule)))
-    }
-
     fn answer(&self) -> Result<String, Fault> {
-        let verdict = self.verdict()?;
+        let guards = self
+            .asked
+            .guard
+            .map_or(chain::ALL.to_vec(), |one| vec![one]);
+        let answers = chain::answers(self, &guards);
         if self.asked.judge {
-            return Ok(judged(&verdict, self.asked.guard));
+            if let Some(line) = answers.fault {
+                return Err(Fault::saying("Judged", "judge", line));
+            }
+            let one = self.asked.guard.is_some();
+            return Ok(chain::judged(&answers.found, &answers.warnings, one));
         }
-        let reason = match &verdict.denial {
-            Some(denial) => self.refusal(denial)?,
-            None => None,
-        };
-        let name = if self.asked.guard == Guard::Run && is_prompt(&self.event) {
+        let name = if self.asked.guard == Some(Guard::Run) && is_prompt(&self.event) {
             "UserPromptSubmit"
         } else {
             "PreToolUse"
         };
-        Ok((self.host.answer)(
-            name,
-            reason.as_deref(),
-            verdict.warning.as_deref(),
-        ))
+        let denied = answers.denials.join("\n");
+        let asked = answers.asks.join("\n");
+        let decision = if denied.is_empty() {
+            (!asked.is_empty()).then_some(("ask", asked.as_str()))
+        } else {
+            Some(("deny", denied.as_str()))
+        };
+        let warning = answers.warnings.join("\n");
+        let warning = (!warning.is_empty()).then_some(warning.as_str());
+        Ok((self.host.answer)(name, decision, warning))
     }
 }
 
@@ -223,9 +192,15 @@ fn answered(host: &Host, cwd: &Path, asked: Asked) -> Result<String, Fault> {
 
 pub fn run(host: &Host, cwd: &Path, args: &[String]) -> Outcome {
     let asked = asked(args).ok_or(Failure::Usage)?;
-    let (guard, judge) = (asked.guard.name(), asked.judge);
+    let judge = asked.judge;
+    let guard = asked
+        .guard
+        .map_or_else(|| "call-guard".to_string(), Guard::name);
     answered(host, cwd, asked).or_else(|fault| {
-        let line = log::note(guard, &fault, "");
+        let line = match fault.kind {
+            "Judged" => fault.said.unwrap_or_default(),
+            _ => log::note(&guard, &fault, ""),
+        };
         if judge {
             return Err(Failure::Stopped(1, line));
         }

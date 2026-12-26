@@ -83,7 +83,10 @@ impl Judged<'_> {
 
     fn verdict(self, denial: Option<Denial>) -> Verdict {
         let warning = (!self.warnings.is_empty()).then(|| self.warnings.join("\n"));
-        Verdict { denial, warning }
+        Verdict {
+            warning,
+            ..Verdict::of(denial)
+        }
     }
 
     fn place(&mut self, folder: &Path, changed: Option<&Path>) -> Result<Place, Fault> {
@@ -202,6 +205,9 @@ fn on_prompt(mut judged: Judged, session: &str) -> Result<Verdict, Fault> {
 fn on_tool(mut judged: Judged, session: &str) -> Result<Verdict, Fault> {
     let request = judged.request;
     let call = (request.host.call)(&request.event, &request.folder)?;
+    if !call.run_watches {
+        return Ok(Verdict::default());
+    }
     if let Some(words) = &call.words {
         let asks = words.iter().any(|text| !policy::overrides(text).is_empty());
         return Ok(judged.verdict(policy::message_denial(words, asks)));
