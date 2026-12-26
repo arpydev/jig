@@ -49,6 +49,15 @@ impl Launcher {
                 .is_ok_and(|known| known == *session)
     }
 
+    pub fn opened_one_of(&self, sessions: &[&str]) -> Result<bool, String> {
+        let Some(id) = self.opened.borrow().clone() else {
+            return Ok(false);
+        };
+        let launch = self.records.load(&id)?;
+        let session = self.known_session(self.host(&launch.host)?, &launch)?;
+        Ok(sessions.contains(&session.as_str()))
+    }
+
     pub fn carry_on(&self, id: &str, ask: &Ask) -> Outcome {
         check_terminal(Mode::Interactive)?;
         let lock = self.records.lock()?;

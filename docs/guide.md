@@ -382,6 +382,8 @@ Nothing moves on without your yes at a checkpoint. A finished stage, a handoff o
 
 **If it stops part-way**, run `jig implement 12` again, in a terminal or a session. It reopens a session that was cut off, or opens a fresh one if you closed the conversation yourself. It asks again only for a yes you hadn't given, and doesn't repeat a push or a pull request that already went out. If a report was lost, it prints the report again, also once the run is finished. If the run's worktree was removed, it opens a fresh session in the main checkout and says so.
 
+**If a session stopped without ending its stage**, the next session's `stage.py start` refuses to move the run. Type `override take-over <reason>` in the new session and have it run `start` again. The old session can't change the run after that, and a checkpoint that was waiting still waits.
+
 | What you see | What to do |
 |---|---|
 | Codex stops before the review | `jig implement --host claude 12` carries on in Claude Code. Codex runs a ticket up to verify. |

@@ -5,7 +5,8 @@ criteria, plan and handoff, builds a file, writes a made-up review with one find
 real transcripts. It takes its commands from the instructions `jig` gave it, so a wrong one fails the test.
 
 fake_host.py hands a session over to `turn` when FAKE_TICKET is set. FAKE_NO names the phase whose start the
-developer refuses, in a terminal. FAKE_HANG_AT names one that is still being asked about when the test kills it."""
+developer refuses, in a terminal. FAKE_HANG_AT names one that is still being asked about when the test kills it.
+FAKE_TAKEN names the phase whose session another takes the run from; FAKE_TOOK one that takes it from a stopped one."""
 import json
 import os
 import re
@@ -93,11 +94,34 @@ class Player:
         while True:
             phase = self.state()["phase"]
             self.look_up(phase)
+            if self.env.get("FAKE_TAKEN") == phase:
+                self.took_over(self.session)
+                return "Another session took over."
+            if self.env.get("FAKE_TOOK") == phase:
+                self.took_over("gone")
             said = getattr(self, phase)()
             if self.state().get("finished"):
                 return "The run is finished."
             if said or self.over() or not self.developer:
                 return said or "The stage is done."
+
+    def took_over(self, session):
+        """What `override take-over` in another session leaves in the run's state."""
+        state = self.state()
+        for key in ("ended_sessions", "taken_over"):
+            state[key] = list(dict.fromkeys([*state.get(key, []), session]))
+        write(self.file("implement.json"), json.dumps(state))
+        if self.env.get("FAKE_LATER"):
+            self.another_run_opens()
+
+    def another_run_opens(self):
+        """Another run's stage, opened after this one."""
+        launches = os.path.join(os.path.dirname(os.path.dirname(self.file("implement.json"))), "launches")
+        first = sorted(name for name in os.listdir(launches) if name.endswith(".json"))[0]
+        with open(os.path.join(launches, first)) as f:
+            record = json.load(f)
+        record.update(id="zz-other", run="8", started=record["started"] + 60, session="other")
+        write(os.path.join(launches, "zz-other.json"), json.dumps(record))
 
     def move(self, phase):
         """Move the run on, asking the developer where it waits; returns the last message when it stops there."""

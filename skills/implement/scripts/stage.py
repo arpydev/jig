@@ -22,6 +22,9 @@ Stages: A = grill, plan; B = build; C = deploy, verify; D = review, retro. Going
 a session. A scope change found after a later stage (new behaviour, not a review fix) uses `reopen`: it also needs the handoff
 first and ends this session, so the change re-runs build, verify, review and retro in fresh sessions with their own checks.
 
+`start` in a new worktree refuses while an earlier session hasn't ended its stage. The developer typing
+`override take-over <reason>` in the new session takes the run over, and the old session can't change it again.
+
 `finish` is refused before the retro phase, and while a `claude/retro-*` branch (local or origin) that
 this run created in the core or an installed pack (<claude home>/workflow-packs; CLAUDE_HOME and
 WORKFLOW_CORE override) is not merged into that repository's origin/main (or main without a remote), or
@@ -63,7 +66,7 @@ import stage_stats  # noqa: E402
 sys.path.insert(0, os.path.join(SKILLS, "implement-spec", "scripts"))
 import jig  # noqa: E402
 sys.path.insert(0, HERE)
-from worktree import adopt, check_run_data, current_place, fail  # noqa: E402
+from worktree import check_run_data, fail, note_place, spend_takeover  # noqa: E402
 from for_jig import Unread, drive, log_override, pull_request  # noqa: E402
 from log import log_lock  # noqa: E402
 
@@ -86,8 +89,8 @@ def setting(repo, *args):
 class Run:
     """The run's files in <runData>/runs/, found as drive.py finds them."""
 
-    def __init__(self, repo, ticket, oversized=False):
-        self.spec, self.repo = ticket, repo
+    def __init__(self, repo, ticket, oversized=False, session=None):
+        self.spec, self.repo, self.session = ticket, repo, session
         self.size = ["--oversized"] if oversized else []
         self.main = (os.path.isdir(repo) and resolve.main_checkout(repo)) or fail(f"not a git repository: {repo}")
         self.runs = os.path.join(resolve.run_data(self.main, {"runData": setting(repo, "get", "runData")}) or self.main, "runs")
@@ -106,7 +109,7 @@ class Run:
 
     def save(self, state):
         os.makedirs(self.runs, exist_ok=True)
-        stage_stats.keep_stats(self.state_path, state)
+        stage_stats.keep_stats(self.state_path, state, self.session)
 
 
 def place_text(state):
@@ -153,39 +156,10 @@ def own(run, state, session, host, take, repo):
     live = [s for s in state["hosts"] if s != session and s not in over]
     new_session = session not in state["hosts"]
     state["hosts"][session] = host
-    note_place(state, repo, took, adopt_ok=new_session, live=live)
+    taken = note_place(state, repo, took, session, adopt_ok=new_session, live=live)
     if take and host != named:
         log_override("take-run", take, session, f"start {run.spec}: {was} -> {host}")
-
-
-def note_place(state, repo, may_move, adopt_ok=False, live=()):
-    """Record the branch and worktree the first time a command runs in a linked worktree; after that refuse
-    another worktree, except the next host's first start, which may move the run to its own worktree, and a
-    session new to the run, which adopts it into its own fresh worktree."""
-    here = current_place(repo)
-    owner = state.get("owner")
-    if not owner:
-        return
-    if here is None:
-        if owner.get("worktree") and state["phase"] != "retro":
-            fail(f"this run builds on branch {owner['branch']} in {owner['worktree']}; work there, not in the main "
-                 "checkout. Only the retro, after the merge, runs from the main checkout.")
-        return
-    if not owner.get("worktree"):
-        owner["branch"], owner["worktree"] = here["branch"], here["worktree"]
-    elif here["worktree"] != owner["worktree"]:
-        if may_move and here["branch"] == owner["branch"]:
-            owner["worktree"] = here["worktree"]
-            return
-        if adopt_ok and live:
-            fail(f"session {live[0]} hasn't ended and still works on {owner['branch']} in {owner['worktree']}. "
-                 "Advance or finish it there first; adopting now would detach its worktree.")
-        if adopt_ok:
-            adopt(owner, here, repo)
-            return
-        fail(f"this run builds on branch {owner['branch']} in {owner['worktree']}, and this is {here['worktree']} "
-             f"({here['branch']}). Work in the recorded worktree. After a handover the next host's first `start` on "
-             "that branch re-records its own worktree (git won't check one branch out in two worktrees).")
+    return taken
 
 
 def note_session(run, session):
@@ -225,6 +199,18 @@ def upstream_drift(repo):
             f"{git('rev-parse', '--abbrev-ref', '@{u}')}: read both before trusting a brief about what the branch holds.")
 
 
+def print_jobs(repo):
+    """The developer's unfinished jobs, when there are any; never blocks."""
+    jobs = os.path.join(os.path.dirname(SKILLS), "hooks", "jobs.py")
+    try:
+        r = subprocess.run([sys.executable, "-I", jobs, "check", "--repo", repo],
+                           capture_output=True, text=True, timeout=20)
+        if r.stdout.strip() and r.stdout.strip() != "No unfinished jobs.":
+            print(r.stdout.strip())
+    except Exception:
+        pass
+
+
 def cmd_start(run, session, repo, host, take):
     jig.require(repo)
     check_run_data(run, repo)
@@ -239,13 +225,15 @@ def cmd_start(run, session, repo, host, take):
     if state.get("finished"):
         print(f"{run.spec}: finished on {state['finished']}; nothing left to run.")
         return
-    own(run, state, session, host, take, repo)
+    taken = own(run, state, session, host, take, repo)
     if session not in state["sessions"]:
         state["sessions"].append(session)
     state.pop("advancing", None)
     note_phase(state, session)
     run.save(state)
     drive().mark_session(session, run.state_path)
+    if taken:
+        spend_takeover(session, run.spec)
     with log_lock(run.log_path):
         note_session(run, session)
     phase = state["phase"]
@@ -263,14 +251,7 @@ def cmd_start(run, session, repo, host, take):
         except Unread as e:
             pr = f"couldn't be read ({e})"
         print(f"PR: {pr}." + (" It merged before review: fixes need a follow-up PR; tell the developer." if pr == "MERGED" else ""))
-    jobs =os.path.join(os.path.dirname(SKILLS), "hooks", "jobs.py")
-    try:
-        r = subprocess.run([sys.executable, "-I", jobs, "check", "--repo", repo],
-                           capture_output=True, text=True, timeout=20)
-        if r.stdout.strip() and r.stdout.strip() != "No unfinished jobs.":
-            print(r.stdout.strip())
-    except Exception:
-        pass
+    print_jobs(repo)
     if resumed:
         print()
         jig.hand_over(repo, None, "brief", run.spec, phase, *run.size)
@@ -399,6 +380,8 @@ def cmd_finish(run, session, reasons, repo):
 
 def cmd_stay(run, session):
     state = run.load()
+    if session in state.get("taken_over", []):
+        fail(f"another session took over {run.spec} from this one, so it can't stay on")
     if session not in state["stay"]:
         state["stay"].append(session)
     state["ended_sessions"] = [s for s in state["ended_sessions"] if s != session]
@@ -451,7 +434,7 @@ def check_rest(command, rest):
 
 
 def dispatch(a, reasons):
-    run = Run(a.repo, a.ticket, a.oversized)
+    run = Run(a.repo, a.ticket, a.oversized, a.session)
     if a.command == "start":
         cmd_start(run, a.session, a.repo, detect_host(os.environ, a.host), a.take)
     elif a.command == "knowledge":

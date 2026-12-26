@@ -57,6 +57,11 @@ fn judge(call: &Call, session: &str, settings: Option<&Settings>) -> Result<Opti
                 .is_some_and(|f| !f.is_empty())
         })
         .and_then(|settings| settings.run_data().ok());
+    let joined =
+        joined_run_data(session).map(|folder| saved(&folder.join("runs"), "-implement.json"));
+    if let Some(taken) = joined.and_then(|states| policy::taken_denial(session, &states)) {
+        return Ok(Some(taken));
+    }
     let push = policy::push_denial(&call.command);
     if push.is_some() && in_background(session, run_data.as_deref()) {
         return Ok(push);

@@ -62,12 +62,15 @@ def replace(state_path, state):
     os.replace(state_path + ".tmp", state_path)
 
 
-def keep_stats(state_path, state):
-    """Save a state its caller read earlier, with the stats saved since."""
+def keep_stats(state_path, state, writer=None):
+    """Save a state its caller read earlier, with the stats saved since. Exits, saving nothing, when another
+    session has taken the run over from `writer` since."""
     with locked(state_path):
         if os.path.exists(state_path):
-            stats = read_state(state_path).get("stats")
-            state.update({"stats": stats} if stats else {})
+            saved = read_state(state_path)
+            if writer in saved.get("taken_over", []):
+                sys.exit("another session took over this run while this command ran, so nothing was saved")
+            state.update({"stats": saved["stats"]} if saved.get("stats") else {})
         replace(state_path, state)
 
 

@@ -43,6 +43,7 @@ impl Launcher {
         prompt: String,
         lock: File,
     ) -> Outcome {
+        self.opened.replace(Some(launch.id.clone()));
         let piped = launch.ask.mode != Mode::Interactive;
         for known in self.roster {
             command.env_remove(known.session_variable());

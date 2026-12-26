@@ -48,6 +48,9 @@ pub fn stage_denial(
     runs: &Path,
     states: &[(String, Value)],
 ) -> Option<Denial> {
+    if let Some(denial) = taken_denial(session, states) {
+        return Some(denial);
+    }
     let member = states
         .iter()
         .find(|(_, state)| lists(state, "sessions", session));
@@ -58,6 +61,18 @@ pub fn stage_denial(
         .iter()
         .find(|(_, state)| stage_over(state, session))?;
     (!hands_over(call, runs, ticket)).then(|| over(runs, ticket, state))
+}
+
+pub fn taken_denial(session: &str, states: &[(String, Value)]) -> Option<Denial> {
+    let (ticket, _) = states
+        .iter()
+        .find(|(_, state)| lists(state, "taken_over", session))?;
+    Some(Denial {
+        rule: None,
+        reason: format!(
+            "another session took over {ticket} from this one, on the developer's yes, so this session can't change the run any more: every tool is refused here. Tell the developer, and end the turn."
+        ),
+    })
 }
 
 fn over(runs: &Path, ticket: &str, state: &Value) -> Denial {
@@ -148,6 +163,22 @@ mod tests {
             rule_in(&json!({"run": "7"}), "over", &Call::default()),
             None
         );
+    }
+
+    #[test]
+    fn a_taken_over_session_may_not_even_hand_over() {
+        let state = json!({"phase": "build", "sessions": ["old"], "ended_sessions": ["old"],
+                           "taken_over": ["old"], "stay": []});
+        let runs_stage_py = ran("python3 ~/.claude/skills/implement/scripts/stage.py stay 7");
+        let states = [("7".to_string(), state)];
+        let denied =
+            |session, call: &Call| stage_denial(call, session, Path::new("/data/runs"), &states);
+        for call in [Call::default(), runs_stage_py, ran("git push")] {
+            let denial = denied("old", &call).expect("refused");
+            assert_eq!(denial.rule, None);
+            assert!(denial.reason.contains("took over"), "{}", denial.reason);
+        }
+        assert!(denied("new", &Call::default()).is_none());
     }
 
     #[test]

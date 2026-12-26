@@ -41,6 +41,7 @@ impl Ticket<'_> {
                     return Err(self.nothing_waits().into());
                 }
                 said = self.begin(&state, &work)?;
+                self.stop_if_taken_over(&state, &self.state()?)?;
                 continue;
             };
             match self.next(&state, &ask, &launch, answer.take())? {
@@ -54,6 +55,7 @@ impl Ticket<'_> {
                         answer,
                     };
                     said = launcher.next_turn(&launch, &turn)?;
+                    self.stop_if_taken_over(&state, &self.state()?)?;
                 }
                 Next::Report => {
                     let result = launch.result.as_deref().unwrap_or_default();
