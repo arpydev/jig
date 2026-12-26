@@ -18,13 +18,14 @@ Imported by the core's and packs' hooks, which run with `python3 -I`: each adds 
 (dirname of abspath, so the link in ~/.claude/hooks finds this file beside it) to sys.path first. A
 hook that can't import this module keeps its deny.
 """
+import contextlib
+import fcntl
 import json
 import os
 import re
 from datetime import datetime, timezone
 
 PROTECTED = {"nhs-number"}
-REQUEST = re.compile(r"(?<![\w-])override[ \t]+`?([a-z][a-z0-9]*(?:-[a-z0-9]+)+)`?(?![\w-])(?:[ \t]+([^\n]*))?", re.I)
 REPEAT_AT = 2
 
 
@@ -61,19 +62,22 @@ def _write(session, marker):
     os.replace(tmp, path)
 
 
-def requests(text):
-    """[(guard, reason)] for each `override <guard> <reason>` in text."""
-    return [(m.group(1).lower(), (m.group(2) or "").strip()) for m in REQUEST.finditer(text or "")]
+@contextlib.contextmanager
+def _locked(session):
+    """Hold the marker's one lock, <marker>.lock. src/runs/session.rs takes the same one."""
+    path = marker_path(session) + ".lock"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
-def record_prompt(session, prompt):
-    """Store each override the developer typed; called on UserPromptSubmit."""
-    found = [(g, r) for g, r in requests(prompt) if g not in PROTECTED]
-    if not found or not _valid(session):
-        return
-    marker = _read(session)
-    marker["overrides"] = marker.get("overrides", []) + [{"guard": g, "reason": r} for g, r in found]
-    _write(session, marker)
+def update(session, change):
+    """Change the session's marker: change(marker) edits it in place under the lock. Every writer comes this way."""
+    with _locked(session):
+        marker = _read(session)
+        change(marker)
+        _write(session, marker)
 
 
 def log(guard, rule, command, reason, session=None):
@@ -112,18 +116,18 @@ def lifted(data, guard, rule):
     if guard in PROTECTED or rule in PROTECTED:
         return False
     session = data.get("session_id")
-    if not _valid(session):
+    if not pending(session, guard):
         return False
-    marker = _read(session)
-    pending = marker.get("overrides", [])
-    for i, entry in enumerate(pending):
-        if entry.get("guard") == guard:
-            del pending[i]
-            marker["overrides"] = pending
-            _write(session, marker)
-            log(guard, rule, command_of(data), entry.get("reason") or "(no reason given)", session)
-            return True
-    return False
+    with _locked(session):
+        marker = _read(session)
+        waiting = marker.get("overrides", [])
+        spent = next((i for i, entry in enumerate(waiting) if entry.get("guard") == guard), None)
+        if spent is None:
+            return False
+        entry = waiting.pop(spent)
+        _write(session, marker)
+    log(guard, rule, command_of(data), entry.get("reason") or "(no reason given)", session)
+    return True
 
 
 def note(guard, rule):

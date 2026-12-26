@@ -41,11 +41,12 @@ class CleanAccount(unittest.TestCase):
                 if home:
                     self.env["CLAUDE_HOME"] = home
                     steps = steps.replace("~/.claude", '"$CLAUDE_HOME"').replace("start 7", "start 8")
-                self.sh("./install.sh --owner no && python3 scripts/doctor.py", cwd=CORE)
                 self.sh("mkdir -p ~/.jig/bin && cp target/debug/jig ~/.jig/bin/jig", cwd=CORE)
+                self.sh("./install.sh --owner no && python3 scripts/doctor.py", cwd=CORE)
                 out = self.sh(steps)
                 self.assertRegex(out, r"(?s)\Aok\n.*[78]: grill phase")
-                markers = os.listdir(os.path.join(home or os.path.join(self.top, ".claude"), "run-sessions"))
+                folder = os.path.join(home or os.path.join(self.top, ".claude"), "run-sessions")
+                markers = [name for name in os.listdir(folder) if name.endswith(".json")]
                 self.assertEqual(len(markers), 1)
                 with open(os.path.join(self.top, ".jig", "runs", "shop", "runs", f"{8 if home else 7}-implement.json")) as f:
                     self.assertEqual([s + ".json" for s in json.load(f)["sessions"]], markers)

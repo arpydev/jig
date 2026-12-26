@@ -1,3 +1,5 @@
+mod guard;
+
 use crate::launch::{Action, Event, Host, Launch, Mode, Reader};
 use crate::repo::quote;
 use serde_json::{json, Value};
@@ -16,6 +18,8 @@ const UNATTENDED: [&str; 6] = [
 pub const SKILLS: (&str, &str) = ("claude", "needed to run Jig's skills in Claude Code");
 
 pub struct Claude;
+
+pub use guard::GUARDED;
 
 fn command(launch: &Launch) -> Command {
     let mut command = Command::new("claude");

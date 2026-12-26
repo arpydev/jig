@@ -8,6 +8,8 @@ import sys
 import tempfile
 import unittest
 
+import jig_binary
+
 
 CORE = Path(__file__).resolve().parents[1]
 SETUP = CORE / "scripts/codex_setup.py"
@@ -15,6 +17,7 @@ SETUP = CORE / "scripts/codex_setup.py"
 
 class CodexSetup(unittest.TestCase):
     def setUp(self):
+        jig_binary.built()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
@@ -24,7 +27,8 @@ class CodexSetup(unittest.TestCase):
         self.original = {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "true"}]}]}}
         self.config.write_text(json.dumps(self.original))
         self.env = dict(os.environ, CODEX_HOME=str(self.home), HOME=str(self.root),
-                        CLAUDE_HOME=str(self.root / ".claude"), CODEX_THREAD_ID="sample")
+                        CLAUDE_HOME=str(self.root / ".claude"), CODEX_THREAD_ID="sample",
+                        JIG_BIN_DIR=jig_binary.FOLDER)
         self.repo = self.root / "other project"
         self.git(self.root, "init", "-q", str(self.repo))
         (self.repo / ".claude").mkdir()
@@ -194,7 +198,7 @@ class CodexSetup(unittest.TestCase):
 
     def test_local_update(self):
         upstream = self.root / "upstream"
-        for folder in ("scripts", "hooks"):
+        for folder in ("scripts", "hooks", "skills/implement-spec/scripts"):
             shutil.copytree(CORE / folder, upstream / folder, ignore=shutil.ignore_patterns("__pycache__"))
         self.git(upstream, "init", "-q")
         self.git(upstream, "add", ".")
@@ -222,6 +226,34 @@ class CodexSetup(unittest.TestCase):
         self.assertNotEqual(self.config.read_bytes(), first)
         self.assertEqual(self.replay(new, self.repo), {})
         self.assertIn(old, (self.root / "second/hooks.json").read_text())
+
+    def installed_jig(self, *folder):
+        program = self.root.joinpath(*folder, "jig")
+        program.parent.mkdir(parents=True)
+        shutil.copy2(jig_binary.BINARY, program)
+        return program
+
+    def test_a_different_or_missing_jig_is_denied(self):
+        program = self.installed_jig("tools")
+        self.env["JIG_BIN_DIR"] = str(program.parent)
+        self.setup_cli("install")
+        command, = self.commands()
+        self.assertEqual(self.replay(command, self.repo), {})
+        with program.open("ab") as stream:
+            stream.write(b"\0")
+        self.assertIn("Stale Jig registration", self.replay(command, self.repo)["permissionDecisionReason"])
+        self.setup_cli("update")
+        command, = self.commands()
+        self.assertEqual(self.replay(command, self.repo), {})
+        program.unlink()
+        self.assertEqual(self.replay(command, self.repo)["permissionDecision"], "deny")
+        self.assertIn("jig", self.setup_cli("update", status=1))
+
+    def test_doctor_replays_with_the_jig_in_the_real_home(self):
+        self.installed_jig(".jig", "bin")
+        self.env["JIG_BIN_DIR"] = ""
+        self.setup_cli("install")
+        self.assertIn("offline replay passed", self.setup_cli("doctor", status=1))
 
     def test_doctor(self):
         self.assertIn("missing", self.setup_cli("doctor", status=1))
@@ -264,7 +296,7 @@ class CodexSetup(unittest.TestCase):
 
     def test_doctor_detects_broken_worker_delivery(self):
         copy = self.root / "jig"
-        for folder in ("scripts", "hooks"):
+        for folder in ("scripts", "hooks", "skills/implement-spec/scripts"):
             shutil.copytree(CORE / folder, copy / folder, ignore=shutil.ignore_patterns("__pycache__"))
         workers = copy / "scripts/codex_workers.py"
         with workers.open("a") as stream:

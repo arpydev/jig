@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Put the core release's `jig` binary in ~/.jig/bin, once it is proven to be the one GitHub built for that release.
+"""Put `jig` in ~/.jig/bin: the core release's binary, or for the core's owner between releases, one built here.
+
+A release's binary is switched in once it is proven to be the one GitHub built for that release.
+When <claude home>/workflow-core.json says you own the core and the checkout is not a release, install runs
+`cargo build --release` instead. It replaces only a `jig` that was built from source or that Jig installed, and a
+failed build keeps the old one.
 
 Usage: binary.py install [--dry-run]   (install.sh runs this)
        binary.py remove [--dry-run]    (uninstall.sh runs this)
@@ -19,6 +24,7 @@ is already there is left alone. With one, a file that differs from it counts as 
 JIG_BIN_DIR overrides ~/.jig/bin.
 """
 import hashlib
+import json
 import os
 import re
 import shlex
@@ -36,6 +42,8 @@ TAG = re.compile(r"v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?")
 OFFICIAL = re.compile(r"github\.com[:/]" + re.escape(REPO) + r"(\.git)?/?$", re.I)
 NO_ASSET = ("release not found", "no assets to download", "no assets match the file pattern")
 TIMEOUT = 300
+SOURCE = "jig-source"
+SOURCE_VERSION = "jig built from source"
 
 
 class Skip(Exception):
@@ -131,7 +139,8 @@ def asset(tag, folder):
     if not OFFICIAL.search(output("git", "-C", CORE, "config", "--get", "remote.origin.url")):
         raise Skip(f"skipped: this is not a clone of {REPO}, whose releases carry the binary")
     if not tag:
-        raise Skip("skipped: this checkout is not a release. To build it from source: cargo build --release")
+        raise Skip("skipped: this checkout is not a release. To build it from source: cargo build --release, "
+                   f"then copy target/release/jig to {folder.jig}")
     return f"jig-{tag}-{PLATFORMS[output('uname', '-s'), output('uname', '-m')]}"
 
 
@@ -177,13 +186,85 @@ def prove_version(path, tag):
         raise Reject(f"it says '{r.stdout.strip()}', not 'jig {tag}'")
 
 
+def owned():
+    home = os.environ.get("CLAUDE_HOME") or os.path.expanduser("~/.claude")
+    try:
+        with open(os.path.join(home, "workflow-core.json"), encoding="utf-8") as f:
+            return bool(json.load(f).get("owner"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def from_source(path):
+    try:
+        r = subprocess.run([path, "--version"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0 and r.stdout.strip() == SOURCE_VERSION
+
+
+def compile_jig():
+    """Build this checkout and return the binary's path, or None when cargo fails; its own output says why."""
+    target = os.path.join(CORE, "target")
+    env = {name: value for name, value in os.environ.items() if name != "JIG_VERSION"}
+    r = subprocess.run(["cargo", "build", "--release", "--quiet", "--manifest-path",
+                        os.path.join(CORE, "Cargo.toml"), "--target-dir", target], cwd=CORE, env=env)
+    return None if r.returncode else os.path.join(target, "release", "jig")
+
+
+def place(folder, built):
+    if folder.intact and folder.name == SOURCE and digest(built) == folder.recorded:
+        print(f"ok        {folder.jig} (built from source)")
+        return
+    os.makedirs(folder.path, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".build-", dir=folder.path) as into:
+        folder.switch(shutil.copy2(built, os.path.join(into, "jig")), SOURCE)
+    print(f"built     {folder.jig} from source")
+
+
+def build(folder, dry):
+    if folder.foreign() and not from_source(folder.jig):
+        return conflict(folder)
+    kept = "; the jig from before is still installed" if os.path.lexists(folder.jig) else ""
+    if not shutil.which("cargo"):
+        print(f"binary    skipped: cargo is not on your PATH, so jig was not built (https://rustup.rs){kept}")
+        need(folder)
+        return 0
+    if dry:
+        print(f"would build {folder.jig} from source")
+        return 0
+    built = compile_jig()
+    if not built:
+        print(f"FAIL      cargo could not build jig{kept}")
+        return 1
+    place(folder, built)
+    return hint(folder)
+
+
+def conflict(folder):
+    print(f"CONFLICT  {folder.jig} was not installed by Jig. Move it away, then rerun")
+    return 1
+
+
+def need(folder):
+    if not os.path.lexists(folder.jig):
+        print("          The implement and implement-spec skills need it: they stop and say so until it is there.")
+
+
+def hint(folder):
+    if folder.path not in os.environ.get("PATH", "").split(os.pathsep):
+        print(f"Add {folder.path} to your PATH to run jig from any folder.")
+    return 0
+
+
 def install(folder, dry):
     tag = release()
+    if not tag and owned():
+        return build(folder, dry)
     try:
         name = asset(tag, folder)
         if folder.foreign():
-            print(f"CONFLICT  {folder.jig} was not installed by Jig. Move it away, then rerun")
-            return 1
+            return conflict(folder)
         if folder.intact and folder.name == name:
             print(f"ok        {folder.jig} ({name})")
         elif not shutil.which("gh"):
@@ -199,15 +280,12 @@ def install(folder, dry):
             print(f"installed {folder.jig} ({name})")
     except Skip as e:
         print(f"binary    {e}{folder.still()}")
-        if not os.path.lexists(folder.jig):
-            print("          The implement and implement-spec skills need it: they stop and say so until it is there.")
+        need(folder)
         return 0
     except Reject as e:
         print(f"REJECTED  {name}: {e}{folder.still()}")
         return 1
-    if folder.path not in os.environ.get("PATH", "").split(os.pathsep):
-        print(f"Add {folder.path} to your PATH to run jig from any folder.")
-    return 0
+    return hint(folder)
 
 
 def remove(folder, dry):

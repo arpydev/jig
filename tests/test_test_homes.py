@@ -27,7 +27,7 @@ class DevelopersBinary(unittest.TestCase):
                 f.write(f"{hashlib.sha256(content).hexdigest()}  jig-v1.0.0-linux-x86_64\n")
             ran = subprocess.run([sys.executable, "-m", "unittest", test], cwd=HERE, capture_output=True, text=True,
                                  stdin=subprocess.DEVNULL,
-                                 env=dict(os.environ, HOME=home, JIG_BIN_DIR=folder if custom else ""))
+                                 env=dict(os.environ, **BUILD_HOMES, HOME=home, JIG_BIN_DIR=folder if custom else ""))
             self.assertEqual(ran.returncode, 0, ran.stderr)
             self.assertTrue(os.path.exists(os.path.join(folder, "jig")), f"{test} removed it")
 

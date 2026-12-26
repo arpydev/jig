@@ -8,6 +8,8 @@ import tempfile
 import time
 import unittest
 
+import jig_binary
+
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 PARENT = "11111111-1111-4111-8111-111111111111"
@@ -19,13 +21,14 @@ WAIT = "collaborationwait_agent"
 
 class SupervisedWorker(unittest.TestCase):
     def setUp(self):
+        jig_binary.built()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
         self.repo = self.home / "project"
         self.repo.mkdir()
         self.env = dict(os.environ, HOME=tmp.name, CODEX_HOME=str(self.home / ".codex"),
-                        CLAUDE_HOME=str(self.home / ".claude"))
+                        CLAUDE_HOME=str(self.home / ".claude"), JIG_BIN_DIR=jig_binary.FOLDER)
         self.env.pop("CODEX_THREAD_ID", None)
         self.run_cli("git", "init", "-qb", "main")
         self.run_cli("git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",

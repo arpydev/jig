@@ -1,5 +1,6 @@
 mod home;
 mod steps;
+mod tilde;
 
 pub use home::{
     claude_home, helper, node, on_path, quote, same_folder, script, shown_home, skill_file,
@@ -8,12 +9,39 @@ pub use home::{
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{absolute, Component, Path, PathBuf};
+pub use tilde::expand_user;
 
 const FILES: [&str; 2] = [".claude/workflow.json", ".jig/workflow.json"];
+const MOST_LINKS: u8 = 40;
+
+pub fn realpath(path: &Path) -> PathBuf {
+    followed(path, 0)
+}
+
+fn followed(path: &Path, links: u8) -> PathBuf {
+    let path = absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut real = PathBuf::new();
+    for part in path.components() {
+        if part == Component::ParentDir {
+            real.pop();
+            continue;
+        }
+        real.push(part);
+        if let Ok(found) = fs::canonicalize(&real) {
+            real = found;
+        } else if let Ok(target) = fs::read_link(&real) {
+            if links < MOST_LINKS {
+                real.pop();
+                real = followed(&real.join(target), links + 1);
+            }
+        }
+    }
+    real
+}
 
 pub fn main_checkout(cwd: &Path) -> Option<PathBuf> {
-    let mut folder = fs::canonicalize(cwd).ok()?;
+    let mut folder = realpath(cwd);
     loop {
         let dot_git = folder.join(".git");
         if dot_git.is_dir() {
@@ -38,15 +66,6 @@ pub fn main_checkout(cwd: &Path) -> Option<PathBuf> {
             return None;
         }
     }
-}
-
-fn expand_user(path: &str) -> PathBuf {
-    if path == "~" || path.starts_with("~/") {
-        if let Ok(home) = std::env::var("HOME") {
-            return PathBuf::from(home).join(path.trim_start_matches('~').trim_start_matches('/'));
-        }
-    }
-    PathBuf::from(path)
 }
 
 pub fn settings_files(main: &Path) -> Vec<PathBuf> {
@@ -135,12 +154,18 @@ impl Settings {
         Ok(Settings { main, values })
     }
 
-    pub fn for_guard(cwd: &Path) -> Option<(Settings, Option<String>)> {
-        let main = main_checkout(cwd)?;
+    pub fn for_guard(cwd: &Path) -> Result<Option<(Settings, Option<String>)>, String> {
+        let Some(main) = main_checkout(cwd) else {
+            return Ok(None);
+        };
         let paths = settings_files(&main);
+        let Some(first) = paths.first() else {
+            return Ok(None);
+        };
         let (name, values) = paths
             .iter()
-            .find_map(|path| Some((path.strip_prefix(&main).ok()?, read(path)?)))?;
+            .find_map(|path| Some((path.strip_prefix(&main).ok()?, read(path)?)))
+            .ok_or_else(|| format!("{} can't be read as a JSON object", first.display()))?;
         let warning = differences(&paths).map(|different| {
             format!(
                 "Jig: {} has two settings files that differ. Using {} until they are the same or one is deleted; Jig's commands stop until then.\n{different}",
@@ -148,7 +173,7 @@ impl Settings {
                 name.display()
             )
         });
-        Some((Settings { main, values }, warning))
+        Ok(Some((Settings { main, values }, warning)))
     }
 
     pub fn run_data(&self) -> Result<PathBuf, String> {
@@ -246,6 +271,38 @@ mod tests {
         assert_eq!(settings.implementers(), 1);
     }
 
+    #[test]
+    fn a_file_whose_folder_does_not_exist_yet_belongs_to_the_checkout_it_would_be_in() {
+        let root = scratch("new-folder");
+        let main = root.join("main");
+        fs::create_dir_all(main.join(".git")).unwrap();
+        std::os::unix::fs::symlink(&main, root.join("link")).unwrap();
+        for path in ["main/new/deeper/a.py", "link/new/a.py", "main/new/../b.py"] {
+            assert_eq!(
+                main_checkout(&root.join(path)),
+                Some(main.clone()),
+                "{path}"
+            );
+        }
+        assert_eq!(main_checkout(&root.join("main/new/../../other/a.py")), None);
+        assert_eq!(realpath(&root.join("link/new/a.py")), main.join("new/a.py"));
+    }
+
+    #[test]
+    fn a_guard_is_told_when_no_settings_file_can_be_read() {
+        for text in ["{", "[]"] {
+            let root = with_files(Some(text), None);
+            let message = Settings::for_guard(&root).err().unwrap();
+            assert_eq!(
+                message,
+                format!(
+                    "{} can't be read as a JSON object",
+                    root.join(FILES[0]).display()
+                )
+            );
+        }
+    }
+
     fn with_files(legacy: Option<&str>, neutral: Option<&str>) -> PathBuf {
         let root = scratch("two files");
         fs::create_dir_all(root.join(".git")).unwrap();
@@ -270,9 +327,11 @@ mod tests {
                 Settings::load(&root).unwrap().runs().unwrap(),
                 root.join("x/runs")
             );
-            assert_eq!(Settings::for_guard(&root).unwrap().1, None);
+            assert_eq!(Settings::for_guard(&root).unwrap().unwrap().1, None);
         }
-        assert!(Settings::for_guard(&with_files(None, None)).is_none());
+        assert!(Settings::for_guard(&with_files(None, None))
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -297,7 +356,7 @@ mod tests {
     #[test]
     fn a_guard_reads_the_neutral_file_when_the_claude_one_is_broken() {
         let root = with_files(Some("{"), Some(r#"{"runData": "x"}"#));
-        let (settings, warning) = Settings::for_guard(&root).unwrap();
+        let (settings, warning) = Settings::for_guard(&root).unwrap().unwrap();
         assert_eq!(settings.runs().unwrap(), root.join("x/runs"));
         assert!(warning.unwrap().contains("Using .jig/workflow.json"));
         assert!(Settings::load(&root)

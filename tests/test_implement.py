@@ -236,7 +236,7 @@ class Permissions(Tickets):
             for command in (f"git -C '{self.tree}' push", "gh pr create --fill", "gh pr comment 7 -b done"):
                 self.assertEqual(hook("outbound-guard.py", session, command, cwd=self.tree, env=self.env), "ask")
             for command in ("bash -c 'git push'", "gh pr create --fill"):
-                self.assertEqual(hook("stage-guard.py", session, command, cwd=self.tree, env=self.env), "deny")
+                self.assertEqual(hook("stage-guard", session, command, cwd=self.tree, env=self.env), "deny")
         r =self.piped("advance", "7", "review", "--approved", cwd=self.tree, CLAUDE_CODE_SESSION_ID=retro)
         self.assertEqual((r.returncode, "in the background" in r.stderr), (1, True), r.stderr)
 
@@ -246,10 +246,10 @@ class Permissions(Tickets):
         stage = self.calls()[-1]["session"]
         edit = {"tool": "Edit", "file_path": os.path.join(self.tree, "greet.py"), "cwd": self.tree, "env": self.env}
         push = f"git -C '{self.tree}' push -u origin claude/7"
-        self.assertEqual(hook("stage-guard.py", LIVE, **edit), "deny")
-        self.assertIsNone(hook("stage-guard.py", stage, **edit))
+        self.assertEqual(hook("stage-guard", LIVE, **edit), "deny")
+        self.assertIsNone(hook("stage-guard", stage, **edit))
         for session, answer in ((LIVE, None), (stage, "deny")):
-            self.assertEqual(hook("stage-guard.py", session, push, cwd=self.root, env=self.env), answer)
+            self.assertEqual(hook("stage-guard", session, push, cwd=self.root, env=self.env), answer)
             self.assertEqual(hook("outbound-guard.py", session, push, cwd=self.root, env=self.env), "ask")
         self.assertEqual(hook("git-guard.py", LIVE, push, cwd=self.root, env=self.env), "deny", "no checks ran yet")
         self.assertEqual(self.flag(self.calls()[-1], "--permission-prompts"), "none", "so an ask is refused there")
@@ -273,7 +273,7 @@ class Permissions(Tickets):
         self.assertIn("The developer pushes claude/7 from a terminal", told)
         self.assertNotIn(" push -u ", told)
         push = f"git -C '{self.tree}' push origin claude/7"
-        self.assertEqual(hook("stage-guard.py", LIVE, push, cwd=self.root, env=self.env), "deny")
+        self.assertEqual(hook("stage-guard", LIVE, push, cwd=self.root, env=self.env), "deny")
 
     def test_a_background_stage_is_told_what_it_may_not_do(self):
         self.at_review()

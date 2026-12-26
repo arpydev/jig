@@ -365,10 +365,10 @@ class InstallTest(unittest.TestCase):
         record = os.path.join(self.home, "workflow-core.json")
         with open(record) as f:
             self.assertEqual(json.load(f), {"owner": False})
-        self.install("--owner", "yes")
+        self.install("--owner", "yes", "--no-binary")
         with open(record) as f:
             self.assertEqual(json.load(f), {"owner": True})
-        self.install()
+        self.install("--no-binary")
         with open(record) as f:
             self.assertEqual(json.load(f), {"owner": True})
         self.assertEqual(self.install("--owner", "maybe").returncode, 2)

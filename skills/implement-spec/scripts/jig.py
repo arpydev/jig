@@ -11,7 +11,7 @@ import os
 import subprocess
 import sys
 
-NEEDS = "5"
+NEEDS = "6"
 CORE = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
 
 
@@ -36,6 +36,14 @@ def call(repo, session, *args):
     if r.returncode == 2 and r.stderr.startswith("usage: jig <command>"):
         stop(f"the one at {program()} is too old for them")
     return r
+
+
+def ended(repo, ticket):
+    """The sessions of a ticket run whose stage is over, as `jig` decides it."""
+    r = call(repo, None, "ended", ticket)
+    if r.returncode:
+        sys.exit(r.stderr.strip())
+    return r.stdout.splitlines()
 
 
 def require(repo):

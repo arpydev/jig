@@ -19,6 +19,7 @@ import bench_fixtures  # noqa: E402  (test_bench put scripts/ on the path)
 CORE = os.path.dirname(HERE)
 BINARY, setUpModule = jig_binary.BINARY, jig_binary.setUpModule
 LEDGER = os.path.join(CORE, "skills", "grade-run", "scripts", "ledger.py")
+DRIVE = os.path.join(CORE, "skills", "implement-spec", "scripts", "drive.py")
 SESSION = "status-session"
 ACTIONS = {"start": "start", "fix agent needed": "fix", "ready to merge": "merge",
            "merger needed": "resolve-conflict", "running": "wait"}
@@ -136,7 +137,7 @@ class SpecRuns(Repo):
             self.set_level(level)
             for spec, checkpoint, approval in cases:
                 with self.subTest(level=level, spec=spec):
-                    answer = self.ok([sys.executable, bench.DRIVE, "gate", spec, checkpoint, "--what", "x"]).strip()
+                    answer = self.ok([sys.executable, DRIVE, "gate", spec, checkpoint, "--what", "x"]).strip()
                     self.assertEqual(self.json(spec)["approvals"], [approval] if answer == "wait" else [])
 
     def test_nothing_is_left_once_every_step_is_settled(self):

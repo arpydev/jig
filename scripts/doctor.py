@@ -3,7 +3,8 @@
 
 Usage: doctor.py [--home <claude home>]
 
-Three checks, each line starting `ok` or `FAIL`:
+Four checks, each line starting `ok` or `FAIL`:
+- program: the `jig` the run and stage guards call runs and is new enough;
 - registration: every entry in the core's hooks/hooks.json and each installed pack's (listed in
   <home>/workflow-packs) is in <home>/settings.json exactly once, under its event and matcher, with its
   timeout; and hooks aren't switched off with disableAllHooks;
@@ -82,6 +83,24 @@ def check_links(home, files):
             else:
                 lines.append(f"ok        link {link}")
     return problems, lines
+
+
+def check_program():
+    """Name a `jig` the run and stage guards can't use; its launcher lets every call go ahead then."""
+    with open(os.path.join(CORE, "hooks", "jig-guard.sh")) as f:
+        needs = re.search(r"--needs (\d+) ", f.read())[1]
+    path = os.path.join(os.path.abspath(os.path.expanduser(os.environ.get("JIG_BIN_DIR") or "~/.jig/bin")), "jig")
+    try:
+        r = subprocess.run([path, "--needs", needs, "--version"], capture_output=True, stdin=subprocess.DEVNULL,
+                           timeout=30)
+        code = r.returncode
+    except (OSError, subprocess.TimeoutExpired):
+        code = None
+    if code == 0:
+        return [], []
+    fault = {None: f"no jig program runs at {path}", 2: f"{path} is too old"}.get(code, f"{path} crashed (exit {code})")
+    return [f"{fault}, so the run and stage guards let every call go ahead. Run update.sh or install.sh in the "
+            "Jig checkout"], []
 
 
 def matches(matcher, tool):
@@ -220,7 +239,7 @@ def main(argv):
     files = sources(home)
     problems, lines = [], []
     for check in (lambda: check_registration(settings, home, files), lambda: check_links(home, files),
-                  lambda: replay(settings)):
+                  check_program, lambda: replay(settings)):
         p, ok = check()
         problems += p
         lines += ok

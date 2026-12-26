@@ -3,8 +3,7 @@ use std::io::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
-const HIDDEN: &str = "bench-";
-const SKILLS_MAY_NEED: u32 = 5;
+const SKILLS_MAY_NEED: u32 = 6;
 const VERSION: &str = match option_env!("JIG_VERSION") {
     Some(version) => version,
     None => "built from source",
@@ -62,7 +61,7 @@ impl Command {
 
 fn help(commands: &[Command]) -> String {
     let mut out = "usage: jig <command>\n\n".to_string();
-    for command in commands.iter().filter(|c| !c.name.starts_with(HIDDEN)) {
+    for command in commands {
         let _ = writeln!(out, "  {}\n      {}", command.usage(), command.about);
     }
     out
@@ -147,12 +146,6 @@ mod tests {
             about: "Stops.",
             run: |_, _| Err(Failure::Stopped(7, "too big".to_string())),
         },
-        Command {
-            name: "bench-x",
-            args: "",
-            about: "",
-            run: |_, _| Err("failed".to_string().into()),
-        },
     ];
 
     fn call(args: &[&str]) -> Result<String, (u8, String)> {
@@ -167,13 +160,12 @@ mod tests {
     fn a_command_gets_the_arguments_after_its_name_and_keeps_its_own_exit_code() {
         assert_eq!(call(&["echo", "hi"]), Ok("hi".to_string()));
         assert_eq!(call(&["stop"]), Err((7, "too big".to_string())));
-        assert_eq!(call(&["bench-x"]), Err((1, "failed".to_string())));
     }
 
     #[test]
     fn a_need_it_meets_runs_the_command_and_one_it_does_not_gets_the_help_an_older_one_gives() {
-        assert_eq!(call(&["--needs", "5", "echo", "hi"]), Ok("hi".to_string()));
-        for needs in ["6", "", "x"] {
+        assert_eq!(call(&["--needs", "6", "echo", "hi"]), Ok("hi".to_string()));
+        for needs in ["7", "", "x"] {
             assert_eq!(call(&["--needs", needs, "echo", "hi"]), call(&["nosuch"]));
         }
     }
@@ -185,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn help_lists_every_command_but_the_hidden_ones() {
+    fn help_lists_every_command() {
         let expected = "usage: jig <command>\n\n  jig echo <word>\n      Says it back.\n  jig stop\n      Stops.\n";
         assert_eq!(call(&["--help"]), Ok(expected.to_string()));
         for args in [&[][..], &["nosuch"]] {

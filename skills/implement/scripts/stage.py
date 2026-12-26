@@ -58,7 +58,6 @@ SKILL = os.path.dirname(HERE)
 SKILLS = os.path.dirname(SKILL)
 sys.path.insert(0, os.path.join(SKILLS, "retro", "scripts"))
 import log as run_log  # noqa: E402
-import policy  # noqa: E402
 import resolve  # noqa: E402
 import stage_stats  # noqa: E402
 sys.path.insert(0, os.path.join(SKILLS, "implement-spec", "scripts"))
@@ -128,9 +127,8 @@ def detect_host(env, flag=None):
          "are set); pass --host claude|codex")
 
 
-def own(state, session, host, take, ticket, repo):
-    """Record <host> as the run's owner, or check it may be: the host the last stage end named (the owner until
-    one is named), or any host given --take; then record or check the worktree the start runs in."""
+def own(run, state, session, host, take, repo):
+    """Record or check the run's owner (the last stage end's named host, or --take's) and the worktree."""
     if host == "codex" and PHASES.index(state["phase"]) >= LATE:
         fail(CODEX_LATE)
     state.setdefault("hosts", {})
@@ -151,12 +149,13 @@ def own(state, session, host, take, ticket, repo):
             state["handovers"].append({"from": owner["host"], "to": host, "phase": state["phase"],
                                        "reason": take or "named next host"})
             owner["host"], took = host, True
-    live = [s for s in state["hosts"] if s != session and not policy.stage_over(state, s)]
+    over = jig.ended(run.repo, run.spec) if state["hosts"] else []
+    live = [s for s in state["hosts"] if s != session and s not in over]
     new_session = session not in state["hosts"]
     state["hosts"][session] = host
     note_place(state, repo, took, adopt_ok=new_session, live=live)
     if take and host != named:
-        log_override("take-run", take, session, f"start {ticket}: {was} -> {host}")
+        log_override("take-run", take, session, f"start {run.spec}: {was} -> {host}")
 
 
 def note_place(state, repo, may_move, adopt_ok=False, live=()):
@@ -232,7 +231,7 @@ def cmd_start(run, session, repo, host, take):
     os.makedirs(run.runs, exist_ok=True)
     if os.path.exists(run.state_path):
         state = run.load()
-        if policy.stage_over(state, session):
+        if session in jig.ended(repo, run.spec):
             fail("this session's stage is over; carry on in a fresh session")
     else:
         state = {"run": run.spec, "phase": "grill", "stage": "A", "sessions": [], "ended_sessions": [], "stay": [],
@@ -240,7 +239,7 @@ def cmd_start(run, session, repo, host, take):
     if state.get("finished"):
         print(f"{run.spec}: finished on {state['finished']}; nothing left to run.")
         return
-    own(state, session, host, take, run.spec, repo)
+    own(run, state, session, host, take, repo)
     if session not in state["sessions"]:
         state["sessions"].append(session)
     state.pop("advancing", None)
@@ -277,10 +276,15 @@ def cmd_start(run, session, repo, host, take):
         jig.hand_over(repo, None, "brief", run.spec, phase, *run.size)
 
 
-def record(run, session, key, value, says):
+def open_state(run, session):
     state = run.load()
-    if policy.stage_over(state, session):
+    if session in jig.ended(run.repo, run.spec):
         fail("this session's stage is over; carry on in a fresh session")
+    return state
+
+
+def record(run, session, key, value, says):
+    state = open_state(run, session)
     state[key] = value(state.get(key))
     run.save(state)
     print(f"{run.spec}: {says}")
@@ -302,9 +306,7 @@ def cmd_done(run, session, text):
 
 
 def cmd_knowledge(run, session, repo, paths):
-    state = run.load()
-    if policy.stage_over(state, session):
-        fail("this session's stage is over; carry on in a fresh session")
+    state = open_state(run, session)
     r = subprocess.run([sys.executable, KNOWLEDGE, "--repo", repo, "status", *paths], capture_output=True, text=True)
     if r.returncode:
         fail(r.stderr.strip() or "knowledge.py status failed")
@@ -369,9 +371,7 @@ def unmerged_retro_branches(state):
 
 
 def cmd_finish(run, session, reasons, repo):
-    state = run.load()
-    if policy.stage_over(state, session):
-        fail("this session's stage is over; carry on in a fresh session")
+    state = open_state(run, session)
     if state["phase"] != "retro":
         fail(f"finish closes the retro; the run is at {state['phase']}")
     branches = unmerged_retro_branches(state)

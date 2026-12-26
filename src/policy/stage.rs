@@ -1,0 +1,201 @@
+use super::alone::{carries_on, words};
+use super::{Call, Denial};
+use crate::repo::realpath;
+use regex::Regex;
+use serde_json::Value;
+use std::collections::BTreeSet;
+use std::path::Path;
+
+const SENDS_OUT: [&[&str]; 3] = [
+    &["git", "push"],
+    &["gh", "pr", "create"],
+    &["gh", "pr", "new"],
+];
+
+pub fn push_denial(command: &str) -> Option<Denial> {
+    let said: BTreeSet<&str> = command
+        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .collect();
+    let sends = |words: &&[&str]| words.iter().all(|word| said.contains(word));
+    SENDS_OUT.iter().any(sends).then(|| Denial {
+        rule: None,
+        reason: "this stage runs in the background, where nobody can say yes to a push or a pull request, so a command that mentions `git` and `push`, or `gh pr create`, is refused however it is written. Finish the stage without it: the session the ticket was started in makes the push and the pull request after the developer's yes. If this command does neither, write it without those words, such as a commit message in a file (`git commit -F <file>`).".to_string(),
+    })
+}
+
+fn lists(state: &Value, key: &str, session: &str) -> bool {
+    state[key]
+        .as_array()
+        .is_some_and(|all| all.iter().any(|known| known == session))
+}
+
+pub fn stage_over(state: &Value, session: &str) -> bool {
+    lists(state, "ended_sessions", session) && !lists(state, "stay", session)
+}
+
+pub fn runs_in_background(
+    background: bool,
+    session: Option<&str>,
+    launch: Option<&str>,
+    asked: &str,
+) -> bool {
+    background && session.or(launch) == Some(asked)
+}
+
+pub fn stage_denial(
+    call: &Call,
+    session: &str,
+    runs: &Path,
+    states: &[(String, Value)],
+) -> Option<Denial> {
+    let member = states
+        .iter()
+        .find(|(_, state)| lists(state, "sessions", session));
+    if let Some(denial) = member.and_then(|(ticket, _)| leaves_the_stages(call, ticket)) {
+        return Some(denial);
+    }
+    let (ticket, state) = states
+        .iter()
+        .find(|(_, state)| stage_over(state, session))?;
+    (!hands_over(call, runs, ticket)).then(|| over(runs, ticket, state))
+}
+
+fn over(runs: &Path, ticket: &str, state: &Value) -> Denial {
+    let phase = state
+        .get("phase")
+        .map_or_else(|| "None".to_string(), crate::schedule::py);
+    let handoff = runs.join(format!("{ticket}-handoff.md"));
+    Denial {
+        rule: Some("stage-over"),
+        reason: format!(
+            "this session's stage is over ({ticket} moves to the {phase} phase in a fresh session). Only the handoff is left: write {}, run `~/.jig/bin/jig advance {ticket} --check`, then offer the fresh session with the brief it prints. `jig implement {ticket}` carries the run on from here; it, `jig advance`, `git push` and `gh pr create` are allowed too, each as a command on its own with those words unquoted. If the developer says to stay in this session, run `stage.py stay {ticket}`; never run it on your own.",
+            handoff.display()
+        ),
+    }
+}
+
+fn joins(brief: &str, ticket: &str) -> bool {
+    let start = format!(r#"stage\.py['"]?\s+start\s+{}\b"#, regex::escape(ticket));
+    Regex::new(&start).is_ok_and(|start| start.is_match(brief))
+}
+
+fn leaves_the_stages(call: &Call, ticket: &str) -> Option<Denial> {
+    let reason = if call.messages_session {
+        format!("{ticket} is an implement run, and its work goes to a fresh session through its stage, never to another session. For a scope change run `~/.jig/bin/jig advance {ticket} <phase> --reopen`; at a stage end, `~/.jig/bin/jig advance {ticket} <phase>`. Ask the developer here if you are blocked.")
+    } else {
+        let brief = call.brief.as_deref()?;
+        if !brief.contains(ticket) || joins(brief, ticket) {
+            return None;
+        }
+        format!("this session brief names {ticket} but doesn't join its run. Use the brief `~/.jig/bin/jig advance {ticket} --check` prints, which starts with `stage.py start {ticket}`; for a scope change run `~/.jig/bin/jig advance {ticket} <phase> --reopen` first.")
+    };
+    Some(Denial {
+        rule: Some("work-stays-in-stages"),
+        reason,
+    })
+}
+
+fn hands_over(call: &Call, runs: &Path, ticket: &str) -> bool {
+    let own = |suffix: &str| realpath(&runs.join(format!("{ticket}{suffix}")));
+    let opens_own = call
+        .opens
+        .as_ref()
+        .is_some_and(|file| [own("-handoff.md"), own(".md")].contains(file));
+    call.offers_session
+        || call.command.contains("implement/scripts/stage.py")
+        || opens_own
+        || words(&call.command).is_some_and(|words| carries_on(&words))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::path::PathBuf;
+
+    fn rule_in(state: &Value, session: &str, call: &Call) -> Option<&'static str> {
+        let states = [("7".to_string(), state.clone())];
+        stage_denial(call, session, Path::new("/data/runs"), &states).and_then(|denial| denial.rule)
+    }
+
+    fn rule(session: &str, call: &Call) -> Option<&'static str> {
+        let state = json!({"phase": "build", "sessions": ["over", "stayed", "open"],
+                           "ended_sessions": ["over", "stayed"], "stay": ["stayed"]});
+        rule_in(&state, session, call)
+    }
+
+    fn ran(command: &str) -> Call {
+        Call {
+            command: command.to_string(),
+            ..Call::default()
+        }
+    }
+
+    fn opened(file: &str) -> Call {
+        Call {
+            opens: Some(PathBuf::from(file)),
+            ..Call::default()
+        }
+    }
+
+    #[test]
+    fn only_a_session_whose_stage_ended_is_held_to_the_handoff() {
+        assert_eq!(rule("over", &Call::default()), Some("stage-over"));
+        for session in ["stayed", "open", "stranger"] {
+            assert_eq!(rule(session, &Call::default()), None, "{session}");
+        }
+        assert_eq!(
+            rule_in(&json!({"run": "7"}), "over", &Call::default()),
+            None
+        );
+    }
+
+    #[test]
+    fn an_ended_session_may_still_hand_over() {
+        let offers = Call {
+            offers_session: true,
+            ..Call::default()
+        };
+        let stage = ran("python3 ~/.claude/skills/implement/scripts/stage.py stay 7");
+        let own = [opened("/data/runs/7-handoff.md"), opened("/data/runs/7.md")];
+        for call in [offers, stage].iter().chain(&own) {
+            assert_eq!(rule("over", call), None);
+        }
+        assert_eq!(
+            rule("over", &opened("/data/runs/8-handoff.md")),
+            Some("stage-over")
+        );
+        assert_eq!(rule("over", &ran("git commit -m x")), Some("stage-over"));
+    }
+
+    #[test]
+    fn a_runs_work_leaves_only_through_its_stages() {
+        let message = Call {
+            messages_session: true,
+            ..Call::default()
+        };
+        let brief = |text: &str| Call {
+            brief: Some(text.to_string()),
+            ..Call::default()
+        };
+        assert_eq!(rule("open", &message), Some("work-stays-in-stages"));
+        assert_eq!(
+            rule("open", &brief("Build 7")),
+            Some("work-stays-in-stages")
+        );
+        for text in ["Run `stage.py start 7`, then build 7", "Unrelated work"] {
+            assert_eq!(rule("open", &brief(text)), None, "{text}");
+        }
+        assert_eq!(rule("stranger", &message), None);
+    }
+
+    #[test]
+    fn a_push_or_a_pull_request_is_known_by_its_words() {
+        for command in ["git -C x push", "echo git; echo push", "gh pr new"] {
+            assert!(push_denial(command).is_some(), "{command}");
+        }
+        for command in ["git pushed", "git_push", "gh pr view"] {
+            assert!(push_denial(command).is_none(), "{command}");
+        }
+    }
+}

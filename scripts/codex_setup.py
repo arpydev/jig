@@ -12,6 +12,9 @@ import tempfile
 
 GUARD = Path(__file__).resolve().with_name("codex_guard.py")
 sys.path.append(str(GUARD.parents[1] / "hooks"))
+sys.path.append(str(GUARD.parents[1] / "skills/implement-spec/scripts"))
+import jig  # noqa: E402
+
 EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse")
 TRUSTED_SKILLS = ("diagram", "grade-run", "implement", "implement-spec", "knowledge-map", "retro", "setup-workflow")
 LIMITS = """Codex can't do these here, so the developer or Claude does them:
@@ -81,7 +84,7 @@ def script_folders():
 
 def guard_folders():
     """The folders holding the code a registered command runs."""
-    return [GUARD.parent, GUARD.parents[1] / "hooks", *script_folders()]
+    return [GUARD.parent, GUARD.parents[1] / "hooks", *script_folders(), Path(jig.program()).parent.resolve()]
 
 
 def revision():
@@ -91,7 +94,7 @@ def revision():
     for scripts in script_folders():
         sources.extend(sorted(path for path in scripts.glob("*") if path.suffix in (".py", ".mjs")))
     digest = hashlib.sha256()
-    for source in sources:
+    for source in (*sources, Path(jig.program())):
         digest.update(source.read_bytes())
     return digest.hexdigest()
 
@@ -198,7 +201,7 @@ def doctor(config, root):
         transcript.parent.mkdir(parents=True)
         meta = dict(id="doctor", source="vscode", thread_source="agent_created_thread")
         transcript.write_text(json.dumps({"type": "session_meta", "payload": meta}))
-        env = dict(os.environ, CODEX_HOME=tmp, CLAUDE_HOME=tmp, HOME=tmp)
+        env = dict(os.environ, CODEX_HOME=tmp, CLAUDE_HOME=tmp, HOME=tmp, JIG_BIN_DIR=os.path.dirname(jig.program()))
         env.pop("CODEX_THREAD_ID", None)
         env.pop("CODEX_SESSION_ID", None)
         for tool, fields, denied in [("pwd", {}, False), ("touch blocked", {}, True),
