@@ -165,10 +165,15 @@ pub fn verdict(request: &Request, call: &Call) -> Result<Verdict, Fault> {
     };
     let outgoing = Outgoing { call, known: found };
     let report = outgoing.checked(request);
+    let unclassified = !request.asked.judge && !report.failed.is_empty();
     let label = match connector {
         Some(connector) => Some(connector.action.clone()),
         None if report.answered => report.write.clone(),
-        None => outgoing.known.map(|(_, label)| label.to_string()),
+        None => outgoing
+            .known
+            .map(|(_, label)| label)
+            .or_else(|| unclassified.then_some("not classified"))
+            .map(str::to_string),
     };
     let Some(label) = label else {
         if request.asked.judge && !report.failed.is_empty() {

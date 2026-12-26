@@ -1,4 +1,6 @@
+use crate::pack::kill_group;
 use std::io::{BufRead as _, BufReader, Write as _};
+use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
@@ -58,12 +60,16 @@ pub fn run(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
+        .process_group(0)
         .spawn()
         .map_err(|_| "Missing")?;
     if let Some(mut stdin) = child.stdin.take() {
         thread::spawn(move || stdin.write_all(input.as_bytes()));
     }
     let failed = spoken(&mut child).map_or(Some("Stopped"), |lines| heard(&lines, until, take));
+    if failed.is_some() {
+        kill_group(child.id());
+    }
     let _ = child.kill();
     let _ = child.wait();
     failed.map_or(Ok(()), Err)

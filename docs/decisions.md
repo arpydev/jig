@@ -354,7 +354,7 @@ Python that no other ticket covered, sorted by the rule above. `hooks/override.p
 
 The guards move in two steps: the run and stage guards first, then the rest. The first step also changed `stage.py`, which asks `jig ended` whose stage is over, and the Codex guard, which asks `jig guard --judge`. In the second, `jig` took over one hook for every tool call. It starts Python only for the outbound checks packs ship as Python files and for `ratchet.py`'s comment parser, so each has one implementation.
 
-The one hook also means one time limit: the host kills the whole chain, and with it every guard's answer. So all the Python the chain starts shares one 8-second deadline, counted from when `jig` starts, and a check that finds less time left gets less. `git` calls have no limit of their own, so a repository where they alone take 10 seconds still loses the answer (#142).
+The one hook also means one time limit: the host kills the whole chain, and with it every guard's answer. So all the Python the chain starts shares one 8-second deadline, counted from when `jig` starts, and a check that finds less time left gets less. `git` calls have no limit of their own, so a repository where they alone take 10 seconds still loses the answer (#142). A stopped helper is killed with every process it started. If it stops before saying whether a command writes and a pack declares writes, the command asks, so a broken Python asks on every command until it is fixed.
 
 `context-guard.py` and `brevity-guard.py` stay in Python: they remind and never judge a call.
 

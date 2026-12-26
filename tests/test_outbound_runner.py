@@ -85,6 +85,29 @@ class Started(test_resolve.Project):
         self.assertEqual(decision, "ask")
         self.assertIn("f-hang", reason)
 
+    def test_a_stopped_check_leaves_no_process_it_started_running(self):
+        self.pack(**{"f-hang.py": "import subprocess\ndef check(text):\n"
+                                  "    child = subprocess.Popen(['sleep', '60'])\n"
+                                  "    open(__file__ + '.pid', 'w').write(str(child.pid))\n"
+                                  "    child.wait()\n"})
+        self.bash("git push")
+        with open(os.path.join(self.checks, "f-hang.py.pid")) as f:
+            child = f.read()
+        state = subprocess.run(["ps", "-o", "stat=", "-p", child], capture_output=True, text=True).stdout.strip()
+        self.assertIn(state[:1], ("", "Z"))
+
+    def test_a_command_asks_when_the_checks_stop_before_saying_whether_it_writes(self):
+        self.pack(**{"f-hang.py": "import time\ntime.sleep(60)\n"})
+        decision, reason = self.bash("tracker post 1")
+        self.assertEqual(decision, "ask")
+        self.assertIn("External write (not classified)", reason)
+        self.assertIn("f-hang", reason)
+
+    def test_a_command_asks_when_python_is_missing_and_a_check_declares_writes(self):
+        self.pack()
+        self.env["PATH"] = self.checks
+        self.assertIn("External write (not classified)", self.bash("tracker post 1")[1])
+
     def test_a_write_asks_and_names_the_checks_when_python_is_missing(self):
         self.pack()
         self.env["PATH"] = self.checks
