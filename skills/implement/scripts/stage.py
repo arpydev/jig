@@ -372,6 +372,8 @@ def cmd_finish(run, session, reasons, repo):
 
 def cmd_stay(run, session):
     state = run.load()
+    if session in state.get("taken_over", []):
+        fail(f"another session took over {run.spec} from this one, so it can't stay on")
     if session not in state["stay"]:
         state["stay"].append(session)
     state["ended_sessions"] = [s for s in state["ended_sessions"] if s != session]

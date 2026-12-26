@@ -94,7 +94,33 @@ class Takeover(StageBase):
         self.take()
         state = self.state()
         self.assertEqual(state["taken_over"], ["b", "d"])
-        self.assertEqual(state["stay"], ["s1"] if "s1" in state["stay"] else [])
+        self.assertNotIn("b", state["stay"])
+
+    def guarded(self, session, tool, **tool_input):
+        out = self.hooked("stage-guard", hook_event_name="PreToolUse", tool_name=tool, tool_input=tool_input,
+                          session_id=session, cwd=self.wt2)
+        return json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"] if out else None
+
+    def test_the_old_session_is_refused_every_tool_even_after_it_was_told_to_stay(self):
+        self.at(self.wt1, "stay", "7", session="b")
+        self.type(f"{WORDS} crashed")
+        self.take()
+        stage = "python3 ~/.claude/skills/implement/scripts/stage.py"
+        commands = [f"{stage} stay 7", f"{stage} done 7 x", "~/.jig/bin/jig advance 7 deploy --approved",
+                    "~/.jig/bin/jig implement 7", "git push", "gh pr create"]
+        calls = [("Edit", {"file_path": os.path.join(self.wt1, "a.py")}), ("Read", {"file_path": self.wt1}),
+                 *(("Bash", {"command": c}) for c in commands)]
+        for tool, given in calls:
+            self.assertIn("took over", self.guarded("b", tool, **given) or "", f"{tool} {given}")
+            self.assertIsNone(self.guarded("c", tool, **given), f"{tool} {given}")
+
+    def test_stay_and_done_refuse_in_the_old_session_with_the_hooks_off(self):
+        self.type(f"{WORDS} crashed")
+        self.take()
+        before = self.state()
+        self.assertIn("took over", self.at(self.wt2, "stay", "7", session="b", expect=1))
+        self.at(self.wt2, "done", "7", "x", session="b", expect=1)
+        self.assertEqual(self.state(), before)
 
     def test_a_dirty_old_worktree_refuses_and_keeps_the_words_for_the_rerun(self):
         with open(os.path.join(self.wt1, "new.txt"), "w") as f:

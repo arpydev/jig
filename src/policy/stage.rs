@@ -48,6 +48,12 @@ pub fn stage_denial(
     runs: &Path,
     states: &[(String, Value)],
 ) -> Option<Denial> {
+    let taken = states
+        .iter()
+        .find(|(_, state)| lists(state, "taken_over", session));
+    if let Some((ticket, _)) = taken {
+        return Some(taken_from(ticket));
+    }
     let member = states
         .iter()
         .find(|(_, state)| lists(state, "sessions", session));
@@ -58,6 +64,15 @@ pub fn stage_denial(
         .iter()
         .find(|(_, state)| stage_over(state, session))?;
     (!hands_over(call, runs, ticket)).then(|| over(runs, ticket, state))
+}
+
+fn taken_from(ticket: &str) -> Denial {
+    Denial {
+        rule: Some("taken-over"),
+        reason: format!(
+            "another session took over {ticket} from this one, on the developer's yes, so this session can't change the run any more: every tool is refused here. Tell the developer, and end the turn."
+        ),
+    }
 }
 
 fn over(runs: &Path, ticket: &str, state: &Value) -> Denial {
@@ -148,6 +163,17 @@ mod tests {
             rule_in(&json!({"run": "7"}), "over", &Call::default()),
             None
         );
+    }
+
+    #[test]
+    fn a_taken_over_session_may_not_even_hand_over() {
+        let state = json!({"phase": "build", "sessions": ["old"], "ended_sessions": ["old"],
+                           "taken_over": ["old"], "stay": []});
+        let stage = ran("python3 ~/.claude/skills/implement/scripts/stage.py stay 7");
+        for call in [Call::default(), stage, ran("git push")] {
+            assert_eq!(rule_in(&state, "old", &call), Some("taken-over"));
+        }
+        assert_eq!(rule_in(&state, "new", &Call::default()), None);
     }
 
     #[test]
