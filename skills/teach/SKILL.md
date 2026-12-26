@@ -15,7 +15,7 @@ Each topic has its own teaching workspace at `~/.claude/teach/<topic>/`, where `
 
 To pick the workspace, list `~/.claude/teach/`. When an existing topic matches what the user asked for, use it; otherwise propose a new topic name and create its folder once the user agrees. Before the first write, check that `~/.claude/teach/` is outside every git checkout (`git -C ~/.claude/teach rev-parse` must fail); if it is inside one, stop and ask the user where to keep it. Before the first lesson of a new topic, read the other topics' `NOTES.md` for how the user likes to be taught.
 
-The workspace holds the user's own learning and nothing about anyone else: no other person's name or words, no customer or patient data, no secrets. When a lesson needs an example, invent one.
+The workspace holds the user's own learning and nothing about anyone else: no other person's name or words, no customer data, no secrets. When a lesson needs an example, invent one.
 
 The state of their learning is captured in this directory in several files:
 

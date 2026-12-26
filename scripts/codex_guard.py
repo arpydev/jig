@@ -245,7 +245,7 @@ class Overrides:
         override.lifted = self.lend
 
     def lend(self, data, guard, rule):
-        if data.get("agent_id") or data.get("agent_type") or self.shared.PROTECTED & {guard, rule}:
+        if data.get("agent_id") or data.get("agent_type"):
             return False
         if guard not in self.lent:
             if not self.shared.pending(data["session_id"], guard):

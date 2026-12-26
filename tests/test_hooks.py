@@ -1216,11 +1216,11 @@ class Override(unittest.TestCase):
             self.assertEqual(out["permissionDecision"], "deny", tool)
             self.assertIn("override <guard>", out["permissionDecisionReason"])
 
-    def outbound_env(self, check_name):
+    def outbound_env(self, check_name, extra=""):
         checks = os.path.join(self.root, "checks")
         os.makedirs(checks, exist_ok=True)
         with open(os.path.join(checks, f"{check_name}.py"), "w") as f:
-            f.write("def check(text):\n    return 'no secrets' if 'sesame' in text else None\n")
+            f.write(extra + "def check(text):\n    return 'no secrets' if 'sesame' in text else None\n")
         return dict(self.env, OUTBOUND_CHECKS_DIR=checks)
 
     def test_outbound_lifted_deny_still_asks(self):
@@ -1233,11 +1233,11 @@ class Override(unittest.TestCase):
         self.assertIn("Overridden once by the developer: secret-word", out["permissionDecisionReason"])
         self.assertEqual(self.logged()[0]["rule"], "secret-word")
 
-    def test_patient_data_check_is_not_overridable(self):
-        env = self.outbound_env("nhs-number")
+    def test_a_check_can_refuse_overrides(self):
+        env = self.outbound_env("secret-word", "OVERRIDABLE = False\n")
         post = ("outbound-guard.py", "Bash",{"command": "gh pr comment 1 -b sesame"})
         self.assertNotIn("override", self.call(*post, env=env)["permissionDecisionReason"])
-        self.type("override outbound-guard it is a test number")
+        self.type("override outbound-guard the word is the product name")
         self.assertEqual(self.decision(*post, env=env), "deny")
         self.assertFalse(os.path.exists(self.log))
 

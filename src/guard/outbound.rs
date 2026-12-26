@@ -37,7 +37,7 @@ impl Report {
         }
         if let Some(reason) = answer.get("deny").and_then(Value::as_str) {
             self.denials.push(Denial {
-                rule: Some(name.clone().leak()),
+                rule: (!answer.contains_key("final")).then(|| &*name.clone().leak()),
                 reason: reason.to_string(),
             });
         }
@@ -55,7 +55,7 @@ impl Report {
         let left: Vec<String> = names.filter(|name| !self.finished.contains(name)).collect();
         let fault = Fault {
             said: Some(left.join(", ")),
-            ..Fault::new(kind, "run-checks")
+            ..Fault::new(kind, "outbound-checks")
         };
         log::note(GUARD, &fault, "");
         self.failed.extend(left);
@@ -177,7 +177,7 @@ pub fn verdict(request: &Request, call: &Call) -> Result<Verdict, Fault> {
     };
     let Some(label) = label else {
         if request.asked.judge && !report.failed.is_empty() {
-            return Err(Fault::new("CheckFailed", "run-checks"));
+            return Err(Fault::new("CheckFailed", "outbound-checks"));
         }
         return Ok(Verdict::default());
     };

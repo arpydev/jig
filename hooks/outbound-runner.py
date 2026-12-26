@@ -2,7 +2,8 @@
 
 The request on stdin holds the folder of checks, the outgoing text (or the connector's input as data), the folder of
 the call, each command segment's readings, and the built-in write jig already found. The answers are the write to ask
-about, then each check's deny reason, then each check's warnings, then done. jig stops this program at its time limit
+about, then each check's deny reason, then each check's warnings, then done. A check that says `OVERRIDABLE = False`
+has its deny marked final, which no typed override lifts. jig stops this program at its time limit
 and names every check with no warnings line. Anything a check prints goes to stderr.
 """
 import glob
@@ -85,7 +86,8 @@ def main():
         if text is None:
             text = json.dumps(request["data"], ensure_ascii=False)
         for name, module in modules:
-            say(name=name, deny=guarded(name, lambda: check(module, text, request["cwd"])))
+            final = {} if getattr(module, "OVERRIDABLE", True) else {"final": True}
+            say(name=name, deny=guarded(name, lambda: check(module, text, request["cwd"])), **final)
         for name, module in modules:
             lines = guarded(name, lambda: warn(module, text, request["cwd"]), warn=[])
             if lines is not None:

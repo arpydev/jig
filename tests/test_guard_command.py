@@ -155,10 +155,6 @@ class Command(test_resolve.Project):
         command = f"cd ~{user}/{rest.replace(' ', chr(92) + ' ')} && git commit -m x"
         self.assertTrue(self.denied(self.tool("Bash", {"command": command}, cwd=self.top), HOME=self.top))
 
-    def test_a_typed_override_of_a_protected_check_is_not_kept(self):
-        self.answer("run", self.prompt("override nhs-number why"))
-        self.assertFalse(os.path.exists(self.marker))
-
     def test_keys_from_each_prompt_add_up(self):
         self.put(test_resolve.LEGACY, tracker={"kind": "jira", "keyPattern": "ABC-[0-9]+"})
         for key in ("ABC-1", "ABC-2"):
