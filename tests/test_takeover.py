@@ -1,9 +1,11 @@
 """A new session takes over a run whose earlier session stopped without ending, once the developer types
 `override take-over <reason>` in it."""
+import fcntl
 import json
 import os
 import shutil
 import subprocess
+import time
 import unittest
 
 import jig_binary
@@ -113,6 +115,39 @@ class Takeover(StageBase):
         for tool, given in calls:
             self.assertIn("took over", self.guarded("b", tool, **given) or "", f"{tool} {given}")
             self.assertIsNone(self.guarded("c", tool, **given), f"{tool} {given}")
+
+    def test_no_override_lets_the_old_session_through(self):
+        self.type(f"{WORDS} crashed")
+        self.take()
+        self.type("override stage-guard one more push", session="b")
+        refused = self.guarded("b", "Bash", command="git push") or ""
+        self.assertIn("took over", refused)
+        self.assertNotIn("override", refused)
+
+    def test_a_command_that_read_the_run_before_the_takeover_cannot_undo_it(self):
+        with open(os.path.join(self.runs, "7-state.lock"), "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            late = subprocess.Popen(self.command(["done", "7", "late"], self.wt1, "b"), cwd=self.wt1, env=self.env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            self.addCleanup(late.kill)
+            self.wait_until_blocked_on(lock, late)
+            state = {**self.state(), "taken_over": ["b"]}
+            with open(os.path.join(self.runs, "7-implement.json"), "w") as f:
+                json.dump(state, f)
+        out = late.communicate(timeout=30)[0]
+        self.assertNotEqual(late.returncode, 0, out)
+        self.assertIn("took over", out)
+        self.assertEqual(self.state(), state)
+
+    def wait_until_blocked_on(self, lock, process):
+        waiter = f":{os.fstat(lock.fileno()).st_ino} "
+        deadline = time.time() + 30
+        while time.time() < deadline and process.poll() is None:
+            with open("/proc/locks") as f:
+                if any("->" in line and waiter in line for line in f):
+                    return
+            time.sleep(0.02)
+        self.fail("the command never waited for the run's lock")
 
     def test_stay_and_done_refuse_in_the_old_session_with_the_hooks_off(self):
         self.type(f"{WORDS} crashed")

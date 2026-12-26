@@ -89,8 +89,8 @@ def setting(repo, *args):
 class Run:
     """The run's files in <runData>/runs/, found as drive.py finds them."""
 
-    def __init__(self, repo, ticket, oversized=False):
-        self.spec, self.repo = ticket, repo
+    def __init__(self, repo, ticket, oversized=False, session=None):
+        self.spec, self.repo, self.session = ticket, repo, session
         self.size = ["--oversized"] if oversized else []
         self.main = (os.path.isdir(repo) and resolve.main_checkout(repo)) or fail(f"not a git repository: {repo}")
         self.runs = os.path.join(resolve.run_data(self.main, {"runData": setting(repo, "get", "runData")}) or self.main, "runs")
@@ -109,7 +109,7 @@ class Run:
 
     def save(self, state):
         os.makedirs(self.runs, exist_ok=True)
-        stage_stats.keep_stats(self.state_path, state)
+        stage_stats.keep_stats(self.state_path, state, self.session)
 
 
 def place_text(state):
@@ -434,7 +434,7 @@ def check_rest(command, rest):
 
 
 def dispatch(a, reasons):
-    run = Run(a.repo, a.ticket, a.oversized)
+    run = Run(a.repo, a.ticket, a.oversized, a.session)
     if a.command == "start":
         cmd_start(run, a.session, a.repo, detect_host(os.environ, a.host), a.take)
     elif a.command == "knowledge":

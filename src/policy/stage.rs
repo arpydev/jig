@@ -68,7 +68,7 @@ pub fn stage_denial(
 
 fn taken_from(ticket: &str) -> Denial {
     Denial {
-        rule: Some("taken-over"),
+        rule: None,
         reason: format!(
             "another session took over {ticket} from this one, on the developer's yes, so this session can't change the run any more: every tool is refused here. Tell the developer, and end the turn."
         ),
@@ -170,10 +170,15 @@ mod tests {
         let state = json!({"phase": "build", "sessions": ["old"], "ended_sessions": ["old"],
                            "taken_over": ["old"], "stay": []});
         let runs_stage_py = ran("python3 ~/.claude/skills/implement/scripts/stage.py stay 7");
+        let states = [("7".to_string(), state)];
+        let denied =
+            |session, call: &Call| stage_denial(call, session, Path::new("/data/runs"), &states);
         for call in [Call::default(), runs_stage_py, ran("git push")] {
-            assert_eq!(rule_in(&state, "old", &call), Some("taken-over"));
+            let denial = denied("old", &call).expect("refused");
+            assert_eq!(denial.rule, None);
+            assert!(denial.reason.contains("took over"), "{}", denial.reason);
         }
-        assert_eq!(rule_in(&state, "new", &Call::default()), None);
+        assert!(denied("new", &Call::default()).is_none());
     }
 
     #[test]
