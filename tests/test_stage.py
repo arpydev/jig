@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jig_binary  # noqa: E402
+from file_locks import blocked_on  # noqa: E402
 CORE, setUpModule = jig_binary.CORE, jig_binary.setUpModule
 STAGE = os.path.join(CORE, "skills", "implement", "scripts", "stage.py")
 DRIVE = os.path.join(CORE, "skills", "implement-spec", "scripts", "drive.py")
@@ -23,14 +24,6 @@ SETTINGS = {"version": 1, "committed": True, "tracker": {"kind": "github", "tick
 ENV = {name: value for name, value in os.environ.items()
        if name not in ("JIG_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")}
 ENV.update(CLAUDECODE="1", JIG_BIN_DIR=jig_binary.FOLDER)
-
-
-def blocked_on(lock):
-    """The pids /proc/locks shows waiting for the flock on this open file."""
-    inode = os.fstat(lock.fileno()).st_ino
-    with open("/proc/locks") as f:
-        return {int(fields[5]) for fields in map(str.split, f)
-                if fields[1] == "->" and fields[6].rsplit(":", 1)[1] == str(inode)}
 
 GOOD_HANDOFF = """# 7 handoff: next is build
 
@@ -119,7 +112,6 @@ class StageBase(unittest.TestCase):
 
 
 class StartTest(StageBase):
-    @unittest.skipUnless(os.path.exists("/proc/locks"), "needs /proc/locks to see who waits for the lock")
     def test_concurrent_session_cost_and_friction_updates(self):
         self.ok("start", "7")
         runs = Path(self.runs)

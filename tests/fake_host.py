@@ -21,6 +21,7 @@ import time
 import unittest
 
 import fake_ticket
+import jig_binary
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 CORE = os.path.dirname(HERE)
@@ -110,10 +111,7 @@ def write(path, text):
         f.write(text)
 
 
-def build():
-    if not shutil.which("cargo"):
-        raise unittest.SkipTest("cargo not installed")
-    subprocess.run(["cargo", "build", "-q", "--manifest-path", os.path.join(CORE, "Cargo.toml")], check=True)
+build = jig_binary.setUpModule
 
 
 class Project(unittest.TestCase):

@@ -8,16 +8,12 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import jig_binary  # noqa: E402
 import test_binary  # noqa: E402
 
 CORE = os.path.dirname(HERE)
 BINARY = os.path.join(CORE, "target", "debug", "jig")
-
-
-def setUpModule():
-    if not shutil.which("cargo"):
-        raise unittest.SkipTest("cargo not installed")
-    subprocess.run(["cargo", "build", "-q", "--manifest-path", os.path.join(CORE, "Cargo.toml")], check=True)
+setUpModule = jig_binary.setUpModule
 
 
 class Project(test_binary.Released):
