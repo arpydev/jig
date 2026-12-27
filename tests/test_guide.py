@@ -97,6 +97,10 @@ class Anchors(unittest.TestCase):
         broken = [a for a in re.findall(r"\]\(#([\w-]+)\)", text) if a not in have]
         self.assertEqual(broken, [])
 
+    def test_no_list_item_runs_into_the_one_before(self):
+        joined = [line for line in guide_text().splitlines() if re.search(r"\S- \*\*", line)]
+        self.assertEqual(joined, [])
+
     def test_only_what_no_release_has_is_marked_unreleased(self):
         body = section(guide_text(), "Unreleased")
         self.assertEqual(re.findall(r"#\d+\b", body), UNRELEASED)
