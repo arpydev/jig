@@ -302,8 +302,9 @@ class Older(Moving):
         os.makedirs(self.runs)
         old = json.loads(self.read(os.path.join(jig_binary.CORE, "tests/fixtures/switch/ticket/7-implement.json")))
         self.save({**old, "phase": phase, "stage": STAGES[phase], **self.KEPT, "criteria": "- AC1", "done": ["Form"]})
-        with open(os.path.join(self.runs, "7-plan.md"), "w") as f:
-            f.write(test_stage.PLAN)
+        for name, text in (("7-plan.md", test_stage.PLAN), ("7-review.md", jig_binary.CLEAN_REVIEW)):
+            with open(os.path.join(self.runs, name), "w") as f:
+                f.write(text)
 
     def rest(self):
         return {key: value for key, value in self.state().items() if key not in self.CHANGED}

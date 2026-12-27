@@ -2,7 +2,7 @@ use super::asked::{Move, NOT_SIGNED_OFF, NO_PR, SKIP_DIAGRAM};
 use super::Step;
 use crate::repo::{quote, SKILLS_BESIDE_THE_CALLER};
 use crate::runs::place_of;
-use crate::transition::{diagram, git, pull_request};
+use crate::transition::{diagram, git, pull_request, triage};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
@@ -71,6 +71,7 @@ impl Step<'_> {
         if phase == "retro" && state["phase"] != "retro" {
             bends.extend(self.pull_request()?);
             bends.extend(self.signed_off()?);
+            triage::require(self.runs, ticket, state)?;
         }
         Ok(bends)
     }

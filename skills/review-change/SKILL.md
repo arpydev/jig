@@ -80,20 +80,20 @@ Give no sub-agent the plan, the conversation, your own findings or your view of 
 
 - The diff command and commit list.
 - The path or fetched contents of the spec.
-- The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. Under 400 words."
+- The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. End the report with a `### Findings` heading and put nothing under it but the findings: one line each, starting `S1 [criterion 2]` with the acceptance criterion it breaks, or `S1 [none]`, numbered from 1, with any detail indented below it; with nothing to report, only the line "No findings". Under 400 words."
 
 **Correctness sub-agent prompt** should include:
 
 - Where the change is: the diff command and commit list, or the PR link.
 - Where the spec or ticket is, and its parent, so it reads them itself. Pointers only, not your summary.
 - The checklist in [references/correctness.md](references/correctness.md), pasted in full.
-- The brief: "Review the code for correctness bugs, gaps against the spec or ticket and its parent, weakened safeguards and missing tests. Give file, line and a concrete failure for each finding. Mark each finding **ours** (introduced by this diff) or **existing** (already there), and trace the code before claiming either. Copy the repository to a temporary folder and run the changed code there on inputs its own tests don't use: malformed, duplicated, missing, and real files of the kind it reads. Mark each finding **ran** or **reasoned**."
+- The brief: "Review the code for correctness bugs, gaps against the spec or ticket and its parent, weakened safeguards and missing tests. Give file, line and a concrete failure for each finding. Mark each finding **ours** (introduced by this diff) or **existing** (already there), and trace the code before claiming either. Copy the repository to a temporary folder and run the changed code there on inputs its own tests don't use: malformed, duplicated, missing, and real files of the kind it reads. Mark each finding **ran** or **reasoned**. End the report with a `### Findings` heading and put nothing under it but the findings: one line each, starting `C1 [criterion 2]` with the acceptance criterion it breaks, or `C1 [none]`, numbered from 1, with any detail indented below it; with nothing to report, only the line "No findings"."
 
 If the spec is missing, skip the Spec sub-agent and note this in the final report.
 
 ### 5. Save and aggregate
 
-When the caller names a run, save the three reports word for word as `<runData>/runs/<run>-review.md` (`runData` from `settings.py get runData`) before anyone triages them or fixes anything; the grader reads the raw reports.
+When the caller names a run, save the three reports word for word as `<runData>/runs/<run>-review.md`, each under its `## Standards`, `## Spec` or `## Correctness` heading in that order (`runData` from `settings.py get runData`), before anyone triages them or fixes anything; the grader reads the raw reports. A second review replaces the file. When `jig triage` can't read a report, ask that reviewer to write it again and save its answer rather than editing the saved one.
 
 Present the three reports under `## Standards`, `## Spec` and `## Correctness` headings, verbatim or lightly cleaned. Do **not** merge or rerank findings, because the axes are deliberately separate (see _Why separate axes_).
 
@@ -102,6 +102,8 @@ End with a one-line summary: total findings per axis, and the worst issue _withi
 ### 6. Triage
 
 The caller triages, not the reviewers. Check every finding yourself, and confirm it or say why it's wrong. Where the failure can be run (a command, a test, a dev server), reproduce it before calling it confirmed. A finding checked only by reading code is plausible, and say so, because the developer approves fixes on your word. Show the developer the rejected ones too, with your reason, so they can overrule you. Existing problems are reported, not silently fixed.
+
+When the caller names a run, record the triage in `<runData>/runs/<run>-triage.md`, one table row per Spec and Correctness finding: `| C1 | fixed | why |` or `| C1 | left | why |`. `left` is anything not fixed, "wrong" and "already recorded" included.
 
 Then two more checks:
 

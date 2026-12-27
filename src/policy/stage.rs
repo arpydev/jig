@@ -83,7 +83,7 @@ fn over(runs: &Path, ticket: &str, state: &Value) -> Denial {
     Denial {
         rule: Some("stage-over"),
         reason: format!(
-            "this session's stage is over ({ticket} moves to the {phase} phase in a fresh session). Only the handoff is left: write {}, run `~/.jig/bin/jig advance {ticket} --check`, then offer the fresh session with the brief it prints. `jig implement {ticket}` carries the run on from here; it, `jig advance`, `git push` and `gh pr create` are allowed too, each as a command on its own with those words unquoted. If the developer says to stay in this session, run `stage.py stay {ticket}`; never run it on your own.",
+            "this session's stage is over ({ticket} moves to the {phase} phase in a fresh session). Only the handoff is left: write {}, run `~/.jig/bin/jig advance {ticket} --check`, then offer the fresh session with the brief it prints. `jig implement {ticket}` carries the run on from here; it, `jig advance`, `jig triage`, `git push` and `gh pr create` are allowed too, each as a command on its own with those words unquoted. If the developer says to stay in this session, run `stage.py stay {ticket}`; never run it on your own.",
             handoff.display()
         ),
     }

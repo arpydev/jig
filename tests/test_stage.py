@@ -73,7 +73,7 @@ class StageBase(unittest.TestCase):
 
     def record(self, session="s1"):
         """Save the plan file, the agreed criteria and some work done, which a later stage's brief needs."""
-        for name, text in (("7-plan.md", PLAN), ("criteria.md", CRITERIA)):
+        for name, text in (("7-plan.md", PLAN), ("criteria.md", CRITERIA), ("7-review.md", jig_binary.CLEAN_REVIEW)):
             with open(os.path.join(self.runs, name), "w") as f:
                 f.write(text)
         self.ok("criteria", "7", os.path.join(self.runs, "criteria.md"), session=session)

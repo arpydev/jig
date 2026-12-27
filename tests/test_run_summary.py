@@ -125,6 +125,13 @@ class RunSummary(unittest.TestCase):
             "Review findings naming its files": "1 high, 1 medium, 1 unrated (whole run: 1 high, 1 medium, 1 low, 1 unrated)",
         })
 
+    def test_findings_under_a_findings_block_are_counted(self):
+        self.record("50-review.md", "## Spec\n\n### Findings\n\nS1 [criterion 2] No test for refunds in `price.py`.\n\n"
+                    "## Correctness\n\n### Findings\n\nC1 [criterion 1] **ours, ran, high**: `src/price.py:4` twice.\n"
+                    "  It is a low blow.\n- **C2 [none]** low, `src/other.py:9`\n")
+        self.assertEqual(self.lines()["Review findings naming its files"],
+                         "1 high, 1 unrated (whole run: 1 high, 1 low, 1 unrated)")
+
     def test_a_run_with_no_red_run_says_so(self):
         self.state(red=[])
         self.assertEqual(self.lines()["Red runs"], "none recorded")

@@ -251,7 +251,6 @@ The upgrade from v1.9.0 and the `drive.py` and `stage.py` commands that only cal
 - **A reason flag is logged only when the move goes through,** after the yes is saved and before the move. A retry doesn't log it twice. A move that needed no yes can, if it was killed between the log and the save.
 - The run's lock is held from the read to the save, while the project's `signedOff` command and `gh` run too, so that command must not write to the run.
 - `checkpoint` and `advancing` are optional and older readers ignore them, so the run format stays 1. The needed version went from 3 to 4.
-
 **What stays in Python, for a ticket run:**
 
 - `stage.py start` creates the run, records its owner, and moves it into a new session's worktree. It shares two rules with `jig advance`: Codex stops at review, and work happens in the recorded worktree. A change to either goes in both.
@@ -467,6 +466,16 @@ The driver squash-merges each ticket onto the integration branch, runs the check
 `review-change` starts three reviewers in parallel, each with a fresh context: Standards, Spec and Correctness. Their raw reports are saved word for word for the grader.
 
 **Why:** a reviewer that didn't write the code doesn't share its blind spots, and the grader reads what the reviewers said rather than a summary.
+
+### The retro waits for the review's triage (#172)
+
+`jig triage`, in `src/transition/triage.rs`, checks that every Spec and Correctness finding has a row, and that one breaking a criterion is fixed or left on the developer's typed words, saved in `left`. The needed version went from 7 to 8.
+
+- **Only the `### Findings` block that ends each report is read,** and any other line in it fails. A defect written only above the block is not seen.
+- **A triage file older than the review fails,** when the review has findings: finding numbers restart each review, so old rows would answer new findings.
+- **`--reopen` renames the review and the triage file** to end `-before-reopen`: the work that runs again needs its own review.
+
+**Why:** patterns for stray formats in free prose kept letting findings through, and a written rule was missed by the agent it bound.
 
 ## Trust
 

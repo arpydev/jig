@@ -81,6 +81,7 @@ def install(home):
 
 
 MOVES = {"advance": ["--approved"], "reopen": ["--reopen"], "check": ["--check"]}
+CLEAN_REVIEW = "".join(f"## {name}\n\n### Findings\n\nNo findings\n\n" for name in ("Spec", "Correctness"))
 
 
 def as_session(args, session):

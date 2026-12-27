@@ -9,6 +9,8 @@ mod python;
 mod run;
 mod stage;
 
+pub use marker::typed;
+
 use crate::cli::{Failure, Outcome};
 use crate::json;
 use crate::policy::{Call, Denial};
