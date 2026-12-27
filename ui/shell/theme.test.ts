@@ -30,4 +30,9 @@ describe.each(['light', 'dark'] as const)('%s palette', (scheme) => {
     const low = textPairs(palette[scheme]).filter(([ink, surface]) => contrast(ink, surface) < 4.5);
     expect(low).toEqual([]);
   });
+
+  it('gives a text field border 3:1 against each surface', () => {
+    const p = palette[scheme];
+    expect([p.body, p.panel].filter((surface) => contrast(p.fieldLine, surface) < 3)).toEqual([]);
+  });
 });

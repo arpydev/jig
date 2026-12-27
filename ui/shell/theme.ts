@@ -6,6 +6,7 @@ export type Palette = {
   panel: string;
   selected: string;
   line: string;
+  fieldLine: string;
   text: string;
   muted: string;
   accent: string;
@@ -21,6 +22,7 @@ export const palette: Record<'light' | 'dark', Palette> = {
     panel: '#ffffff',
     selected: '#eceffc',
     line: '#dde1e8',
+    fieldLine: '#7d8595',
     text: '#171b22',
     muted: '#565e6d',
     accent: '#3550c8',
@@ -40,6 +42,7 @@ export const palette: Record<'light' | 'dark', Palette> = {
     panel: '#151a22',
     selected: '#1e2740',
     line: '#2a313d',
+    fieldLine: '#6b7587',
     text: '#e4e8ef',
     muted: '#9aa4b5',
     accent: '#9db1ff',
@@ -71,6 +74,7 @@ const variables = (p: Palette): Record<string, string> => ({
   '--jig-panel': p.panel,
   '--jig-selected': p.selected,
   '--jig-line': p.line,
+  '--jig-field-line': p.fieldLine,
   '--jig-muted': p.muted,
   '--jig-accent': p.accent,
   '--jig-on-accent': p.onAccent,

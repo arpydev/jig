@@ -1,4 +1,5 @@
 import '@mantine/core/styles.css';
+import './global.css';
 import { Button, MantineProvider, Text, useComputedColorScheme, useMantineColorScheme } from '@mantine/core';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Allowance } from './Allowance';
