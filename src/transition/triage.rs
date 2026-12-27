@@ -23,7 +23,13 @@ static FINDING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(pattern).unwrap()
 });
 
+static NUMBERED: LazyLock<Regex> = LazyLock::new(|| {
+    let pattern = r"^(?:[\s#>*_`|(\[-]|\d+[.)]|\[[ xX]\])*([SC])\d+\b";
+    Regex::new(pattern).unwrap()
+});
+
 const NO_REVIEW: &str = "no-review";
+const UNSAVED: &str = "no saved review";
 
 struct Words {
     key: String,
@@ -98,34 +104,56 @@ impl Finding {
 
 struct Report {
     name: &'static str,
+    headed: bool,
     text: String,
     findings: Vec<Finding>,
+    unreadable: Vec<String>,
 }
 
 impl Report {
     fn of(review: &str, name: &'static str, prefix: &str, until: Option<&str>) -> Report {
         let heading = format!("## {name}");
-        let after = review.lines().skip_while(|line| line.trim_end() != heading);
+        let mut after = review.lines().skip_while(|line| line.trim_end() != heading);
+        let headed = after.next().is_some();
         let part: Vec<&str> = after
-            .skip(1)
             .take_while(|line| until.is_none_or(|end| line.trim_end() != end))
             .collect();
+        let mut findings = Vec::new();
+        let mut unreadable = Vec::new();
+        for line in &part {
+            match Finding::read(prefix, line) {
+                Some(finding) => findings.push(finding),
+                None if numbered(prefix, line) => unreadable.push(line.trim().to_string()),
+                None => {}
+            }
+        }
         Report {
             name,
-            findings: part
-                .iter()
-                .filter_map(|line| Finding::read(prefix, line))
-                .collect(),
+            headed,
             text: part.join("\n"),
+            findings,
+            unreadable,
         }
     }
 
-    fn answered(&self) -> bool {
+    fn fault(&self) -> Option<String> {
+        let name = self.name;
+        if !self.headed {
+            return Some(format!("the saved review has no `## {name}` heading"));
+        }
+        if !self.unreadable.is_empty() {
+            let lines = self.unreadable.join(" / ");
+            return Some(format!(
+                "the {name} report has a finding that can't be read: {lines}"
+            ));
+        }
         let nothing = |line: &str| {
             let said = line.trim_start_matches([' ', '-', '*', '_', '>']);
             said.to_lowercase().starts_with("no findings")
         };
-        !self.findings.is_empty() || self.text.lines().any(nothing)
+        let answered = !self.findings.is_empty() || self.text.lines().any(nothing);
+        let says = format!("the {name} report has neither numbered findings nor \"No findings\"");
+        (!answered).then_some(says)
     }
 
     fn numbering(&self, prefix: &str) -> Vec<Problem> {
@@ -147,6 +175,11 @@ impl Report {
         }
         problems
     }
+}
+
+fn numbered(prefix: &str, line: &str) -> bool {
+    let found = NUMBERED.captures(line);
+    found.is_some_and(|found| &found[1] == prefix)
 }
 
 fn saved(path: &Path) -> Result<Option<String>, String> {
@@ -190,21 +223,15 @@ fn finding_problems(finding: &Finding, triage: &str, file: &str) -> Vec<Problem>
 }
 
 fn unreviewed(path: &Path, review: Option<&str>, reports: &[Report]) -> Option<Problem> {
-    let (says, text) = if review.is_none() {
-        (format!("no saved review at {}", path.display()), Vec::new())
+    let says = if review.is_none() {
+        format!("no saved review at {}", path.display())
     } else {
-        let silent: Vec<&Report> = reports.iter().filter(|report| !report.answered()).collect();
-        let says = silent.iter().map(|report| {
-            format!(
-                "the {} report has neither numbered findings nor \"No findings\"",
-                report.name
-            )
-        });
-        let text = silent.iter().map(|report| report.text.clone());
-        (says.collect::<Vec<_>>().join("; "), text.collect())
+        let faults: Vec<String> = reports.iter().filter_map(Report::fault).collect();
+        faults.join("; ")
     };
-    let what = format!("{says}: save a review that does");
-    (!says.is_empty()).then(|| Problem::needs(&what, NO_REVIEW, text.join("\n")))
+    let what = format!("{says}: save a review that reads");
+    let whole = review.unwrap_or(UNSAVED).to_string();
+    (!says.is_empty()).then(|| Problem::needs(&what, NO_REVIEW, whole))
 }
 
 fn check(runs: &Path, ticket: &str) -> Result<(usize, Vec<Problem>), String> {

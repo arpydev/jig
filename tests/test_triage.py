@@ -121,6 +121,25 @@ class Findings(Triaged):
         self.saved(spec="The dropped finding passes.")
         self.fails('the Spec report has neither numbered findings nor "No findings"', "override no-review <reason>")
 
+    def test_a_finding_written_another_way_is_not_dropped(self):
+        for line in ("C2 (criterion 2) drops.", "C2 ours: criterion 2", "C2, C3 [criterion 1] both.",
+                     "| C2 | [criterion 2] | drops |", "- [ ] C2 [criterion 2] drops.", "1) C2 [criterion 2] drops.",
+                     "[C2] [criterion 2] drops."):
+            with self.subTest(line):
+                self.saved(correct=f"{CORRECT}\n{line}")
+                self.fails(f"can't be read: {line}", "override no-review <reason>")
+
+    def test_no_findings_does_not_cover_an_unreadable_finding(self):
+        self.saved(rows="", spec="No findings", correct="No findings on docs.\nC1 (criterion 2) drops.")
+        self.fails("can't be read: C1 (criterion 2) drops.")
+
+    def test_a_review_without_either_heading_fails(self):
+        for heading in ("Spec", "Correctness"):
+            with self.subTest(heading):
+                text = review(spec="No findings", correct="No findings")
+                self.put("review", text.replace(f"## {heading}\n", f"## {heading} review\n"))
+                self.fails(f"no `## {heading}` heading")
+
     def test_no_findings_is_an_answer(self):
         self.put("review", review(spec="No findings", correct="No findings."))
         self.assertIn("0 findings", self.passes())
@@ -163,6 +182,22 @@ class DevelopersWords(Triaged):
         self.passes()
         self.passes()
         self.assertEqual(self.logged(), [("no-review", "the reviewers were down")])
+
+    def test_words_for_a_missing_review_do_not_cover_a_later_one(self):
+        self.types("override no-review the reviewers were down")
+        self.passes()
+        later = "## Spec\n\nNo findings\n\n## Correctness review\n\nC1 [criterion 2] serious.\n"
+        for text in (later, ""):
+            with self.subTest(text):
+                self.put("review", text)
+                self.fails("override no-review <reason>")
+
+    def test_words_for_one_unnumbered_review_do_not_cover_another(self):
+        self.saved(spec="The drop passes.")
+        self.types("override no-review fine")
+        self.passes()
+        self.saved(spec="The drop passes.", correct="C1 [criterion 2] A new one.")
+        self.fails("override no-review <reason>")
 
     def test_a_background_answer_cannot_carry_the_words(self):
         for words in ("override leave-c1 fine", "ok, override no-review it failed"):
