@@ -1,0 +1,254 @@
+#[cfg(test)]
+mod tests;
+
+use super::{action, rows};
+use crate::events::{Batch, Body, Event};
+use crate::guard;
+use crate::launch;
+use serde_json::Value;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+
+struct Row<'a> {
+    value: &'a Value,
+    id: &'a str,
+    time: &'a str,
+}
+
+impl Row<'_> {
+    fn event(&self, id: String, body: Body) -> Event {
+        let time = self.time.to_string();
+        Event { id, time, body }
+    }
+
+    fn part(&self, at: usize, body: Body) -> Event {
+        self.event(format!("{}:{at}", self.id), body)
+    }
+}
+
+fn gap(id: String, time: &str, reason: &str) -> Event {
+    let time = time.to_string();
+    let body = Body::Gap(reason.to_string());
+    Event { id, time, body }
+}
+
+fn said(row: &Row, at: usize, text: &str) -> Option<Event> {
+    let text = rows::own(text);
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    let body = if row.value["isApiErrorMessage"] == true {
+        Body::Failed(text.to_string())
+    } else {
+        Body::Message(text.to_string())
+    };
+    Some(row.part(at, body))
+}
+
+fn called(row: &Row, block: &Value) -> Option<Event> {
+    let call = block["id"].as_str()?.to_string();
+    let launch::Event::Action(kind, detail) = action(block) else {
+        return None;
+    };
+    let id = call.clone();
+    Some(row.event(id, Body::Action { call, kind, detail }))
+}
+
+fn result_text(content: &Value) -> String {
+    if let Some(text) = content.as_str() {
+        return rows::own(text);
+    }
+    let items = content.as_array().into_iter().flatten();
+    let texts = items.map(|item| match item["text"].as_str() {
+        Some(text) => rows::own(text),
+        None => format!("[{}]", item["type"].as_str().unwrap_or("unknown")),
+    });
+    texts.collect::<Vec<_>>().join("\n")
+}
+
+fn answered(row: &Row, block: &Value) -> Option<Event> {
+    let call = block["tool_use_id"].as_str()?.to_string();
+    let id = format!("{call}:result");
+    let failed = block["is_error"] == true;
+    let text = result_text(&block["content"]);
+    Some(row.event(id, Body::Result { call, failed, text }))
+}
+
+fn of_block(row: &Row, at: usize, block: &Value) -> Option<Event> {
+    let unread = || Some(row.part(at, Body::Gap("a block can't be read".to_string())));
+    match block["type"].as_str() {
+        Some("text") => said(row, at, block["text"].as_str().unwrap_or_default()),
+        Some("tool_use") => called(row, block).or_else(unread),
+        Some("tool_result") => answered(row, block).or_else(unread),
+        Some("thinking" | "redacted_thinking" | "image" | "document") => None,
+        _ => unread(),
+    }
+}
+
+fn ended(row: &Row) -> Option<Event> {
+    let message = &row.value["message"];
+    let blocks = message["content"].as_array()?;
+    let spoke = blocks.iter().any(|block| block["type"] == "text");
+    if !spoke || message["stop_reason"] != "end_turn" {
+        return None;
+    }
+    let id = format!("{}:finished", message["id"].as_str().unwrap_or(row.id));
+    Some(row.event(id, Body::Finished))
+}
+
+fn of_row(row: &Row) -> Option<Vec<Event>> {
+    let content = &row.value["message"]["content"];
+    if let Some(text) = content.as_str() {
+        return Some(said(row, 0, text).into_iter().collect());
+    }
+    let blocks = content.as_array()?.iter().enumerate();
+    let events = blocks.filter_map(|(at, block)| of_block(row, at, block));
+    Some(events.chain(ended(row)).collect())
+}
+
+fn kept(value: &Value, side: bool) -> bool {
+    let speaks = matches!(value["type"].as_str(), Some("user" | "assistant"));
+    let apps_own = value["isMeta"] == true || value["isCompactSummary"] == true;
+    speaks && !apps_own && (side || value["isSidechain"] != true)
+}
+
+struct Reading<'a> {
+    session: &'a str,
+    side: bool,
+    time: String,
+    events: Vec<Event>,
+}
+
+impl Reading<'_> {
+    fn unread(&mut self, at: u64) {
+        if self.time.is_empty() {
+            self.time = guard::now();
+        }
+        let id = format!("gap:{}:{at}", self.session);
+        self.events.push(gap(id, &self.time, "a row can't be read"));
+    }
+
+    fn line(&mut self, line: &[u8], at: u64) {
+        let Ok(value) = serde_json::from_slice::<Value>(line) else {
+            return self.unread(at);
+        };
+        if let Some(time) = value["timestamp"].as_str() {
+            self.time = time.to_string();
+        }
+        if !kept(&value, self.side) {
+            return;
+        }
+        let row = value["uuid"].as_str().map(|id| Row {
+            value: &value,
+            id,
+            time: &self.time,
+        });
+        match row.and_then(|row| of_row(&row)) {
+            Some(events) => self.events.extend(events),
+            None => self.unread(at),
+        }
+    }
+}
+
+fn missing(session: &str, parent: Option<String>) -> Batch {
+    let id = format!("gap:{session}:missing");
+    Batch {
+        events: vec![gap(id, &guard::now(), "no transcript")],
+        session: session.to_string(),
+        parent,
+        position: 0,
+    }
+}
+
+fn batch(path: &Path, session: &str, parent: Option<String>, from: u64) -> Batch {
+    let (bytes, from) = match rows::added(path, from) {
+        Ok(bytes) => (bytes, from),
+        Err(e) if e.kind() == ErrorKind::UnexpectedEof => {
+            (rows::added(path, 0).unwrap_or_default(), 0)
+        }
+        Err(_) => return missing(session, parent),
+    };
+    let mut reading = Reading {
+        session,
+        side: parent.is_some(),
+        time: String::new(),
+        events: Vec::new(),
+    };
+    let mut position = from;
+    let lines = bytes.split_inclusive(|&byte| byte == b'\n');
+    for line in lines.filter(|line| line.ends_with(b"\n")) {
+        if !line.trim_ascii().is_empty() {
+            reading.line(line, position);
+        }
+        position += line.len() as u64;
+    }
+    Batch {
+        session: session.to_string(),
+        parent,
+        events: reading.events,
+        position,
+    }
+}
+
+struct Agent {
+    name: String,
+    path: PathBuf,
+    meta: Value,
+}
+
+fn agents(folder: &Path) -> Vec<Agent> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    let paths = entries.map(|entry| entry.path());
+    let transcripts = paths.filter(|path| path.extension().is_some_and(|e| e == "jsonl"));
+    let mut found: Vec<Agent> = transcripts
+        .filter_map(|path| {
+            let name = path.file_stem()?.to_str()?.to_string();
+            let meta = fs::read_to_string(path.with_extension("meta.json"));
+            let meta = serde_json::from_str(&meta.unwrap_or_default()).unwrap_or_default();
+            Some(Agent { name, path, meta })
+        })
+        .collect();
+    found.sort_by(|a, b| a.name.cmp(&b.name));
+    found
+}
+
+fn starter<'a>(agent: &Agent, all: &'a [Agent], session: &'a str) -> &'a str {
+    let nested = agent.meta["spawnDepth"].as_u64().is_some_and(|d| d > 1);
+    let Some(tool) = agent.meta["toolUseId"].as_str().filter(|_| nested) else {
+        return session;
+    };
+    let call = format!("\"id\":\"{tool}\"");
+    let made_it =
+        |other: &&Agent| fs::read_to_string(&other.path).is_ok_and(|text| text.contains(&call));
+    all.iter()
+        .find(made_it)
+        .map_or(session, |other| &other.name)
+}
+
+fn transcript(projects: &Path, session: &str) -> Option<PathBuf> {
+    let file = format!("{session}.jsonl");
+    let folders = fs::read_dir(projects).into_iter().flatten().flatten();
+    let found = folders.map(|folder| folder.path().join(&file));
+    let found = found.filter(|path| path.is_file());
+    found.max_by_key(|path| path.metadata().map_or(0, |file| file.len()))
+}
+
+pub fn read(projects: &Path, session: &str, position: &dyn Fn(&str) -> u64) -> Vec<Batch> {
+    let Some(path) = transcript(projects, session) else {
+        return vec![missing(session, None)];
+    };
+    let all = agents(&path.with_extension("").join("subagents"));
+    let subagents = all.iter().map(|agent| {
+        let parent = starter(agent, &all, session).to_string();
+        batch(
+            &agent.path,
+            &agent.name,
+            Some(parent),
+            position(&agent.name),
+        )
+    });
+    let main = batch(&path, session, None, position(session));
+    std::iter::once(main).chain(subagents).collect()
+}

@@ -23,6 +23,8 @@ pub enum Body {
         text: String,
     },
     Gap(String),
+    Finished,
+    Failed(String),
 }
 
 #[derive(Debug, Clone)]
@@ -30,6 +32,13 @@ pub struct Event {
     pub id: String,
     pub time: String,
     pub body: Body,
+}
+
+pub struct Batch {
+    pub session: String,
+    pub parent: Option<String>,
+    pub events: Vec<Event>,
+    pub position: u64,
 }
 
 fn capped(text: String) -> (String, usize) {
@@ -66,6 +75,10 @@ impl Body {
             Body::Action { call, kind, detail } => action(call, *kind, detail),
             Body::Result { call, failed, text } => result(call, *failed, text),
             Body::Gap(reason) => json!({"event": "gap", "reason": reason}),
+            Body::Finished => json!({"event": "finished"}),
+            Body::Failed(reason) => {
+                json!({"event": "failed", "reason": secrets::removed(reason)})
+            }
         }
     }
 }

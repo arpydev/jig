@@ -1,3 +1,4 @@
+mod events;
 mod guard;
 mod reading;
 mod rows;
