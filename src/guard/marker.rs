@@ -13,7 +13,7 @@ pub fn path(session: &str) -> PathBuf {
     marker_folder().join(format!("{session}.json"))
 }
 
-fn saved(session: &str) -> Map<String, Value> {
+pub(super) fn saved(session: &str) -> Map<String, Value> {
     let text = fs::read_to_string(path(session)).unwrap_or_default();
     match json::read(&text) {
         Ok(Value::Object(marker)) => marker,

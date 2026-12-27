@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 
+from typed_rows import type_into  # noqa: E402
 import jig_binary
 import test_stage_owner as owners
 from file_locks import blocked_on
@@ -42,7 +43,8 @@ class Takeover(StageBase):
         return r.stdout
 
     def type(self, prompt, session="c"):
-        self.hooked("run-guard", hook_event_name="UserPromptSubmit", prompt=prompt, session_id=session, cwd=self.wt2)
+        event = {"hook_event_name": "UserPromptSubmit", "prompt": prompt, "session_id": session, "cwd": self.wt2}
+        type_into(*jig_binary.guard(HOOKS, "run-guard", self.env), event, self.env["CLAUDE_HOME"])
 
     def take(self, session="c", expect=0):
         return self.at(self.wt2, "start", "7", session=session, expect=expect)

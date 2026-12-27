@@ -1,4 +1,5 @@
-use super::{comment, docs, git, log, marker, outbound, run, stage, Fault, Request, Verdict};
+use super::{comment, docs, git, held, log, marker, outbound, run, stage};
+use super::{Fault, Request, Verdict};
 use crate::policy::{self, Call, Denial, Shell};
 use serde_json::{json, Map, Value};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -171,8 +172,27 @@ fn each(
     }
 }
 
+fn confirm_held(request: &Request, answers: &mut Answers) {
+    if request.asked.judge || super::is_prompt(&request.event) {
+        return;
+    }
+    let named = |id: &&str| id.chars().all(crate::runs::in_run_name);
+    let Some(session) = request.session().filter(named) else {
+        return;
+    };
+    let confirmed = catch_unwind(AssertUnwindSafe(|| held::confirm(request, session)));
+    match confirmed.unwrap_or_else(|_| Err(Fault::new("Panic", "confirm"))) {
+        Ok(unsure) => answers.warn(unsure.map(str::to_string).as_ref()),
+        Err(fault) => {
+            log::note("run-guard", &fault, "");
+            answers.warn(Some(&held::UNSAVED.to_string()));
+        }
+    }
+}
+
 pub fn answers(request: &Request, guards: &[Guard]) -> Answers {
     let mut answers = Answers::default();
+    confirm_held(request, &mut answers);
     let mut said = None;
     each(
         guards,

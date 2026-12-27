@@ -1,5 +1,6 @@
 mod guard;
 mod reading;
+mod rows;
 
 use crate::launch::{Action, Event, Host, Launch, Mode, Reader};
 use crate::repo::quote;

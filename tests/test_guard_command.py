@@ -10,6 +10,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jig_binary  # noqa: E402
 import test_resolve  # noqa: E402
+from typed_rows import type_prompt  # noqa: E402
 
 setUpModule = test_resolve.setUpModule
 SECRET = "SECRET-PROMPT"
@@ -43,6 +44,9 @@ class Command(test_resolve.Project):
     def prompt(self, text):
         return {"session_id": "s1", "cwd": self.root, "hook_event_name": "UserPromptSubmit", "prompt": text}
 
+    def types(self, text):
+        type_prompt(lambda e: self.answer("run", e), self.prompt(text), self.top)
+
     def reason(self, out):
         return out.get("hookSpecificOutput", {}).get("permissionDecisionReason", "")
 
@@ -66,7 +70,7 @@ class Command(test_resolve.Project):
         self.assertNotIn(SECRET, self.logged())
 
     def test_one_typed_override_lifts_one_deny_and_is_logged(self):
-        self.answer("run", self.prompt("override run-guard a one-line fix"))
+        self.types("override run-guard a one-line fix")
         self.assertEqual(self.answer("run", self.write("a.py")), {})
         with open(self.overrides) as f:
             entry = json.loads(f.read())
@@ -77,7 +81,7 @@ class Command(test_resolve.Project):
         self.assertIn("`override run-guard <reason>`", self.reason(self.answer("run", self.write("a.py"))))
 
     def test_judge_names_the_rule_and_spends_nothing(self):
-        self.answer("run", self.prompt("override run-guard a one-line fix"))
+        self.types("override run-guard a one-line fix")
         for _ in range(2):
             out = self.answer("run", self.write("a.py"), "--judge")
             self.assertEqual(out["rule"], "code-change-needs-run")

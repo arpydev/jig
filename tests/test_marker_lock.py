@@ -22,7 +22,7 @@ def python(folder, code):
 
 setUpModule = jig_binary.setUpModule
 WRITERS = {
-    "a typed override, written by jig": ([jig_binary.BINARY, "guard", "run"], TYPED),
+    "a typed override, written by jig": ([jig_binary.BINARY, "guard", "run", "--typed"], TYPED),
     "a spent override": (python(HOOKS, "import override; override.lifted({'session_id': 's1'}, 'docs-guard', 'r')"),
                          None),
     "joining a run": (python(DRIVE, "import drive; drive.mark_session('s1', 'state.json')"), None),
@@ -89,7 +89,7 @@ class MarkerLock(unittest.TestCase):
         writers = []
         for n in range(20):
             typed = dict(TYPED, prompt=f"override git-guard jig {n}")
-            jig = subprocess.Popen([jig_binary.BINARY, "guard", "run"], env=self.env, cwd=self.home,
+            jig = subprocess.Popen([jig_binary.BINARY, "guard", "run", "--typed"], env=self.env, cwd=self.home,
                                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True)
             jig.stdin.write(json.dumps(typed))
             jig.stdin.close()

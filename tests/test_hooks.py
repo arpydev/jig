@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 import jig_binary
+from typed_rows import type_into, type_prompt
 
 CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOOKS = os.path.join(CORE, "hooks")
@@ -1000,7 +1001,7 @@ class RunGuard(unittest.TestCase):
         return out["permissionDecision"] if out else None
 
     def prompt(self, text, cwd=None):
-        self.hook({"hook_event_name": "UserPromptSubmit", "prompt": text, "cwd": cwd or self.repo})
+        type_prompt(self.hook, {"hook_event_name": "UserPromptSubmit", "prompt": text, "cwd": cwd or self.repo}, self.root)
 
     def marker(self):
         with open(os.path.join(self.home, "run-sessions", "t.json")) as f:
@@ -1123,8 +1124,7 @@ class Override(unittest.TestCase):
 
     def type(self, prompt):
         payload = {"hook_event_name": "UserPromptSubmit", "prompt": prompt, "session_id": "t", "cwd": self.root}
-        argv, env = jig_binary.guard(HOOKS, "run-guard",self.env)
-        subprocess.run(argv, input=json.dumps(payload), capture_output=True, text=True, check=True, env=env)
+        type_into(*jig_binary.guard(HOOKS, "run-guard", self.env), payload, self.root)
 
     def call(self, hook, tool, tool_input, cwd=None, env=None):
         return reason(hook, tool, tool_input, cwd or self.root, env or self.env)
