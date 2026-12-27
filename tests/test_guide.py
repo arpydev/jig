@@ -110,6 +110,15 @@ class Clone(unittest.TestCase):
                 self.assertTrue(commands, "no clone command found")
                 self.assertEqual([c for c in commands if " -b release " not in c], [])
 
+    def test_owners_are_told_to_clone_main(self):
+        for path, clones in (("README.md", 1), ("docs/guide.md", 2), ("website/src/pages/index.astro", 1)):
+            with self.subTest(path=path):
+                told = re.findall(r"own the core, leave out [^\n]*-b release[^\n]*\bmain\b", read(os.path.join(CORE, path)))
+                self.assertEqual(len(told), clones)
+
+    def test_the_paste_prompt_takes_the_release_branch(self):
+        self.assertIn("clone its release branch", guide_text())
+
 
 class Tables(unittest.TestCase):
     def test_commands_table_has_a_row_per_entry_point_linking_its_section(self):

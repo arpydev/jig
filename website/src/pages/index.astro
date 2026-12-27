@@ -41,12 +41,13 @@ const MAIN_GROUPS = 2;
 
   <section class="install" aria-labelledby="install">
     <h2 id="install">Install</h2>
-    <p>You need macOS, Linux or WSL on Windows, with Claude Code, git and Python 3. The GitHub CLI (<code>gh</code>) is needed only if your tickets are GitHub issues.</p>
+    <p>You need macOS, Linux or WSL on Windows, with Claude Code, git and Python 3. On Linux you also need the GitHub CLI (<code>gh</code>), logged in: the installer uses it to check the <code>jig</code> program, which runs the guards. On macOS, or if you own the core, you need <a href="https://rustup.rs">Rust</a> to <a href="/guide/#install">build it</a>.</p>
     <ol>
       <li>Clone it and see what the installer would do:
         <pre><code>git clone -b release https://github.com/arpydev/jig.git
 cd jig
 ./install.sh --dry-run</code></pre>
+        If you own the core, leave out <code>-b release</code> to clone <code>main</code>.
       </li>
       <li>Install:
         <pre><code>./install.sh</code></pre>

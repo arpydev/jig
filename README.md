@@ -6,7 +6,7 @@ Jig holds no organisation's facts. Your own skills and rules go in a skill pack 
 
 ## Install
 
-You need macOS, Linux or WSL on Windows, with Claude Code, git and Python 3. Native Windows is not supported.
+You need macOS, Linux or WSL on Windows, with Claude Code, git and Python 3. Native Windows is not supported. On Linux you also need the GitHub CLI (`gh`), logged in: the installer uses it to check the `jig` program, which runs the guards. On macOS, or if you own the core, you need [Rust](https://rustup.rs) to [build it](docs/guide.md#install).
 
 ```bash
 git clone -b release https://github.com/arpydev/jig.git
@@ -29,7 +29,7 @@ Start a new Claude Code session in your repository, run `/setup-workflow`, then 
 - **Remove:** `./uninstall.sh`. See [Remove](docs/guide.md#remove).
 - **Tests:** `scripts/check.sh`, which needs [Ruff](https://docs.astral.sh/ruff/) and [ShellCheck](https://www.shellcheck.net/) on the PATH.
 - **Releasing:** `./release.sh --dry-run`, then `./release.sh`. Never make a release on GitHub's website: that one has no binaries.
-- **Website:** `cd website && npm install && npm run dev`, on the Node version in `website/.nvmrc`. It deploys from the `release` branch.
+- **Website:** `cd website && npm install && npm run dev`, on the Node version in `website/.nvmrc`. On Vercel, set the root directory to `website` and the production branch to `release`; nobody commits to `release` by hand.
 
 ## Scripts
 

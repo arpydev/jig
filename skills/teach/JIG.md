@@ -8,7 +8,7 @@ Jig's own docs are the sources, and the only ones. Seed `RESOURCES.md` with them
 
 | File | Reach for it for |
 |---|---|
-| `<jig>/README.md` | What Jig is, its principles, installing, its scripts and tests |
+| `<jig>/README.md` | What Jig is, installing, its scripts and tests |
 | `<jig>/docs/guide.md` | Start here, install and repair, repository setup, running work (the loop), grading and autonomy, packs, hosts, the commands table, the skill table, the aims, the `jig` program, and the marked "Unreleased" section |
 | `<jig>/docs/decisions.md` | Why each choice was made |
 | `<jig>/GLOSSARY.md` | Jig's terms |
