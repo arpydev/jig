@@ -66,7 +66,7 @@ import stage_stats  # noqa: E402
 sys.path.insert(0, os.path.join(SKILLS, "implement-spec", "scripts"))
 import jig  # noqa: E402
 sys.path.insert(0, HERE)
-from worktree import check_run_data, fail, note_place, spend_takeover  # noqa: E402
+from worktree import check_run_data, fail, note_place, spend_takeover, check_may_stay  # noqa: E402
 from for_jig import Unread, drive, log_override, pull_request  # noqa: E402
 from log import log_lock  # noqa: E402
 
@@ -380,8 +380,7 @@ def cmd_finish(run, session, reasons, repo):
 
 def cmd_stay(run, session):
     state = run.load()
-    if session in state.get("taken_over", []):
-        fail(f"another session took over {run.spec} from this one, so it can't stay on")
+    check_may_stay(state, session, run.spec)
     if session not in state["stay"]:
         state["stay"].append(session)
     state["ended_sessions"] = [s for s in state["ended_sessions"] if s != session]

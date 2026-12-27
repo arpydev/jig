@@ -6,7 +6,7 @@ real transcripts. It takes its commands from the instructions `jig` gave it, so 
 
 fake_host.py hands a session over to `turn` when FAKE_TICKET is set. FAKE_NO names the phase whose start the
 developer refuses, in a terminal. FAKE_HANG_AT names one that is still being asked about when the test kills it.
-FAKE_TAKEN names the phase whose session another takes the run from; FAKE_TOOK one that takes it from a stopped one."""
+FAKE_FREE names a phase whose first session frees the run; FAKE_TAKEN names the phase whose session another takes the run from; FAKE_TOOK one that takes it from a stopped one."""
 import json
 import os
 import re
@@ -96,6 +96,8 @@ class Player:
         while True:
             phase = self.state()["phase"]
             self.look_up(phase)
+            if self.env.get("FAKE_FREE") == phase and not self.state().get("freed"):
+                return self.free(phase)
             if self.env.get("FAKE_TAKEN") == phase:
                 self.took_over(self.session)
                 return "Another session took over."
@@ -106,6 +108,12 @@ class Player:
                 return "The run is finished."
             if said or self.over() or not self.developer:
                 return said or "The stage is done."
+
+    def free(self, phase):
+        """Free the run mid-stage and end the turn, leaving the next session to `jig`."""
+        write(self.file("handoff.md"), HANDOFF.format(phase))
+        self.run(self.jig, "free", "7")
+        return "I freed the run."
 
     def took_over(self, session):
         """What `override take-over` in another session leaves in the run's state."""

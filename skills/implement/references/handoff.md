@@ -12,6 +12,8 @@ In a run from before these had their own homes, the last handoff may hold the on
 
 Write it to `<runData>/runs/<ticket>-handoff.md`, overwriting the last one, before `jig advance` (or its `--reopen`) ends the session: both refuse until it passes. `jig advance <ticket> --check` requires the next phase on the first line, exactly the two sections below, at most 2 KB and, at a stage end, a file newer than the last stage's handoff. It also refuses while the criteria, the plan or the work done isn't saved.
 
+To hand a run to a new session mid-stage, the first line names the current phase; `jig free <ticket>` refuses until the file passes the same check.
+
 Name files and sections rather than pasting them.
 
 ```markdown

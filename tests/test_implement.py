@@ -49,6 +49,17 @@ class WholeTicket(Tickets):
             self.assertIn(FRESH, call["prompt"])
             self.assertIn(os.path.join(CORE, "skills", "implement", "SKILL.md"), call["prompt"])
 
+    def test_a_stage_jig_opened_that_frees_gets_exactly_one_successor(self):
+        code, shown = self.terminal("implement", "--host", "claude", "7", FAKE_FREE="verify")
+        self.assertEqual(code, 0, shown)
+        self.finished_once()
+        [freed] = self.state()["freed"]
+        sessions = [call["session"] for call in self.calls()]
+        self.assertEqual((len(set(sessions)), self.closed()), (len(STAGES) + 1, sessions))
+        self.assertEqual(sessions.index(freed), 2, "the deploy and verify stage is the third")
+        for command in ("jig implement 7", "~/.jig/bin/jig implement 7 --approved review"):
+            self.assertEqual(hook("stage-guard", freed, command, cwd=self.tree, env=self.env), "deny", command)
+
     def test_from_a_session_the_later_stages_run_in_the_background(self):
         told = self.ready_to_go_out()
         self.assertEqual(self.run_as_told(told), ["git", "gh"])

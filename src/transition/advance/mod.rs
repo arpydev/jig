@@ -1,5 +1,6 @@
 mod asked;
 mod checkpoint;
+mod free;
 mod handoff;
 mod leaving;
 mod said;
@@ -11,6 +12,7 @@ use crate::runs::{self, calling_session, place_of, stage_of, Locked};
 use crate::transition::triage;
 use asked::{Asked, Move};
 pub use checkpoint::WAITS;
+pub use free::{free, ABOUT as FREE_ABOUT, ARGS as FREE_ARGS};
 use handoff::Handoff;
 use leaving::{uncommitted, Bend};
 use said::{read_now, Brief};

@@ -14,6 +14,12 @@ pub struct Word {
     quoted: bool,
 }
 
+impl Word {
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
 pub fn words(command: &str) -> Option<Vec<Word>> {
     let mut words = vec![Word::default()];
     let mut rest = command.trim();

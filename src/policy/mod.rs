@@ -1,6 +1,7 @@
 mod alone;
 mod comment;
 mod docs;
+mod free;
 pub mod git;
 mod inline;
 mod outbound;
@@ -13,6 +14,7 @@ mod zsh;
 pub use alone::asked_about;
 pub use comment::{added, denial as comment_denial, may_add};
 pub use docs::{doc_kind, docs_denial};
+pub use free::free_denial;
 pub use inline::inline_denial;
 pub use outbound::{built_in, failures, overridden, publishes, question};
 pub use run::{change_denial, commit_denial, grill_denial, joined, message_denial, Place};

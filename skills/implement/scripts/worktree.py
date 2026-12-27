@@ -91,6 +91,14 @@ def _take_over(state, sessions):
     state["stay"] = [s for s in state["stay"] if s not in sessions]
 
 
+def check_may_stay(state, session, ticket):
+    """Refuse `stay` to a session that no longer holds the run for good: taken over, or freed by itself."""
+    if session in state.get("taken_over", []):
+        fail(f"another session took over {ticket} from this one, so it can't stay on")
+    if session in state.get("freed", []):
+        fail(f"this session freed {ticket}, so it can't stay on; a new session carries the run on")
+
+
 def spend_takeover(session, ticket):
     """Spend the developer's words and log their reason, once the takeover is saved."""
     data = {"session_id": session, "tool_input": {"command": f"start {ticket}"}}
@@ -120,7 +128,8 @@ def note_place(state, repo, may_move, session, adopt_ok=False, live=()):
         if adopt_ok:
             if live and not override.pending(session, TAKEOVER):
                 fail(f"session {live[0]} hasn't ended and still works on {owner['branch']} in {owner['worktree']}. "
-                     "Advance or finish it there first; adopting now would detach its worktree. If it stopped without "
+                     "Adopting now would detach its worktree. If that session is still open, run "
+                     f"`~/.jig/bin/jig free {state.get('run')}` there first, then rerun `start`. If it stopped without "
                      f"ending, ask the developer to type `override {TAKEOVER} <reason>` in this session, then rerun "
                      "`start`. Never write it yourself.")
             adopt(owner, here, repo)

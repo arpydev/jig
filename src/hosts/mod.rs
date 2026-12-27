@@ -82,6 +82,13 @@ pub const ADVANCE: Command = Command {
     run: |cwd, args| implement::advance(ALL, TICKET, cwd, args),
 };
 
+pub const FREE: Command = Command {
+    name: "free",
+    args: transition::FREE_ARGS,
+    about: transition::FREE_ABOUT,
+    run: |cwd, args| transition::free(TICKET, cwd, args),
+};
+
 pub const LAUNCH: Command = Command {
     name: "launch",
     args: launch::ARGS,
