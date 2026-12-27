@@ -33,10 +33,10 @@ pub fn own(text: &str) -> String {
         kept.push_str(&text[from..start]);
         let closer = closer(&opened);
         let rest = &text[inside..];
-        let end = if opened.get(4).is_some() {
-            rest.rfind(&closer)
-        } else {
+        let end = if opened.get(2).is_some() {
             rest.find(&closer)
+        } else {
+            rest.rfind(&closer)
         };
         from = end.map_or(text.len(), |found| inside + found + closer.len());
     }

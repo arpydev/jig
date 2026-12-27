@@ -8,6 +8,8 @@ static OVERRIDE: LazyLock<Regex> =
 static ADHOC_FIRST: LazyLock<Regex> = LazyLock::new(|| first(&ADHOC));
 static OVERRIDE_FIRST: LazyLock<Regex> = LazyLock::new(|| first(&OVERRIDE));
 const PLACEHOLDER: &str = "<reason>";
+const AFTER_ADHOC_IN_A_DENY: [[&str; 2]; 3] =
+    [["lifts", "the"], ["in", "their"], ["there", "themselves"]];
 
 fn first(word: &Regex) -> Regex {
     Regex::new(&format!(r"\A(?:{})", word.as_str())).unwrap()
@@ -75,7 +77,7 @@ pub fn lifting(text: &str) -> Lifting {
         if line.trim().is_empty() || inside(&quoted, start) {
             continue;
         }
-        found.adhoc |= adhoc_at(&text[start..]);
+        found.adhoc |= adhoc_at(&text[start..]) && !reads_like_a_deny(&text[start..]);
         found.overrides.extend(override_at(&text[start..]));
     }
     found
@@ -89,6 +91,14 @@ fn inside(spans: &[Range<usize>], at: usize) -> bool {
 fn adhoc_at(line: &str) -> bool {
     ADHOC_FIRST.find(line).is_some_and(|word| {
         stands_alone(line, 0, word.end()) && !line[word.end()..].starts_with('`')
+    })
+}
+
+fn reads_like_a_deny(from_adhoc: &str) -> bool {
+    AFTER_ADHOC_IN_A_DENY.iter().any(|next| {
+        let words = from_adhoc.split_whitespace().skip(1);
+        let words = words.map(|word| word.trim_end_matches(|c: char| c.is_ascii_punctuation()));
+        words.take(next.len()).eq(next.iter().copied())
     })
 }
 
@@ -178,7 +188,9 @@ fn pair(text: &str, at: usize, open: char, unclosed: &mut Vec<char>) -> Option<R
     };
     let apostrophe = matches!(open, '\'' | '‘');
     let joins = |next: Option<char>| apostrophe && next.is_some_and(char::is_alphanumeric);
-    if unclosed.contains(&close) || joins(text[..at].chars().next_back()) {
+    let before = text[..at].chars().next_back();
+    let after_a_word = open == '"' && before.is_some_and(char::is_alphanumeric);
+    if unclosed.contains(&close) || joins(before) || after_a_word {
         return None;
     }
     let inside = at + open.len_utf8();

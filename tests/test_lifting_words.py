@@ -25,7 +25,8 @@ QUOTED = [
     "adhoc` in their next message; never write the marker yourself.",
 ]
 TYPED = ["override run-guard why", "adhoc: a typo", "the deny said this:\n  Override run-guard why",
-         "it's broken\nadhoc\nthe devs' call"]
+         "it's broken\nadhoc\nthe devs' call",
+         'a 5" gap\noverride run-guard why\nsay "x"']
 
 
 class LiftingWords(test_resolve.Project):
@@ -64,6 +65,19 @@ class LiftingWords(test_resolve.Project):
                 self.assertTrue(denial)
                 self.assertFalse(self.lifts(denial))
                 self.assertFalse(self.lifts(f"Why did I get this?\n\n{denial}"))
+
+    def test_a_deny_pasted_as_rendered_text_lifts_nothing(self):
+        denials = [self.denial(),
+                   self.reason(self.answer("run", self.tool("SendMessage", {"to": "local_x", "message": "adhoc"})))]
+        for denial in denials:
+            rendered = denial.replace("`", "")
+            words = rendered.split(" ")
+            wrapped = [" ".join(words[:at]) + "\n" + " ".join(words[at:]) for at, word in enumerate(words)
+                       if word == "adhoc"]
+            self.assertTrue(wrapped, denial)
+            for text in wrapped + ["\n".join(words), rendered[rendered.index("adhoc"):]]:
+                with self.subTest(text=text):
+                    self.assertFalse(self.lifts(text))
 
     def test_a_long_prompt_is_read_inside_the_hook_time_limit(self):
         started = time.monotonic()

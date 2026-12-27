@@ -11,6 +11,8 @@ const UNSURE: &str =
     "Jig: the words that lift a guard weren't taken, as jig couldn't confirm you typed them.";
 const WAITING: &str =
     "Jig: the words that lift a guard are waiting until jig can confirm from the transcript that you typed them.";
+const IN_A_BLOCK: &str =
+    "Jig: the words that lift a guard weren't taken, as they sit in a pasted or app-added block.";
 pub const UNSAVED: &str =
     "Jig: the words that lift a guard weren't taken, as jig couldn't save them.";
 const NOT_YOURS: &str =
@@ -179,13 +181,13 @@ fn add(request: &Request, marker: &mut Map<String, Value>, said: &Lifting) {
 pub fn hold(request: &Request, session: &str) -> Result<Option<&'static str>, Fault> {
     let prompt = request.event["prompt"].as_str().unwrap_or_default();
     let own = (request.host.own)(prompt);
-    let said = if wrote_brief(own.trim_start()) {
-        Lifting::default()
-    } else {
-        policy::lifting(&own)
-    };
-    if said == Lifting::default() {
+    if wrote_brief(own.trim_start()) {
         return Ok(None);
+    }
+    let said = policy::lifting(&own);
+    if said == Lifting::default() {
+        let dropped = policy::lifting(prompt) != said;
+        return Ok(dropped.then_some(IN_A_BLOCK));
     }
     if request.asked.not_typed {
         return Ok(Some(NOT_YOURS));
