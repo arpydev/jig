@@ -113,7 +113,20 @@ class Player:
         """Free the run mid-stage and end the turn, leaving the next session to `jig`."""
         write(self.file("handoff.md"), HANDOFF.format(phase))
         self.run(self.jig, "free", "7")
+        self.try_to_open_the_next_session()
         return "I freed the run."
+
+    def try_to_open_the_next_session(self):
+        """Ask the stage guard, while `jig` still has this session open, and log what it answers."""
+        core = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        argv = ["sh", os.path.join(core, "hooks", "jig-guard.sh"), "stage"]
+        for command in ("jig implement 7", "~/.jig/bin/jig implement 7 --approved review"):
+            event = dict(hook_event_name="PreToolUse", tool_name="Bash", tool_input={"command": command},
+                         session_id=self.session, cwd=self.place())
+            r = subprocess.run(argv, input=json.dumps(event), capture_output=True, text=True, check=True, env=self.env)
+            decision = json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] if r.stdout else None
+            with open(self.env["FAKE_LOG"] + ".guard", "a") as f:
+                f.write(json.dumps([command, decision]) + "\n")
 
     def took_over(self, session):
         """What `override take-over` in another session leaves in the run's state."""

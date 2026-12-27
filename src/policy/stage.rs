@@ -33,12 +33,7 @@ pub fn stage_over(state: &Value, session: &str) -> bool {
     lists(state, "ended_sessions", session) && !lists(state, "stay", session)
 }
 
-pub fn is_the_launch(
-    fits: bool,
-    session: Option<&str>,
-    launch: Option<&str>,
-    asked: &str,
-) -> bool {
+pub fn is_the_launch(fits: bool, session: Option<&str>, launch: Option<&str>, asked: &str) -> bool {
     fits && session.or(launch) == Some(asked)
 }
 

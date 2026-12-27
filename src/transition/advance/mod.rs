@@ -192,7 +192,10 @@ impl Step<'_> {
         let state_file = held.state_file();
         drop(held);
         tell(&said)?;
-        python(self.cwd, &["stats", &state_file.to_string_lossy(), self.session]);
+        python(
+            self.cwd,
+            &["stats", &state_file.to_string_lossy(), self.session],
+        );
         Ok(self.forget()?)
     }
 

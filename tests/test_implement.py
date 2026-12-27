@@ -57,8 +57,9 @@ class WholeTicket(Tickets):
         sessions = [call["session"] for call in self.calls()]
         self.assertEqual((len(set(sessions)), self.closed()), (len(STAGES) + 1, sessions))
         self.assertEqual(sessions.index(freed), 2, "the deploy and verify stage is the third")
-        for command in ("jig implement 7", "~/.jig/bin/jig implement 7 --approved review"):
-            self.assertEqual(hook("stage-guard", freed, command, cwd=self.tree, env=self.env), "deny", command)
+        with open(self.env["FAKE_LOG"] + ".guard") as f:
+            answered = [json.loads(line)[1] for line in f]
+        self.assertEqual(answered, ["deny", "deny"], "while `jig` had it open, the freed session opens nothing")
 
     def test_from_a_session_the_later_stages_run_in_the_background(self):
         told = self.ready_to_go_out()
