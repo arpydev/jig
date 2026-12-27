@@ -30,6 +30,26 @@ Skills use Matt Pocock's names where he has one for the step (`grill-with-docs`,
 
 **Why:** people who know his skills know these, and upstream changes are easy to diff and carry in.
 
+## The local page
+
+### React and Mantine (#187)
+
+The page is React with TypeScript and Vite, styled with Mantine. Its colours live in one file, `ui/shell/theme.ts`, which a test holds to WCAG AA contrast in both themes.
+
+**Why:** React was chosen over Svelte and server-rendered HTML for its accessible components, charts and 3D. Mantine brings accessible, themed components, so less is built by hand.
+
+### Three panes and a session tree (#187)
+
+The session list, the conversation and the details sit side by side. Each parent session lists its child sessions under it, each with its state, tokens and run time. Sessions aren't grouped by state. A state or task kind is always named in text.
+
+**Why:** the developer picked this over a board with a column per state and a journal-style table, to see which session started which.
+
+### The page is tested with Vitest, not a browser (#187)
+
+Tests render the page in jsdom and check it with axe. jsdom can't measure contrast or layout, so contrast is tested from the colours, and narrow and wide sizes are checked by eye.
+
+**Why:** browser tests had slowed the developer's work before.
+
 ## Scripts over prose
 
 ### Scripts drive the mechanical steps
