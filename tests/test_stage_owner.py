@@ -85,6 +85,7 @@ class OwnerTest(StageBase):
         """Grill and plan in session s1, then session b starts the build phase in <repo>."""
         self.at(repo, "start", "7", **kw)
         self.at(repo, "knowledge", "7", "src/", **kw)
+        self.at(repo, "about", "7", "feature", "Greet by name", **kw)
         self.at(repo, "advance", "7", "plan", **kw)
         self.record()
         self.write_handoff(GOOD_HANDOFF)
@@ -256,6 +257,7 @@ class OwnerTest(StageBase):
     def test_to_refuses_when_the_advance_stays_in_the_same_session(self):
         self.at(self.wt1, "start", "7")
         self.at(self.wt1, "knowledge", "7", "src/")
+        self.at(self.wt1, "about", "7", "chore", "Name the host")
         err = self.at(self.wt1, "advance", "7", "plan", "--to", "codex", expect=1)
         self.assertIn("--to", err)
         self.assertEqual(self.state()["phase"], "grill")

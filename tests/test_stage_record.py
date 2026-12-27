@@ -16,6 +16,7 @@ class RecordTest(StageBase):
     def begun(self):
         self.ok("start", "7")
         self.ok("knowledge", "7", "src/")
+        self.ok("about", "7", "feature", "Greet by name")
 
     def write(self, name, text):
         path = os.path.join(self.runs, name)

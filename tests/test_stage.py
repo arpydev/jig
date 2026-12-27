@@ -56,9 +56,7 @@ class StageBase(unittest.TestCase):
         self.env = dict(ENV, CLAUDE_HOME=self.home, WORKFLOW_CORE=os.path.join(self.root, "no-core"),
                         KNOWLEDGE_DIR=os.path.join(self.root, "knowledge"), JIG_RUNS_ROOT=os.path.join(self.root, "jig-runs"),
                         JIG_OVERRIDES_LOG=os.path.join(self.home, "overrides.jsonl"))
-
-    def tearDown(self):
-        self.tmp.cleanup()
+        self.addCleanup(self.tmp.cleanup)
 
     def at_build(self):
         """At the build phase in a session that stays, so no handoff was needed to get there."""
@@ -69,6 +67,7 @@ class StageBase(unittest.TestCase):
         """Start the run and do what the grill and plan leave behind, so the run may move on."""
         self.ok("start", "7")
         self.ok("knowledge", "7", "src/")
+        self.ok("about", "7", "feature", "Greet by name")
         self.record()
 
     def record(self, session="s1"):
@@ -298,6 +297,7 @@ class KnowledgeTest(StageBase):
         self.assertIn("stage.py knowledge 7", self.refused("advance", "7", "plan"))
         self.assertEqual(self.state()["phase"], "grill")
         self.ok("knowledge", "7", "src/a.py")
+        self.ok("about", "7", "docs", "Name files")
         self.ok("advance", "7", "plan")
         self.assertEqual(self.state()["phase"], "plan")
 

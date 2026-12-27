@@ -219,6 +219,8 @@ class Rules(Moving):
         self.ok("start", "7")
         self.advances("plan", says="before the knowledge check: run `stage.py knowledge 7")
         self.ok("knowledge", "7", "src/")
+        self.advances("plan", says="without the kind of task: run `stage.py about 7")
+        self.ok("about", "7", "feature", "Greet by name")
         self.advances("plan", "--to", "codex", says="--to names the host for the next stage")
         self.advances("build", says="stage.py criteria 7 <file>")
         self.record()
@@ -230,6 +232,12 @@ class Rules(Moving):
         self.advances("build", code=0, says="7: stage A is over; the build phase runs in a fresh session on claude.\n")
         self.save(dict(self.state(), phase="grill", stage="A", ended_sessions=[]))
         self.advances("plan", code=0, says="7: plan phase (stage A), same session. Read now: ")
+
+    def test_a_run_saved_before_kinds_leaves_the_grill_without_one(self):
+        self.ok("start", "7")
+        self.ok("knowledge", "7", "src/")
+        self.save({k: v for k, v in self.state().items() if k != "startedAt"})
+        self.advances("plan", code=0, says="7: plan phase")
 
     def test_leaving_the_later_phases(self):
         self.at("build")

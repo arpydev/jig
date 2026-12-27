@@ -65,7 +65,9 @@ class Claimed(Switch):
         self.as_session("claimer")
         self.claimed("1")
         self.values.update(base=self.tip("main"), tree=self.tip("main^{tree}"))
-        self.assertEqual(self.state(), json.loads(self.recorded("claimed/s1-state.json")))
+        started_with = ("startedAt", "settings", "jigVersions", "startCommit", "endCommit")
+        claimed = {key: value for key, value in self.state().items() if key not in started_with}
+        self.assertEqual(claimed, json.loads(self.recorded("claimed/s1-state.json")))
         self.assertEqual(self.saved(self.runs, "s1-agents.md"), self.recorded("claimed/s1-agents.md"))
         self.assertEqual(json.loads(self.saved(self.home, ".claude", "run-sessions", "claimer.json")),
                          json.loads(self.recorded("claimed/marker.json")))
@@ -259,6 +261,7 @@ class TicketRun(Switch):
     def test_one_started_after_the_switch_finishes(self):
         self.stage("planner", "start", "7")
         self.stage("planner", "knowledge", "7", "src/")
+        self.stage("planner", "about", "7", "fix", "Trim names")
         self.save_criteria("planner")
         self.stage("planner", "advance", "7", "plan")
         self.save_plan()
