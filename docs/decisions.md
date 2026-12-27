@@ -436,6 +436,12 @@ A test fails when a skill names a script, reference file, step file or skill tha
 
 **Why:** a broken path in a skill fails silently at run time; a test catches it before then.
 
+### A run's state is only what its saved file supports (#188)
+
+`jig runs` gives each run one state: `in-session`, `waiting` (for the developer's yes), `ready` (needs a fresh session), `finished` or `unknown`. The five are on trial and named only in `src/status/state.rs`. A spec run saves nothing that says it waits, so it is never `waiting`. `in-session` can include a session that died. What a run did not record shows as not recorded.
+
+**Why:** a page that steers runs must not show a guess as a fact.
+
 ## Spec to PR
 
 ### The spec and tickets are the plan

@@ -170,6 +170,7 @@ class SpecRuns(Repo):
                 {"id": "2", "title": "B", "status": "pass", "blockedBy": [], "waitingFor": [],
                  "behindBlocked": False, "blockedWhy": None, "branch": "b2", "worktree": "/w2"}],
             "notes": [{"kind": "open", "text": "one"}],
+            "settings": "not recorded", "startCommit": "not recorded", "endCommit": "not recorded",
             "approvals": [{"checkpoint": "merge", "ticket": "2"}],
             "next": [{"action": "merge", "ticket": "2"}],
             "records": {"agents": os.path.join(self.runs, "small-agents.md"),

@@ -1,4 +1,4 @@
-use super::state;
+use super::{state, SCHEMA_VERSION};
 use crate::cli::{Command, Failure, Outcome};
 use crate::gate::waiting_phase;
 use crate::repo::Settings;
@@ -6,8 +6,6 @@ use crate::runs::{self, Kind, Listed};
 use crate::schedule::{tickets, STEPS};
 use serde_json::{json, Value};
 use std::path::Path;
-
-const SCHEMA_VERSION: u32 = 1;
 
 pub const COMMAND: Command = Command {
     name: "runs",

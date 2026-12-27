@@ -1,4 +1,4 @@
-"""Tests for `jig runs`."""
+"""Tests for `jig runs`, and for the recorded facts `jig status` shows."""
 import json
 import os
 import sys
@@ -84,6 +84,25 @@ class Listing(Repo):
 
     def test_it_takes_no_arguments(self):
         self.assertEqual(self.call([BINARY, "runs", "1"]).returncode, 2)
+
+
+class Facts(Repo):
+    def test_status_gives_the_recorded_settings_and_commits_or_says_they_were_not(self):
+        told = {"settings": {"model": "x"}, "startCommit": "aaa", "endCommit": "bbb"}
+        cases = [
+            ("done-implement.json", ticket(finished="2026-12-02", **told),
+             ({"model": "x"}, "aaa", "bbb"), ('{"model":"x"}', "aaa", "bbb")),
+            ("going-implement.json", ticket(settings={"model": "x"}, startCommit="aaa"),
+             ({"model": "x"}, "aaa", "not recorded"), ('{"model":"x"}', "aaa", "not recorded")),
+            ("old-state.json", spec("running"), ("not recorded",) * 3, ("not recorded",) * 3)]
+        for file, state, facts, lines in cases:
+            name = file.split("-")[0]
+            with self.subTest(name=name):
+                self.save(file, state)
+                shown = self.json(name)
+                self.assertEqual((shown["settings"], shown["startCommit"], shown["endCommit"]), facts)
+                self.assertTrue(self.text(name).endswith(
+                    f"\nSettings used: {lines[0]}\nStart commit: {lines[1]}\nEnd commit: {lines[2]}\n"))
 
 
 if __name__ == "__main__":
