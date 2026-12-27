@@ -2,6 +2,7 @@ mod brief;
 mod claim;
 mod cli;
 mod doctor;
+mod events;
 mod gate;
 mod grill;
 mod guard;

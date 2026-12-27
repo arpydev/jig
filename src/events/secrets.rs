@@ -1,0 +1,34 @@
+use regex::Regex;
+use std::sync::LazyLock;
+
+const WHOLE: [&str; 8] = [
+    r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}",
+    r"sk-[A-Za-z0-9_-]{20,}",
+    r"(?:AKIA|ASIA)[A-Z0-9]{16}",
+    r"xox[abposr]-[A-Za-z0-9-]{10,}",
+    r"AIza[A-Za-z0-9_-]{35}",
+    r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+",
+    r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)",
+    r"(?i)\bbearer\s+[A-Za-z0-9._~+/-]{20,}=*",
+];
+
+const AFTER_A_NAME: [&str; 2] = [
+    r#"(?i)((?:password|passwd|secret|token|api[_-]?key|access[_-]?key)["']?\s*[:=]\s*["']?|--(?:password|token|api-key)[ =]["']?)[^\s"'(),;<>\[\]{}$]{8,}"#,
+    r"([a-z][a-z0-9+.-]*://[^/\s:@]+:)[^/\s@]+(@)",
+];
+
+fn compiled<const N: usize>(patterns: [&str; N]) -> [Regex; N] {
+    patterns.map(|pattern| Regex::new(pattern).expect("the pattern is fixed"))
+}
+
+static WHOLE_PATTERNS: LazyLock<[Regex; 8]> = LazyLock::new(|| compiled(WHOLE));
+static NAMED_PATTERNS: LazyLock<[Regex; 2]> = LazyLock::new(|| compiled(AFTER_A_NAME));
+
+pub fn removed(text: &str) -> String {
+    let whole = WHOLE_PATTERNS.iter().fold(text.to_string(), |text, found| {
+        found.replace_all(&text, "[removed]").into_owned()
+    });
+    NAMED_PATTERNS.iter().fold(whole, |text, found| {
+        found.replace_all(&text, "${1}[removed]${2}").into_owned()
+    })
+}
