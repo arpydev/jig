@@ -14,7 +14,7 @@ SETTINGS = os.path.join(CORE, "skills", "setup-workflow", "scripts", "settings.p
 KNOWN_ANCHORS = ["aims", "credits", "the-loop", "adding-a-skill", "install", "check-the-guards", "update",
                  "set-up-a-repository", "step-additions", "the-core-skills-today", "grading-and-autonomy", "packs"]
 ENTRY_POINTS = ["install.sh", "update.sh", "uninstall.sh", "scripts/doctor.py", "settings.py check"]
-UNRELEASED = ["#73", "#77", "#79", "#82", "#69"]
+UNRELEASED = ["#69"]
 LINK = re.compile(r"(?:docs/)?guide\.md#([\w-]+)|/guide/#([\w-]+)")
 SKIP_SUFFIXES = (".lock", ".png", ".ico", ".svg", ".woff2")
 
@@ -97,11 +97,31 @@ class Anchors(unittest.TestCase):
         broken = [a for a in re.findall(r"\]\(#([\w-]+)\)", text) if a not in have]
         self.assertEqual(broken, [])
 
-    def test_the_unreleased_section_has_one_entry_per_issue(self):
-        body = section(guide_text(), "Jig 2.0 (unreleased)")
-        self.assertTrue(body, "no 'Jig 2.0 (unreleased)' section")
-        missing = [i for i in UNRELEASED if len(re.findall(rf"{i}\b", body)) != 1]
-        self.assertEqual(missing, [], "each issue appears once in the unreleased section")
+    def test_no_list_item_runs_into_the_one_before(self):
+        joined = [line for line in guide_text().splitlines() if re.search(r"\S- \*\*", line)]
+        self.assertEqual(joined, [])
+
+    def test_only_what_no_release_has_is_marked_unreleased(self):
+        body = section(guide_text(), "Unreleased")
+        self.assertEqual(re.findall(r"#\d+\b", body), UNRELEASED)
+
+
+class Clone(unittest.TestCase):
+    def test_every_clone_command_takes_the_release_branch(self):
+        for path in ("README.md", "docs/guide.md", "website/src/pages/index.astro"):
+            with self.subTest(path=path):
+                commands = [c for c in re.findall(r"git clone[^\n<`]*", read(os.path.join(CORE, path))) if "jig" in c]
+                self.assertTrue(commands, "no clone command found")
+                self.assertEqual([c for c in commands if " -b release " not in c], [])
+
+    def test_owners_are_told_to_clone_main(self):
+        for path, clones in (("README.md", 1), ("docs/guide.md", 2), ("website/src/pages/index.astro", 1)):
+            with self.subTest(path=path):
+                told = re.findall(r"own the core, leave out [^\n]*-b release[^\n]*\bmain\b", read(os.path.join(CORE, path)))
+                self.assertEqual(len(told), clones)
+
+    def test_the_paste_prompt_takes_the_release_branch(self):
+        self.assertIn("clone its release branch", guide_text())
 
 
 class Tables(unittest.TestCase):
@@ -115,11 +135,11 @@ class Tables(unittest.TestCase):
             link = re.search(r"\]\(#([\w-]+)\)", row)
             self.assertTrue(link and link.group(1) in have, f"the {entry} row must link a section of the guide")
 
-    def test_every_non_bench_jig_command_is_in_the_commands_table_or_the_unreleased_section(self):
+    def test_every_non_bench_jig_command_is_in_the_commands_table_or_the_jig_section(self):
         source = "".join(read(p) for p in glob.glob(os.path.join(CORE, "src", "**", "*.rs"), recursive=True))
         names = re.findall(r'pub const \w+: Command = Command \{\s*name: "([a-z-]+)"', source)
         self.assertIn("status", names)
-        body = section(guide_text(), "Commands") + section(guide_text(), "Jig 2.0 (unreleased)")
+        body = section(guide_text(), "Commands") + section(guide_text(), "The `jig` program")
         missing = [n for n in names if not n.startswith("bench-") and f"jig {n}" not in body]
         self.assertEqual(missing, [], "jig commands the guide doesn't mention")
 

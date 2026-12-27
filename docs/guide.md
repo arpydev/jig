@@ -2,29 +2,31 @@
 
 Jig is a set of Claude Code skills, scripts and agents for taking work from an idea to a merged change on any project. A pack adds one organisation's rules on top. Each repository keeps a small settings file that tells the core how that repository works.
 
-This guide covers what works today: Claude Code with Jig's skills, plus its Python and shell scripts. What is coming is in [Jig 2.0 (unreleased)](#jig-20-unreleased), kept apart so nothing there is mistaken for a feature you can use.
+This guide covers what works today: Claude Code with Jig's skills, its Python and shell scripts, and [the `jig` program](#the-jig-program). What no release has yet is under [Unreleased](#unreleased), kept apart so nothing there is mistaken for a feature you can use.
 
 Looking for a command? See [Commands](#commands).
 
 ## Start here
 
-Pick one path. Both end in the same place: Jig's skills, agents and hooks linked into `~/.claude`. Both need macOS, Linux or WSL, with Claude Code, git and Python 3.
+Pick one path. Both end in the same place: Jig's skills, agents and hooks linked into `~/.claude`. Both need macOS, Linux or WSL, with Claude Code, git and Python 3, plus what [Install](#install) says the `jig` program needs.
 
 **Paste to Claude.** In Claude Code, paste this and answer what it asks:
 
 ```text
-Install Jig from https://github.com/arpydev/jig: clone it, run ./install.sh --dry-run, show me the output, and run ./install.sh once I say yes. Then run python3 scripts/doctor.py and tell me the result.
+Install Jig from https://github.com/arpydev/jig: clone its release branch, run ./install.sh --dry-run, show me the output, and run ./install.sh once I say yes. Then run python3 scripts/doctor.py and tell me the result.
 ```
 
 **Terminal.** The same steps by hand:
 
 ```bash
-git clone https://github.com/arpydev/jig.git
+git clone -b release https://github.com/arpydev/jig.git
 cd jig
 ./install.sh --dry-run
 ./install.sh
 python3 scripts/doctor.py
 ```
+
+If you own the core, leave out `-b release` to clone `main`.
 
 **What you should see.**
 
@@ -42,25 +44,28 @@ Next, [set up a repository](#set-up-a-repository) and [run work](#run-work).
 
 - A line starting `CONFLICT` means something of yours is already where Jig wants a link. That one is left alone, everything else is still installed, and the run exits 1. Move it yourself, or rerun with `--backup` to have it moved to `skills-backup/`, `agents-backup/` or `hooks-backup/` in `~/.claude` (nothing is deleted).
 - A `FAIL` line from `doctor.py` names the missing hook entry or broken link. Rerun `./install.sh` to restore it, then `doctor.py` again.
+- `FAIL      no jig program runs at …` means `jig` is not installed, and the guards let every call go ahead. The installer's line starting `binary` says why. On Linux, run `gh auth login`, then `./install.sh` again. On macOS, build it as [Install](#install) says.
 - If `doctor.py` passes but a guard still does not fire in Claude Code, run the [fresh-session smoke test](#check-the-guards).
 - To undo everything, see [Remove](#remove).
 
 ## Install
 
-You need macOS, Linux or WSL on Windows, with Claude Code, git and Python 3. Native Windows is not supported: the scripts need bash, real symlinks and `python3`. With WSL, run Claude Code inside WSL too, so `~/.claude` is the Linux one. The GitHub CLI (`gh`) is needed only if your tickets are GitHub issues.
+You need macOS, Linux or WSL on Windows, with Claude Code, git and Python 3. Native Windows is not supported: the scripts need bash, real symlinks and `python3`. With WSL, run Claude Code inside WSL too, so `~/.claude` is the Linux one. On Linux you also need the GitHub CLI (`gh`), logged in: the installer uses it to check the `jig` program, which runs the guards. On macOS, or if you own the core, you need [Rust](https://rustup.rs) to build it.
 
 ```bash
-git clone https://github.com/arpydev/jig.git
+git clone -b release https://github.com/arpydev/jig.git
 cd jig
 ./install.sh --dry-run
 ./install.sh
 ```
 
+The `release` branch is the latest release. If you own the core, leave out `-b release` to clone `main`.
+
 A pack is optional. To add one, run both commands with `--pack <pack folder>`.
 
 `install.sh` links the core's skills, agents and hooks, and each pack's, into `~/.claude`. It registers the hooks listed in each `hooks/hooks.json` in `settings.json` (the core's are `context-guard`, `brevity-guard` (which, when Claude's last closing message ran over 150 words outside code blocks, reminds it on the next prompt to keep reports to the checkpoint report's shape), `zsh-guard`, `inline-guard` (which denies a program written inline, such as a heredoc fed to `python3 -`, so files change through the Edit tool and reads run committed scripts), `git-guard` (which, among its git rules, denies a push in a workflow repository until `setup-workflow/scripts/checks.py` has recorded that HEAD's tree passed the repository's `checks`, and asks before a new branch in a repository's main checkout rather than a worktree), `outbound-guard` (which asks you before a push, a GitHub or Atlassian write, or a `publish.py` run without `--dry-run`, whose public-push check denies a push to a public repository that adds a word from a pack's `outbound-denylist.txt` (a line starting with `=` matches only in its exact case, for a name that is also a common word), and whose brevity check denies a pull request body over 150 words outside code blocks or one with a "Generated with Claude" footer), `docs-guard`, `comment-guard` (which denies a Write or Edit that adds a comment line to code, in any repository, using the same parser as the `comments` ratchet rule), a skills-check reminder on every prompt, `tidy` (which at session start says when the repository is off its default branch or holds merged branches and worktrees, for `hooks/tidy.py --apply` to remove), and `update-check`, which at session start links and registers anything added to the core or a pack since the last install, links the session repository's `projectSkills`, and tells you when a newer release is out), adds an import of `preferences.md` to `~/.claude/CLAUDE.md`, and asks once whether you own the core. Answer yes only if you maintain your own copy of Jig: the retro then proposes edits to it, rather than drafting an issue for its maintainer. It is safe to rerun. Anything already in the way is reported as a conflict and left alone. With `--backup`, it is moved to `skills-backup/`, `agents-backup/` or `hooks-backup/` in `~/.claude` and the link is made; nothing is deleted. A skill that both the core and a pack have is linked from the core.
 
-The last step installs the `jig` program in `~/.jig/bin`. The `implement` and `implement-spec` skills need it: it decides which tickets start, checks and merges them, and builds each run's status and each session's brief. Without it, or with one that is too old, they stop and say how to install it. The guards on tool calls run in it too (`stage-guard`, `run-guard`, `zsh-guard`, `inline-guard`, `git-guard`, `outbound-guard`, `docs-guard` and `comment-guard`, registered as one hook): without it they let calls through, and a warning says so on every prompt. If you own the core and the checkout is not a release, the installer builds `jig` with `cargo`, replacing only one it built or installed before. A line starting `binary` says why it was not installed. Releases after v1.9.0 carry it for Linux on x86_64 and arm64 only. On macOS the installer says there is none yet and how to build it: install Rust, then run `cargo build --release` and copy `target/release/jig` to `~/.jig/bin/jig`. Do the same on a checkout that is not a release, unless you own the core. `--no-binary` leaves that step out.
+The last step installs the `jig` program in `~/.jig/bin`. Add that folder to your `PATH`, so the `jig` commands in this guide run as written. The `implement` and `implement-spec` skills need it: it decides which tickets start, checks and merges them, and builds each run's status and each session's brief. Without it, or with one that is too old, they stop and say how to install it. The guards on tool calls run in it too (`stage-guard`, `run-guard`, `zsh-guard`, `inline-guard`, `git-guard`, `outbound-guard`, `docs-guard` and `comment-guard`, registered as one hook): without it they let calls through, and a warning says so on every prompt. If you own the core and the checkout is not a release, the installer builds `jig` with `cargo`, replacing only one it built or installed before. A line starting `binary` says why it was not installed. Releases after v1.9.0 carry it for Linux on x86_64 and arm64 only. On macOS the installer says there is none yet and how to build it: install Rust, then run `cargo build --release` and copy `target/release/jig` to `~/.jig/bin/jig`. Do the same on a checkout that is not a release, unless you own the core. `--no-binary` leaves that step out.
 
 Start a new Claude Code session afterwards so the skills load.
 
@@ -79,7 +84,7 @@ It checks that every entry in the core's and each installed pack's `hooks/hooks.
 **Fresh-session smoke test.** This proves delivery. Start a new Claude Code session in a throwaway git repository with a `.claude/workflow.json` (an empty `{}` is enough), then:
 
 1. Run `/hooks` and check the guards are listed under `PreToolUse`.
-2. Ask Claude to edit a file in the repository directly. `run-guard` denies it, since the session has joined no run.
+2. Ask Claude to create a file in the repository with its Write tool. `run-guard` denies it, since the session has joined no run. It doesn't check a file written through the shell, so name the tool.
 3. Ask Claude to run `gh pr create --fill`. Claude Code asks for permission; answer no.
 
 If the offline check passes and the smoke test doesn't, the hooks are registered but not delivered: look for a project or managed setting that overrides them.
@@ -324,24 +329,23 @@ To remove Jig, run `./uninstall.sh --dry-run`, then `./uninstall.sh`. It removes
 
 It also removes the `jig` program from `~/.jig/bin` (or `JIG_BIN_DIR`) if `install.sh` put it there and it hasn't changed since. Every Claude home shares that one program, so uninstalling a second Claude home removes it for the first too; run `./install.sh` for the home you keep to get it back.
 
-## Jig 2.0 (unreleased)
+## The `jig` program
 
-Nothing here is in a release, so do not rely on it. The `jig` commands are built and tested in the repository, and releases after v1.9.0 are published with the program attached; v1.9.0 and earlier have none for `install.sh` to install. The `implement` and `implement-spec` skills call it for claims, reports, checks, merges, status and briefs, and stop without it. Each entry's issue will write the real section when it ships, replacing the entry.
+`install.sh` installs `jig` from the releases after v1.9.0 (see [Install](#install)). The `implement` and `implement-spec` skills call it for claims, reports, checks, merges, status and briefs, and stop without it.
 
-- **`jig status`: read a run from any worktree (#73).** Will show an existing run from any of its worktrees and write nothing.
-- **`jig check`: run a pack's own check, in any language (#76).** A pack will list its checks and a project will pick the ones it uses. The contract and a walkthrough for pack authors are in [pack-checks.md](pack-checks.md).
-- **`jig claim`: start a ticket safely (#74).** Will give a ticket of a spec run its branch and worktree, and finish the job when an earlier try was interrupted. `jig next` will list the tickets a run can start.
-- **`jig report` and `jig checks`: move a ticket on safely (#75).** Will read a ticket's report and run its checks, and pick up again when either was interrupted. Checks on one ticket will no longer hold up commands for the others.
-- **`jig merge`: finish an interrupted merge (#140).** Will merge a ticket that passed, keep your approval for the commit you gave it on, and carry on when an earlier try was interrupted. It will stop, rather than undo, when it finds work of yours in the integration worktree. Needs Git 2.38 or newer.
-- **`jig brief`: see what a stage's session starts from (#108).** Will show the agreed criteria, the plan, what is done and the open questions, read from the run's saved files, with the size and every source listed first.
-- **`jig guard`: the run and stage guards in the program (#141).** Will give the hooks their answer for one tool call or prompt read from its input, and with `--judge` say which rule denies it without spending an override. You never need to type it. `jig ended` lists the sessions whose stage of a ticket run is over, which is what `stage.py` asks before it writes.
-- **`jig triage`: no review finding is dropped (#172).** Will stop a ticket run before its retro while a finding of the review has no triage row, or one that breaks an acceptance criterion is left without your typed `override leave-<finding> <reason>`. A reopened run needs a new review.
-- **The skills use them (#128).** They call `jig next`, `claim`, `report`, `checks`, `merge`, `status`, `brief` and `advance` directly, and `stage.py start` prints the brief. The handoff holds only decisions and open questions, up to 2 KB; the agreed criteria and what is done are saved in the run. A run started before the change can be finished after it.
-- **`jig grill`: start a grill from the terminal (#77).** Will open the same design interview as the `grill-me` skill in your terminal, on the host you pick, or in the session you run it from. The skill itself will never need the command. `jig launch` will run one brief unattended on either host.
-- **`jig init` and `jig doctor`: install a verified binary (#79).** Releases after v1.9.0 are published with the `jig` program attached for Linux, and `install.sh` checks and installs it without a Rust toolchain. `jig init` will write a repository's settings, and `jig doctor` will name each problem with its fix.
-- **Opt-in Codex workflow (#69).** The verified subset of Jig from Codex alongside an existing Claude installation, with explicit enforcement limits. See [Hosts](#hosts).
-- **The whole loop from a terminal or a session (#82).** `jig spec`, `jig tickets`, `jig implement-spec`, `jig review` and `jig retro` will open the matching skill, `jig resume` will carry a run on, and `jig gate` will say whether it waits for you. See below.
-- **`jig implement`: one ticket from grill to retro (#78).** Will run every stage in its own fresh session without you starting one, pasting a brief or typing a command between them. See [One ticket, start to finish](#one-ticket-start-to-finish).
+- **`jig status`: read a run from any worktree.** Shows an existing run from any of its worktrees and writes nothing.
+- **`jig check`: run a pack's own check, in any language.** A pack lists its checks and a project picks the ones it uses. The contract and a walkthrough for pack authors are in [pack-checks.md](pack-checks.md).
+- **`jig claim`: start a ticket safely.** Gives a ticket of a spec run its branch and worktree, and finishes the job when an earlier try was interrupted. `jig next` lists the tickets a run can start.
+- **`jig report` and `jig checks`: move a ticket on safely.** Read a ticket's report and run its checks, and pick up again when either was interrupted. Checks on one ticket don't hold up commands for the others.
+- **`jig merge`: finish an interrupted merge.** Merges a ticket that passed, keeps your approval for the commit you gave it on, and carries on when an earlier try was interrupted. It stops, rather than undo, when it finds work of yours in the integration worktree. Needs Git 2.38 or newer.
+- **`jig brief`: see what a stage's session starts from.** Shows the agreed criteria, the plan, what is done and the open questions, read from the run's saved files, with the size and every source listed first.
+- **`jig guard`: the run and stage guards.** Gives the hooks their answer for one tool call or prompt read from its input, and with `--judge` says which rule denies it without spending an override. You never need to type it. `jig ended` lists the sessions whose stage of a ticket run is over, which is what `stage.py` asks before it writes.
+- **`jig triage`: no review finding is dropped.** Stops a ticket run before its retro while a finding of the review has no triage row, or one that breaks an acceptance criterion is left without your typed `override leave-<finding> <reason>`. A reopened run needs a new review.
+- **The skills use them.** They call `jig next`, `claim`, `report`, `checks`, `merge`, `status`, `brief` and `advance` directly, and `stage.py start` prints the brief. The handoff holds only decisions and open questions, up to 2 KB; the agreed criteria and what is done are saved in the run. A run started on an older release can be finished on this one.
+- **`jig grill`: start a grill from the terminal.** Opens the same design interview as the `grill-me` skill in your terminal, on the host you pick, or in the session you run it from. The skill itself never needs the command. `jig launch` runs one brief unattended on either host.
+- **`jig init` and `jig doctor`.** `jig init` writes a repository's settings, and `jig doctor` names each problem with its fix.
+- **The whole loop from a terminal or a session.** `jig spec`, `jig tickets`, `jig implement-spec`, `jig review` and `jig retro` open the matching skill, `jig resume` carries a run on, and `jig gate` says whether it waits for you. See [below](#from-a-terminal-or-a-session).
+- **`jig implement`: one ticket from grill to retro.** Runs every stage in its own fresh session without you starting one, pasting a brief or typing a command between them. See [One ticket, start to finish](#one-ticket-start-to-finish).
 
 ### From a terminal or a session
 
@@ -396,6 +400,12 @@ Nothing moves on without your yes at a checkpoint. A finished stage, a handoff o
 | Your yes is asked for again | The work got another commit after you were asked. Look at it, then answer again. |
 | It says to commit files, and the session you started in can't | Run `jig implement 12` in a terminal and finish the stage there. |
 | No push is offered | The pull request is already merged, it or the remote couldn't be read, the remote has commits yours doesn't, or the worktree's path has a semicolon, a pipe, `&&` or a line break in it. The message says which. |
+
+## Unreleased
+
+Nothing here is in a release, so do not rely on it.
+
+- **Opt-in Codex workflow (#69).** The verified subset of Jig from Codex alongside an existing Claude installation, with explicit enforcement limits. See [Hosts](#hosts).
 
 ## Commands
 

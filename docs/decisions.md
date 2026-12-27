@@ -179,7 +179,7 @@ The upgrade from v1.9.0 and the `drive.py` and `stage.py` commands that only cal
 
 ### A pack check reports, and Jig decides (#76)
 
-`jig check <name>` runs one check from an installed pack and exits 0 only when it passes. The contract is in [pack-checks.md](pack-checks.md). No release carries the command yet and no gate calls it.
+`jig check <name>` runs one check from an installed pack and exits 0 only when it passes. The contract is in [pack-checks.md](pack-checks.md). No gate calls it.
 
 - A check gets JSON on stdin and answers in JSON on stdout, so it can be written in any language. Rust owns the rules for a valid answer.
 - There are three results: `pass`, `fail` and `needs developer`. A timeout, a crash, a nonzero exit or any answer outside the contract is not a pass, even after a `pass` was printed. An unknown field is refused, so a new field needs a new version.
