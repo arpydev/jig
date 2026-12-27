@@ -35,7 +35,8 @@ fn settled(state: &Value, step: &str) -> bool {
 }
 
 fn spec(state: &Value) -> &'static str {
-    if STEPS.iter().all(|(step, _)| settled(state, step)) {
+    let mut required = STEPS.iter().filter(|(step, _)| *step != "explore");
+    if required.all(|(step, _)| settled(state, step)) {
         "finished"
     } else if stage_a_over(&tickets(state)) && state["steps"]["review"]["state"] == "pending" {
         UNKNOWN

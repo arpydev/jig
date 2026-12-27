@@ -36,7 +36,7 @@ class Listing(Repo):
         self.save("3-implement.json", ticket(phase="retro", finished="2026-12-02"))
         self.save("active-state.json", spec("running"))
         self.save("over-state.json", spec("merged"))
-        self.save("done-state.json", spec("merged", done=STEPS))
+        self.save("done-state.json", spec("merged", done=STEPS[1:]))
         shown = self.listed()
         self.assertEqual({name: run["state"] for name, run in shown.items()},
                          {"1": "in-session", "2": "waiting", "3": "finished",

@@ -438,7 +438,7 @@ A test fails when a skill names a script, reference file, step file or skill tha
 
 ### A run's state is only what its saved file supports (#188)
 
-`jig runs` gives each run one state: `in-session`, `waiting` (for the developer's yes), `ready` (needs a fresh session), `finished` or `unknown`. The five are on trial and named only in `src/status/state.rs`. A spec run saves nothing that says it waits or that a session has taken up its review, so it is never `waiting` or `ready`, and reads `unknown` between its tickets and its review. `in-session` can include a session that died. What a run did not record shows as not recorded.
+`jig runs` gives each run one state: `in-session`, `waiting` (for the developer's yes), `ready` (needs a fresh session), `finished` or `unknown`. The five are on trial and named only in `src/status/state.rs`. A spec run saves nothing that says it waits or that a session has taken up its review, so it is never `waiting` or `ready`, and reads `unknown` between its tickets and its review. It is `finished` without its optional explore step. `in-session` can include a session that died. What a run did not record shows as not recorded.
 
 **Why:** a page that steers runs must not show a guess as a fact.
 
