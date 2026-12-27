@@ -64,12 +64,14 @@ def replace(state_path, state):
 
 def keep_stats(state_path, state, writer=None):
     """Save a state its caller read earlier, with the stats saved since. Exits, saving nothing, when another
-    session has taken the run over from `writer` since."""
+    session has taken the run over from `writer`, or `writer` has freed it, since."""
     with locked(state_path):
         if os.path.exists(state_path):
             saved = read_state(state_path)
             if writer in saved.get("taken_over", []):
                 sys.exit("another session took over this run while this command ran, so nothing was saved")
+            if writer in saved.get("freed", []):
+                sys.exit("this session freed the run while this command ran, so nothing was saved")
             state.update({"stats": saved["stats"]} if saved.get("stats") else {})
         replace(state_path, state)
 

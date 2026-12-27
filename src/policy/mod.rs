@@ -1,6 +1,7 @@
 mod alone;
 mod comment;
 mod docs;
+mod free;
 pub mod git;
 mod inline;
 mod outbound;
@@ -13,12 +14,14 @@ mod zsh;
 pub use alone::asked_about;
 pub use comment::{added, denial as comment_denial, may_add};
 pub use docs::{doc_kind, docs_denial};
+pub use free::{free_denial, named_holder_denial};
 pub use inline::inline_denial;
 pub use outbound::{built_in, failures, overridden, publishes, question};
 pub use run::{change_denial, commit_denial, grill_denial, joined, message_denial, Place};
 pub use said::{adhoc, lifting, overrides, Lifting};
 pub use shell::segments;
-pub use stage::{push_denial, runs_in_background, stage_denial, stage_over, taken_denial};
+pub use stage::lists;
+pub use stage::{is_the_launch, push_denial, stage_denial, stage_over, taken_denial};
 use std::path::PathBuf;
 pub use zsh::zsh_denial;
 

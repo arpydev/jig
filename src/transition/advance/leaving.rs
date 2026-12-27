@@ -24,13 +24,40 @@ fn linked_worktree(cwd: &Path, main: &Path) -> Option<(String, String)> {
 }
 
 pub fn uncommitted(state: &Value) -> Result<(), String> {
-    let changes = state["owner"]["worktree"].as_str().and_then(|worktree| {
-        let changes = git(Path::new(worktree), &["status", "--porcelain"]).ok()?;
-        (!changes.is_empty()).then_some((worktree, changes))
-    });
-    changes.map_or(Ok(()), |(worktree, changes)| {
-        Err(format!("{worktree} has uncommitted changes, and the next session builds from the branch:\n{changes}\nCommit them, then rerun."))
-    })
+    state["owner"]["worktree"]
+        .as_str()
+        .map_or(Ok(()), |worktree| clean(Path::new(worktree)))
+}
+
+pub fn clean(folder: &Path) -> Result<(), String> {
+    match git(folder, &["status", "--porcelain"]) {
+        Ok(changes) if !changes.is_empty() => Err(format!("{} has uncommitted changes, and the next session builds from the branch:\n{changes}\nCommit them, then rerun.", folder.display())),
+        _ => Ok(()),
+    }
+}
+
+pub fn in_its_worktree(
+    state: &mut Value,
+    cwd: &Path,
+    main: &Path,
+    in_retro: bool,
+) -> Result<(), String> {
+    if !state["owner"].is_object() {
+        return Ok(());
+    }
+    let owner = &state["owner"];
+    let branch = owner["branch"].as_str().unwrap_or_default();
+    let builds_in = owner["worktree"].as_str();
+    match (linked_worktree(cwd, main), builds_in) {
+        (None, Some(worktree)) if !in_retro => Err(format!("this run builds on branch {branch} in {worktree}; work there, not in the main checkout. Only the retro, after the merge, runs from the main checkout.")),
+        (Some((here, folder)), Some(worktree)) if folder != worktree => Err(format!("this run builds on branch {branch} in {worktree}, and this is {folder} ({here}). Work in the recorded worktree. After a handover the next host's first `start` on that branch re-records its own worktree (git won't check one branch out in two worktrees).")),
+        (Some((here, folder)), None) => {
+            state["owner"]["branch"] = json!(here);
+            state["owner"]["worktree"] = json!(folder);
+            Ok(())
+        }
+        _ => Ok(()),
+    }
 }
 
 fn bent(asked: &Move, flag: &str, rule: &'static str, what: String) -> Option<Bend> {
@@ -40,23 +67,8 @@ fn bent(asked: &Move, flag: &str, rule: &'static str, what: String) -> Option<Be
 
 impl Step<'_> {
     pub fn in_its_worktree(&self, state: &mut Value) -> Result<(), String> {
-        if !state["owner"].is_object() {
-            return Ok(());
-        }
-        let owner = &state["owner"];
-        let branch = owner["branch"].as_str().unwrap_or_default();
-        let builds_in = owner["worktree"].as_str();
         let in_retro = state["phase"] == "retro" || self.asked.phase == "retro";
-        match (linked_worktree(self.cwd, &self.settings.main), builds_in) {
-            (None, Some(worktree)) if !in_retro => Err(format!("this run builds on branch {branch} in {worktree}; work there, not in the main checkout. Only the retro, after the merge, runs from the main checkout.")),
-            (Some((here, folder)), Some(worktree)) if folder != worktree => Err(format!("this run builds on branch {branch} in {worktree}, and this is {folder} ({here}). Work in the recorded worktree. After a handover the next host's first `start` on that branch re-records its own worktree (git won't check one branch out in two worktrees).")),
-            (Some((here, folder)), None) => {
-                state["owner"]["branch"] = json!(here);
-                state["owner"]["worktree"] = json!(folder);
-                Ok(())
-            }
-            _ => Ok(()),
-        }
+        in_its_worktree(state, self.cwd, &self.settings.main, in_retro)
     }
 
     pub fn bends(&self, state: &Value) -> Result<Vec<Bend>, String> {

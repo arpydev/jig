@@ -34,7 +34,7 @@ fn joined_run_data(session: &str) -> Option<PathBuf> {
     Some(run.parent()?.parent()?.to_path_buf())
 }
 
-fn in_background(session: &str, run_data: Option<&Path>) -> bool {
+fn launched_as(session: &str, run_data: Option<&Path>, fits: impl Fn(&Value) -> bool) -> bool {
     let joined = joined_run_data(session);
     let folders: [Option<&Path>; 2] = [run_data, joined.as_deref()];
     let mut launches = folders
@@ -43,10 +43,19 @@ fn in_background(session: &str, run_data: Option<&Path>) -> bool {
         .flat_map(|folder| saved(&folder.join("launches"), ".json"));
     let found = launches.any(|(_, launch)| {
         let named = launch["session"].as_str().filter(|id| !id.is_empty());
-        let background = launch["mode"] == "background";
-        policy::runs_in_background(background, named, launch["id"].as_str(), session)
+        policy::is_the_launch(fits(&launch), named, launch["id"].as_str(), session)
     });
     found
+}
+
+fn in_background(session: &str, run_data: Option<&Path>) -> bool {
+    launched_as(session, run_data, |launch| launch["mode"] == "background")
+}
+
+fn opened_by_jig(session: &str, run_data: Option<&Path>, ticket: &str) -> bool {
+    launched_as(session, run_data, |launch| {
+        launch["run"] == ticket && launch["status"] == "launched"
+    })
 }
 
 fn judge(call: &Call, session: &str, settings: Option<&Settings>) -> Result<Option<Denial>, Fault> {
@@ -57,23 +66,34 @@ fn judge(call: &Call, session: &str, settings: Option<&Settings>) -> Result<Opti
                 .is_some_and(|f| !f.is_empty())
         })
         .and_then(|settings| settings.run_data().ok());
-    let joined =
-        joined_run_data(session).map(|folder| saved(&folder.join("runs"), "-implement.json"));
-    if let Some(taken) = joined.and_then(|states| policy::taken_denial(session, &states)) {
-        return Ok(Some(taken));
+    if let Some(denied) = policy::named_holder_denial(&call.command) {
+        return Ok(Some(denied));
+    }
+    let joined = joined_run_data(session).map(|folder| folder.join("runs"));
+    let freed = |runs: &Path, states: &[(String, Value)]| {
+        let launched = |ticket: &str| opened_by_jig(session, run_data.as_deref(), ticket);
+        policy::free_denial(call, session, runs, states, launched)
+    };
+    if let Some(runs) = joined {
+        let states = saved(&runs, "-implement.json");
+        let denied = policy::taken_denial(session, &states).or_else(|| freed(&runs, &states));
+        if denied.is_some() {
+            return Ok(denied);
+        }
     }
     let push = policy::push_denial(&call.command);
     if push.is_some() && in_background(session, run_data.as_deref()) {
         return Ok(push);
     }
-    let Some(runs) = run_data.map(|folder| folder.join("runs")) else {
+    let Some(runs) = run_data.as_ref().map(|folder| folder.join("runs")) else {
         return Ok(None);
     };
     let states = saved(&runs, "-implement.json");
     if states.iter().any(|(_, state)| !state.is_object()) {
         return Err(Fault::new("NotAnObject", "read-state"));
     }
-    Ok(policy::stage_denial(call, session, &runs, &states))
+    let denied = freed(&runs, &states);
+    Ok(denied.or_else(|| policy::stage_denial(call, session, &runs, &states)))
 }
 
 pub fn verdict(request: &Request) -> Result<Verdict, Fault> {

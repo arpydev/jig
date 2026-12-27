@@ -14,6 +14,12 @@ pub struct Word {
     quoted: bool,
 }
 
+impl Word {
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
 pub fn words(command: &str) -> Option<Vec<Word>> {
     let mut words = vec![Word::default()];
     let mut rest = command.trim();
@@ -61,11 +67,13 @@ pub fn carries_on(words: &[Word]) -> bool {
         }
         ["git", "push", ref args @ ..] => unquoted(&[0, 1]) && plain_push(args),
         ["gh", "pr", "create", ..] => unquoted(&[0, 1, 2]),
-        [program, "implement" | "advance" | "triage", ..] => {
-            program.rsplit('/').next() == Some("jig")
-        }
+        [program, "implement" | "advance" | "triage", ..] => is_jig(program),
         _ => false,
     }
+}
+
+pub fn is_jig(program: &str) -> bool {
+    program.rsplit('/').next() == Some("jig")
 }
 
 #[cfg(test)]
