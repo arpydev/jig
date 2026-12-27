@@ -8,6 +8,7 @@ use crate::cli::{say, Failure, Outcome};
 use crate::policy::stage_over;
 use crate::repo::{helper, Settings};
 use crate::runs::{self, calling_session, place_of, stage_of, Locked};
+use crate::transition::triage;
 use asked::{Asked, Move};
 pub use checkpoint::WAITS;
 use handoff::Handoff;
@@ -234,6 +235,9 @@ impl Step<'_> {
             let mut args = vec!["bend", bend.rule, &bend.reason, &bend.what, self.session];
             args.extend(passed.retried.then_some("--once"));
             self.python(&args);
+        }
+        if self.asked.reopen {
+            triage::retire(self.runs, &self.asked.ticket)?;
         }
         let said = passed.note + &self.settle(&mut held.state, &next);
         held.state["advancing"] = self.record(&said);

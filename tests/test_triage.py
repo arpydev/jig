@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jig_binary  # noqa: E402
-from test_stage import StageBase  # noqa: E402
+from test_stage import GOOD_HANDOFF, StageBase  # noqa: E402
 from ticket_project import Tickets  # noqa: E402
 
 CORE, setUpModule = jig_binary.CORE, jig_binary.setUpModule
@@ -180,6 +180,21 @@ class Findings(Triaged):
                 self.put("review", text.replace(f"## {heading}\n", f"## {heading} review\n"))
                 self.fails(f"no `## {heading}` heading")
 
+    def test_a_triage_older_than_its_review_fails(self):
+        self.saved()
+        os.utime(os.path.join(self.runs, "7-triage.md"), (1_000_000, 1_000_000))
+        self.fails("7-triage.md is older than the review")
+        self.put("triage", FIXED)
+        self.passes()
+
+    def test_an_indented_line_numbered_off_the_format_is_not_detail(self):
+        for line in ("  C2 (criterion 2) drops.", "  - C2: breaks criterion 2", "\t**C2** [AC2] drops.",
+                     "  * __C2__ [criteria 1, 2] drops."):
+            with self.subTest(line):
+                self.unreadable(line)
+        self.saved(correct=f"{CORRECT}\n  S3 is where it is stored.")
+        self.passes()
+
     def test_no_findings_is_an_answer(self):
         self.put("review", review(spec="No findings", correct="No findings."))
         self.assertIn("0 findings", self.passes())
@@ -209,6 +224,13 @@ class DevelopersWords(Triaged):
         self.types("override leave-s1 another session", session="s2")
         self.fails("override leave-s1")
         self.assertEqual(self.logged(), [])
+
+    def test_words_that_no_longer_lift_anything_are_not_listed(self):
+        self.saved(rows=self.LEFT)
+        self.types("override leave-s1 cosmetic")
+        self.assertIn("Left on the developer's words: S1", self.passes())
+        self.saved()
+        self.assertNotIn("Left on the developer's words", self.passes())
 
     def test_a_second_review_that_reuses_the_number_asks_again(self):
         self.saved(rows=self.LEFT)
@@ -287,6 +309,17 @@ class Retro(Triaged):
         r = self.advance()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.state()["phase"], "retro")
+
+    def test_a_reopened_run_needs_a_new_review(self):
+        self.saved()
+        self.write_handoff(GOOD_HANDOFF)
+        command = jig_binary.as_session(["advance", "7", "build", "--reopen"], "s1")
+        r = subprocess.run(command, cwd=self.root, env=self.env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.fails("no saved review", session="s2")
+        for name in ("review", "triage"):
+            with open(os.path.join(self.runs, f"7-{name}-before-reopen.md")) as f:
+                self.assertTrue(f.read(), name)
 
 
 if __name__ == "__main__":

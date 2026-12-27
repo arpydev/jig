@@ -1,15 +1,17 @@
+mod report;
+
 use crate::cli::{Command, Failure, Outcome};
 use crate::guard::typed;
 use crate::repo::Settings;
 use crate::runs::{calling_session, ticket as read_ticket, Locked};
-use regex::Regex;
+use report::Finding;
+use report::Report;
 use serde_json::{json, Value};
-use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::LazyLock;
+use std::time::SystemTime;
 
 pub const COMMAND: Command = Command {
     name: "triage",
@@ -18,13 +20,6 @@ pub const COMMAND: Command = Command {
     run,
 };
 
-static FINDING: LazyLock<Regex> = LazyLock::new(|| {
-    let pattern = r"^(?:[-*] )?\**([SC])(\d+)\**\s*\[((?i:none|criteri(?:on|a) \d+(?:(?:\s*,\s*|\s+and\s+)\d+)*))\]\**(?:\s|$)";
-    Regex::new(pattern).unwrap()
-});
-
-const BLOCK: &str = "### Findings";
-const VERDICTS: [&str; 3] = ["PASS", "ISSUES", "BLOCKED"];
 const AGAIN: &str = "ask that reviewer to write its report again";
 const NO_REVIEW: &str = "no-review";
 const UNSAVED: &str = "no saved review";
@@ -74,142 +69,6 @@ impl Problem {
             says: format!("{says}, or the developer types `override {name} <reason>`"),
             lifted_by: Some(words),
         }
-    }
-}
-
-struct Finding {
-    id: String,
-    number: u32,
-    breaks_a_criterion: bool,
-    text: String,
-}
-
-impl Finding {
-    fn read(prefix: &str, line: &str) -> Option<Finding> {
-        let found = FINDING.captures(line)?;
-        if &found[1] != prefix {
-            return None;
-        }
-        Some(Finding {
-            id: format!("{prefix}{}", &found[2]),
-            number: found[2].parse().ok()?,
-            breaks_a_criterion: !found[3].eq_ignore_ascii_case("none"),
-            text: line.trim_end().to_string(),
-        })
-    }
-}
-
-#[derive(Default)]
-struct Report {
-    name: &'static str,
-    prefix: &'static str,
-    findings: Vec<Finding>,
-    unreadable: Vec<String>,
-    unanswered: Option<String>,
-}
-
-fn block_of<'a>(part: &[&'a str]) -> Vec<&'a str> {
-    let after = part.iter().skip_while(|line| line.trim_end() != BLOCK);
-    let mut block: Vec<&str> = after
-        .skip(1)
-        .copied()
-        .filter(|line| !line.trim().is_empty())
-        .collect();
-    let verdict = |line: &&str| VERDICTS.contains(&line.trim());
-    if block.last().is_some_and(verdict) {
-        block.pop();
-    }
-    block
-}
-
-fn says_nothing(block: &[&str]) -> bool {
-    let [line] = block else {
-        return false;
-    };
-    let said = line.trim_start_matches(['-', '*', ' ']);
-    let said = said.trim_end_matches(['.', '*', ' ']);
-    said.eq_ignore_ascii_case("no findings")
-}
-
-impl Report {
-    fn of(review: &str, name: &'static str, prefix: &'static str, until: Option<&str>) -> Report {
-        let mut report = Report {
-            name,
-            prefix,
-            ..Report::default()
-        };
-        let heading = format!("## {name}");
-        let mut after = review.lines().skip_while(|line| line.trim_end() != heading);
-        if after.next().is_none() {
-            report.unanswered = Some(format!("the saved review has no `## {name}` heading"));
-            return report;
-        }
-        let part: Vec<&str> = after
-            .take_while(|line| until.is_none_or(|end| line.trim_end() != end))
-            .collect();
-        let block = block_of(&part);
-        if !says_nothing(&block) {
-            report.read(&block);
-        }
-        if block.is_empty() {
-            report.unanswered = Some(format!(
-                "the {name} report has neither numbered findings nor \"No findings\" under `{BLOCK}`"
-            ));
-        }
-        report
-    }
-
-    fn read(&mut self, block: &[&str]) {
-        for line in block {
-            let detail = line.starts_with([' ', '\t']) && !FINDING.is_match(line.trim_start());
-            match (Finding::read(self.prefix, line), self.findings.last_mut()) {
-                (Some(finding), _) => self.findings.push(finding),
-                (None, Some(last)) if detail => {
-                    last.text = format!("{}\n{}", last.text, line.trim_end());
-                }
-                (None, _) => self.unreadable.push(line.trim().to_string()),
-            }
-        }
-    }
-
-    fn broken(&self, review: &str) -> Vec<Problem> {
-        let name = self.name;
-        let mut problems = Vec::new();
-        let heading = format!("## {name}");
-        let headings = review.lines().filter(|line| line.trim_end() == heading);
-        let count = headings.count();
-        if count > 1 {
-            problems.push(Problem::plain(format!(
-                "the saved review has {count} `{heading}` headings: a second review replaces the first"
-            )));
-        }
-        if !self.unreadable.is_empty() {
-            let lines = self.unreadable.join(" / ");
-            problems.push(Problem::plain(format!(
-                "the {name} report's findings list has a line that can't be read: {lines}: {AGAIN}"
-            )));
-        }
-        problems
-    }
-
-    fn numbering(&self) -> Vec<Problem> {
-        let mut problems = Vec::new();
-        let mut seen = BTreeSet::new();
-        for finding in &self.findings {
-            if !seen.insert(finding.number) {
-                let says = format!("two findings are numbered {}", finding.id);
-                problems.push(Problem::plain(says));
-            }
-        }
-        let last = seen.iter().next_back().copied().unwrap_or(0);
-        if let Some(missing) = (1..last).find(|number| !seen.contains(number)) {
-            let says = format!(
-                "the {} report has no {}{missing}: findings are numbered from 1 without gaps: {AGAIN}",
-                self.name, self.prefix
-            );
-            problems.push(Problem::plain(says));
-        }
-        problems
     }
 }
 
@@ -268,6 +127,32 @@ fn unreviewed(path: &Path, review: Option<&str>, reports: &[Report]) -> Option<P
     (!says.is_empty()).then(|| Problem::needs(&what, NO_REVIEW, whole))
 }
 
+fn changed(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|file| file.modified()).ok()
+}
+
+fn outdated(review: &Path, triage: &Path) -> Option<Problem> {
+    let (reviewed, triaged) = (changed(review)?, changed(triage)?);
+    let file = triage.file_name()?.to_string_lossy();
+    let says =
+        format!("{file} is older than the review: triage this review's findings and save it again");
+    (triaged < reviewed).then(|| Problem::plain(says))
+}
+
+pub fn retire(runs: &Path, ticket: &str) -> Result<(), String> {
+    for name in ["review", "triage"] {
+        let from = runs.join(format!("{ticket}-{name}.md"));
+        let to = runs.join(format!("{ticket}-{name}-before-reopen.md"));
+        match fs::rename(&from, &to) {
+            Err(e) if e.kind() != ErrorKind::NotFound => {
+                return Err(format!("can't set {} aside: {e}", from.display()));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn check(runs: &Path, ticket: &str) -> Result<(usize, Vec<Problem>), String> {
     let path = runs.join(format!("{ticket}-review.md"));
     let review = saved(&path)?;
@@ -289,6 +174,9 @@ fn check(runs: &Path, ticket: &str) -> Result<(usize, Vec<Problem>), String> {
         }
     }
     let count = reports.iter().map(|report| report.findings.len()).sum();
+    if count > 0 {
+        problems.extend(outdated(&path, &runs.join(&file)));
+    }
     Ok((count, problems))
 }
 
@@ -334,11 +222,11 @@ fn take_words(ticket: &str, state: &mut Value, problems: &[Problem]) -> Result<(
     Ok(())
 }
 
-fn passed(ticket: &str, count: usize, state: &Value) -> String {
+fn passed(ticket: &str, count: usize, problems: &[Problem], state: &Value) -> String {
     let mut said = format!("{ticket}: triage passes, {count} findings.\n");
-    let left = state["left"].as_object().into_iter().flatten();
-    for (key, words) in left {
-        let reason = words["reason"].as_str().unwrap_or_default();
+    for words in problems.iter().filter_map(|p| p.lifted_by.as_ref()) {
+        let key = &words.key;
+        let reason = state["left"][key]["reason"].as_str().unwrap_or_default();
         let _ = writeln!(said, "Left on the developer's words: {key} ({reason})");
     }
     said
@@ -359,7 +247,7 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
     }
     let open = outstanding(&problems, &held.state["left"]);
     if open.is_empty() {
-        return Ok(passed(ticket, count, &held.state));
+        return Ok(passed(ticket, count, &problems, &held.state));
     }
     Err(listed(&open).into())
 }
