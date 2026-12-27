@@ -1,6 +1,7 @@
 import '@mantine/core/styles.css';
 import { Button, MantineProvider, Text, useComputedColorScheme, useMantineColorScheme } from '@mantine/core';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { Allowance } from './Allowance';
 import { ComponentsPage } from './ComponentsPage';
 import { cssVariables, theme } from './theme';
 import classes from './App.module.css';
@@ -22,6 +23,7 @@ function ThemeSwitch() {
 
 function Layout() {
   const [{ project, page }, setAddress] = useState(address);
+  const [shown, setShown] = useState({ list: true, details: true });
   const heading = useRef<HTMLHeadingElement>(null);
   const navigated = useRef(false);
   const base = `/p/${encodeURIComponent(project)}/`;
@@ -52,6 +54,17 @@ function Layout() {
     </a>
   );
 
+  const toggle = (panel: 'list' | 'details', name: string) => (
+    <Button
+      variant="default"
+      size="xs"
+      aria-controls={panel}
+      onClick={() => setShown((now) => ({ ...now, [panel]: !now[panel] }))}
+    >
+      {shown[panel] ? 'Hide' : 'Show'} {name}
+    </Button>
+  );
+
   return (
     <div className={classes.page}>
       <a className={classes.skip} href="#content">
@@ -66,11 +79,16 @@ function Layout() {
           {link('components', 'Components')}
         </nav>
         <ThemeSwitch />
+        {!page && toggle('list', 'session list')}
+        {!page && toggle('details', 'details')}
       </header>
       <div className={page ? undefined : classes.panes}>
         {!page && (
-          <section className={classes.side} aria-label="Session list">
-            <Text c="dimmed">No runs to show yet.</Text>
+          <section id="list" className={`${classes.side} ${classes.list}`} aria-label="Session list" hidden={!shown.list}>
+            <Text c="dimmed" mb="lg">
+              No runs to show yet.
+            </Text>
+            <Allowance />
           </section>
         )}
         <main id="content" className={classes.main}>
@@ -80,7 +98,7 @@ function Layout() {
           {page ? <ComponentsPage /> : <Text c="dimmed">Choose a session to read it.</Text>}
         </main>
         {!page && (
-          <aside className={classes.side} aria-label="Session details">
+          <aside id="details" className={`${classes.side} ${classes.details}`} aria-label="Session details" hidden={!shown.details}>
             <Text c="dimmed">No session chosen.</Text>
           </aside>
         )}

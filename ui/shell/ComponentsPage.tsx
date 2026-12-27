@@ -1,5 +1,6 @@
 import { Button, Group, Stack, TextInput } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
+import { Allowance } from './Allowance';
 import { KindBadge, StateBadge } from './Badges';
 import { RUN_STATES, TASK_KINDS } from './labels';
 import { SessionTree, type Session } from './SessionTree';
@@ -62,6 +63,12 @@ export function ComponentsPage() {
           <TextInput label="Empty" placeholder="Reply to this run" />
           <TextInput label="With an error" error="Say something first" />
           <TextInput label="Disabled" disabled />
+        </Group>
+      </Section>
+      <Section name="Allowance">
+        <Group align="flex-start" grow>
+          <Allowance fiveHour={{ used: 42, resetsIn: 7800 }} weekly={{ used: 93, resetsIn: 187_200 }} />
+          <Allowance />
         </Group>
       </Section>
       <Section name="Session tree">

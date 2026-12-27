@@ -49,9 +49,21 @@
 }
 
 .panes {
-  display: grid;
-  grid-template-columns: 20rem 1fr 16rem;
+  display: flex;
   min-height: calc(100vh - 3.5rem);
+}
+
+.panes > main {
+  flex: 1;
+  min-width: 0;
+}
+
+.list {
+  flex: 0 0 20rem;
+}
+
+.details {
+  flex: 0 0 16rem;
 }
 
 @media (max-width: 860px) {

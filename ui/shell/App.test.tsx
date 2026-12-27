@@ -58,6 +58,25 @@ describe('sessions page', () => {
   });
 });
 
+describe('side panels', () => {
+  it.each([
+    ['session list', 'region', 'Session list'],
+    ['details', 'complementary', 'Session details'],
+  ])('hides and shows the %s by keyboard, keeping focus on its button', async (name, role, landmark) => {
+    open('/p/sample-app/');
+    const user = userEvent.setup();
+    const button = screen.getByRole('button', { name: `Hide ${name}` });
+    button.focus();
+    await user.keyboard('{Enter}');
+    expect(screen.queryByRole(role, { name: landmark })).toBeNull();
+    expect(button.textContent).toBe(`Show ${name}`);
+    expect(document.activeElement).toBe(button);
+    expect(await violations()).toEqual([]);
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole(role, { name: landmark })).toBeTruthy();
+  });
+});
+
 describe('component page', () => {
   it('names every state and task kind in text', () => {
     open('/p/sample-app/components');
