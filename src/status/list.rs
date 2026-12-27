@@ -3,7 +3,7 @@ use crate::cli::{Command, Failure, Outcome};
 use crate::gate::waiting_phase;
 use crate::repo::Settings;
 use crate::runs::{self, Kind, Listed};
-use crate::schedule::{tickets, STEPS};
+use crate::schedule::{next_step, tickets};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -41,8 +41,8 @@ fn ticket(out: &mut Value, saved: &Value) {
 fn spec(out: &mut Value, saved: &Value) {
     let all = tickets(saved);
     let merged = all.values().filter(|t| t["status"] == "merged").count();
-    let next = STEPS.iter().find(|(step, _)| !state::settled(saved, step));
-    out["phase"] = json!(next.map(|(step, _)| step));
+    let next = next_step(saved, "explore");
+    out["phase"] = json!(next);
     out["progress"] = json!({"merged": merged, "tickets": all.len()});
     out["owner"] = json!({"host": null, "branch": saved["branch"], "worktree": saved["worktree"]});
 }

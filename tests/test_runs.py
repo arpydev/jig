@@ -30,7 +30,7 @@ class Listing(Repo):
     def listed(self):
         return {run["run"]: run for run in json.loads(self.ok([BINARY, "runs"]))["runs"]}
 
-    def test_every_run_of_both_kinds_is_listed_and_a_spec_run_never_reads_as_waiting(self):
+    def test_every_run_of_both_kinds_is_listed_and_a_spec_run_never_reads_as_waiting_or_ready(self):
         self.save("1-implement.json", ticket(title="One", startedAt="2026-12-01T10:00:00Z"))
         self.save("2-implement.json", ticket(phase="grill", checkpoint={"phase": "plan", "status": "waiting"}))
         self.save("3-implement.json", ticket(phase="retro", finished="2026-12-02"))
@@ -40,16 +40,17 @@ class Listing(Repo):
         shown = self.listed()
         self.assertEqual({name: run["state"] for name, run in shown.items()},
                          {"1": "in-session", "2": "waiting", "3": "finished",
-                          "active": "in-session", "over": "ready", "done": "finished"})
+                          "active": "in-session", "over": "unknown", "done": "finished"})
         self.assertEqual(shown["1"], {
             "project": "repo", "run": "1", "kind": "ticket", "title": "One", "state": "in-session",
             "phase": "build", "progress": None, "owner": {"host": "claude", "branch": "b", "worktree": "/w"},
             "checkpoint": None, "started": "2026-12-01T10:00:00Z", "finished": None, "problem": None})
+        self.assertEqual(shown["over"]["phase"], "tickets")
         self.assertEqual(shown["2"]["checkpoint"], {"phase": "plan"})
         self.assertEqual(shown["3"]["finished"], "2026-12-02")
         self.assertEqual(shown["active"], {
             "project": "repo", "run": "active", "kind": "spec", "title": None, "state": "in-session",
-            "phase": "explore", "progress": {"merged": 0, "tickets": 1},
+            "phase": "tickets", "progress": {"merged": 0, "tickets": 1},
             "owner": {"host": None, "branch": "int", "worktree": "/i"},
             "checkpoint": None, "started": None, "finished": None, "problem": None})
 

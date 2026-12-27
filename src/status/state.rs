@@ -29,7 +29,7 @@ fn ticket(state: &Value) -> &'static str {
     }
 }
 
-pub fn settled(state: &Value, step: &str) -> bool {
+fn settled(state: &Value, step: &str) -> bool {
     let saved = state["steps"][step]["state"].as_str();
     matches!(saved, Some("done" | "skipped"))
 }
@@ -38,7 +38,7 @@ fn spec(state: &Value) -> &'static str {
     if STEPS.iter().all(|(step, _)| settled(state, step)) {
         "finished"
     } else if stage_a_over(&tickets(state)) && state["steps"]["review"]["state"] == "pending" {
-        "ready"
+        UNKNOWN
     } else if state["sessions"].as_array().is_some_and(|s| !s.is_empty()) {
         "in-session"
     } else {
@@ -119,7 +119,11 @@ mod tests {
                 spec("running", "pending", json!(["a"])),
                 "in-session",
             ),
-            (Kind::Spec, spec("merged", "pending", json!(["a"])), "ready"),
+            (
+                Kind::Spec,
+                spec("merged", "pending", json!(["a"])),
+                "unknown",
+            ),
             (Kind::Spec, spec("merged", "skipped", json!([])), "finished"),
             (Kind::Spec, spec("running", "pending", json!([])), "unknown"),
         ] {
