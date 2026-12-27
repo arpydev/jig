@@ -1,34 +1,42 @@
 # Jig
 
-A generic Claude Code workflow core: skills, agents, scripts and hooks that take work from an idea to a merged change on any project. It holds no organisation's facts. Your own skills and rules go in a skill pack (see **Pack** in [GLOSSARY.md](GLOSSARY.md)).
+Take a ticket from idea to reviewed pull request with Claude Code. Skills guide each stage, hooks and a Rust program enforce the rules, and a fresh grader scores every run.
 
-Start with the [user guide](docs/guide.md), or read it alongside every skill on the website: [jig-neon.vercel.app](https://jig-neon.vercel.app/).
-
-## Principles
-
-- **Build the lever.** Do a step by hand the first time, then script it. Scripts are safe to rerun.
-- **Encode lessons in structure.** A repeated instruction becomes a script, check or hook. Prose and memory keep only what nothing executable can prove.
+Jig holds no organisation's facts. Your own skills and rules go in a skill pack (see **Pack** in [GLOSSARY.md](GLOSSARY.md)).
 
 ## Install
 
 You need macOS, Linux or WSL on Windows, with Claude Code, git and Python 3. Native Windows is not supported.
 
 ```bash
-git clone https://github.com/arpydev/jig.git
+git clone -b release https://github.com/arpydev/jig.git
 cd jig
 ./install.sh --dry-run
 ./install.sh
+python3 scripts/doctor.py
 ```
 
-Add `--pack <folder>` to both commands to install a skill pack as well. `install.sh` links the skills, agents and hooks into `~/.claude`, registers the hooks in `settings.json`, adds an import of `preferences.md` to `~/.claude/CLAUDE.md`, and is safe to rerun. Start a new Claude Code session afterwards, then run `/setup-workflow` in each repository.
+If you own the core, leave out `-b release` to clone `main`. The [user guide](docs/guide.md#install) covers packs, the `jig` program and what to do if something goes wrong.
 
-To update, run `./update.sh --dry-run`, then `./update.sh`. It moves the core to the latest release tag, pulls each installed pack that has a remote, removes links to skills a release dropped, and reruns `install.sh`. A session-start hook says when a newer release is out, checking at most once a day. Owners of the core pull main instead and get no prompt.
+## Your first ticket
 
-To remove it, run `./uninstall.sh --dry-run`, then `./uninstall.sh`. It removes only what `install.sh` added: links into the core or an installed pack, the hook entries it recorded, the `preferences.md` import and its record files. Backups and each repository's own files stay.
+Start a new Claude Code session in your repository, run `/setup-workflow`, then say `take #12 end to end` with your own ticket. It stops for your approval at checkpoints. See [Run work](docs/guide.md#run-work).
+
+## More
+
+- [User guide](docs/guide.md), also on the website with every skill: [jig-neon.vercel.app](https://jig-neon.vercel.app/)
+- **Update:** `./update.sh`. See [Update](docs/guide.md#update).
+- **Remove:** `./uninstall.sh`. See [Remove](docs/guide.md#remove).
+- **Tests:** `scripts/check.sh`, which needs [Ruff](https://docs.astral.sh/ruff/) and [ShellCheck](https://www.shellcheck.net/) on the PATH.
+- **Releasing:** `./release.sh --dry-run`, then `./release.sh`. Never make a release on GitHub's website: that one has no binaries.
+- **Website:** `cd website && npm install && npm run dev`, on the Node version in `website/.nvmrc`. It deploys from the `release` branch.
 
 ## Scripts
 
-Each script answers one question on demand, so skills don't keep the answer in prose. The opening comment of each script gives its usage.
+Each script answers one question on demand. The opening comment of each gives its usage.
+
+<details>
+<summary>Every script and the question it answers</summary>
 
 | Script | Question it answers |
 |---|---|
@@ -94,32 +102,7 @@ Each script answers one question on demand, so skills don't keep the answer in p
 | `skills/diagram/scripts/compare.mjs` | Does the proof diagram match the plan diagram? |
 | `skills/to-tickets/scripts/publish.py` | Are the approved ticket drafts on GitHub, with their blocked-by links? |
 
-## Releasing
-
-Users are prompted to update only when a new `vX.Y.Z` tag reaches GitHub, so a change on main reaches them only once it is released. When a skill or two is ready, run `./release.sh --dry-run`, then `./release.sh`. It works out the version from the commit titles since the last tag: a patch if every title starts with "Fix", otherwise a minor. A major happens only with `--major`. The notes are those titles. It asks before it pushes, builds the `jig` binaries on GitHub, and publishes them with the tag. If it stops part-way, run it again. Never make a release on GitHub's website: that one has no binaries.
-
-## Tests
-
-```bash
-scripts/check.sh
-```
-
-It needs [Ruff](https://docs.astral.sh/ruff/) and [ShellCheck](https://www.shellcheck.net/) on the PATH; the scripts themselves stay standard-library only. CI runs the same checks on every pull request and push to main, split into parts that run at the same time.
-
-## Website
-
-`website/` is an Astro site built from this repository's own files: the guide, glossary, decisions and each skill. A skill missing from `website/src/lib/groups.ts` fails the build.
-
-It needs Node 22.23.4 or newer (`website/.nvmrc` says 24).
-
-```bash
-cd website
-nvm use
-npm install
-npm run dev
-```
-
-To host it on Vercel, set the project's root directory to `website` and its production branch to `release`. The site deploys from `release`, which `release.sh` moves to each new release's tag, so it shows what `update.sh` installs. Nobody commits to `release` by hand, and `website/vercel.json` turns off deploys from `main`.
+</details>
 
 ## Licence
 

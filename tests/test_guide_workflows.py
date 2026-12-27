@@ -58,11 +58,11 @@ class GuideWorkflows(Workflows):
             self.assertEqual(code, 0, f"{command}: {shown}")
         self.assertIn(os.path.join(CORE, "skills", "implement-spec", "SKILL.md"), self.calls()[-1]["prompt"])
 
-    def test_it_is_part_of_what_is_not_released_yet(self):
+    def test_it_is_part_of_the_released_jig_section(self):
         titles = [title for title, _ in headings(guide_text())]
         after = titles.index("From a terminal or a session")
-        self.assertLess(titles.index("Jig 2.0 (unreleased)"), after)
-        self.assertLess(after, titles.index("Commands"))
+        self.assertLess(titles.index("The `jig` program"), after)
+        self.assertLess(after, titles.index("Unreleased"))
 
 
 if __name__ == "__main__":

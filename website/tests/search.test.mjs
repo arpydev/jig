@@ -28,7 +28,7 @@ test("the guide's install section is a top hit for install", () => {
 });
 
 test("the unreleased section is found by its name", () => {
-  assert.ok(urls("unreleased", 3).includes("/guide/#jig-20-unreleased"));
+  assert.ok(urls("unreleased", 3).includes("/guide/#unreleased"));
 });
 
 test("a body match links to its section with a text fragment", () => {
