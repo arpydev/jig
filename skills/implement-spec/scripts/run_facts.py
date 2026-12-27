@@ -1,0 +1,95 @@
+"""The facts a run records about itself, added to its state by stage.py and drive.py: `jigVersions` (each with the
+phase it began at), `taskKind`, `title`, `startedAt`, `finishedAt`, `startCommit`, `endCommit` and `settings`. All are
+optional: a run saved before them reads as not recorded. Imported; not run on its own.
+"""
+import subprocess
+from datetime import datetime, timezone
+
+import jig
+import resolve
+
+KINDS = ("feature", "fix", "refactor", "docs", "chore")
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def problem_with(kind, title):
+    """Why the kind or title can't be saved, or None. Either may be absent."""
+    if kind is not None and kind not in KINDS:
+        return f"'{kind}' is not a kind of task: use one of {', '.join(KINDS)}"
+    if title is not None and (not title.strip() or "\n" in title.strip()):
+        return "the title is one line of text"
+    return None
+
+
+def refuse(kind, title, fail):
+    problem = problem_with(kind, title)
+    if problem:
+        fail(problem)
+
+
+def describe(state, kind, title):
+    if kind is not None:
+        state["taskKind"] = kind
+    if title is not None:
+        state["title"] = title.strip()
+
+
+def begin(state, main):
+    """What only a new run records."""
+    state["startedAt"] = now()
+    path = resolve.settings_file(main)
+    settings = resolve.read(path) if path else None
+    if settings is not None:
+        state["settings"] = settings
+
+
+def begin_spec(run, kind, title):
+    begin(run.state, run.main)
+    describe(run.state, kind, title)
+    at_stage(run)
+
+
+def at_stage(run):
+    """A spec run's phase is its first step still pending."""
+    pending = [name for name, step in run.state["steps"].items() if step["state"] == "pending"]
+    note_version(run.state, run.repo, pending[0] if pending else "retro")
+    note_commits(run.state, run.main, run.state["branch"], run.state["base"])
+
+
+def after_step(run, step):
+    note_commits(run.state, run.main, run.state["branch"], run.state["base"])
+    if step == "retro":
+        run.state["finishedAt"] = now()
+
+
+def note_version(state, repo, phase):
+    version = jig.call(repo, None, "--version").stdout.strip().removeprefix("jig ")
+    versions = state.setdefault("jigVersions", [])
+    if version and (not versions or versions[-1]["version"] != version):
+        versions.append({"version": version, "phase": phase})
+
+
+def git(repo, *args):
+    r = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
+    return "" if r.returncode else r.stdout.strip()
+
+
+def default_branch(repo):
+    remote = git(repo, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
+    if remote:
+        return remote
+    return "master" if not git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/main") else "main"
+
+
+def note_commits(state, repo, branch=None, base=None):
+    """Where the run's branch left its base, and its last commit. A branch with nothing beyond the base has
+    merged or not begun, so it doesn't replace commits already recorded."""
+    branch = branch or "HEAD"
+    head = git(repo, "rev-parse", "--verify", "--quiet", f"{branch}^{{commit}}")
+    point = head and git(repo, "merge-base", base or default_branch(repo), head)
+    if not point or (point == head and state.get("startCommit") != state.get("endCommit")):
+        return
+    state["startCommit"], state["endCommit"] = point, head

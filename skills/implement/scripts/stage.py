@@ -5,6 +5,7 @@ Usage (run from the repository, or pass --repo):
   stage.py start   <ticket>          every session, first: create or resume the run, and print the
                                      brief its phase starts from (`jig brief`)
   stage.py knowledge <ticket> <path...>  in the grill: the knowledge map's status for the paths the work touches
+  stage.py about   <ticket> <kind> "<title>"  in the grill: save the kind of task and the run's title
   stage.py criteria <ticket> <file>  save the acceptance criteria as agreed, replacing the saved ones
   stage.py done    <ticket> "<text>"  add one line to what is done: the layer or criterion, and what passed
   stage.py stay    <ticket>          only when the developer says to stay in this session
@@ -65,7 +66,9 @@ import resolve  # noqa: E402
 import stage_stats  # noqa: E402
 sys.path.insert(0, os.path.join(SKILLS, "implement-spec", "scripts"))
 import jig  # noqa: E402
+import run_facts  # noqa: E402
 sys.path.insert(0, HERE)
+from retro_branches import retro_snapshot, unmerged_retro_branches  # noqa: E402
 from worktree import check_run_data, fail, note_place, spend_takeover, check_may_stay  # noqa: E402
 from for_jig import Unread, drive, log_override, pull_request  # noqa: E402
 from log import log_lock  # noqa: E402
@@ -222,6 +225,7 @@ def cmd_start(run, session, repo, host, take):
     else:
         state = {"run": run.spec, "phase": "grill", "stage": "A", "sessions": [], "ended_sessions": [], "stay": [],
                  "retro_baseline": retro_snapshot()}
+        run_facts.begin(state, run.main)
     if state.get("finished"):
         print(f"{run.spec}: finished on {state['finished']}; nothing left to run.")
         return
@@ -230,6 +234,8 @@ def cmd_start(run, session, repo, host, take):
         state["sessions"].append(session)
     state.pop("advancing", None)
     note_phase(state, session)
+    run_facts.note_version(state, repo, state["phase"])
+    run_facts.note_commits(state, repo, state["owner"]["branch"])
     run.save(state)
     drive().mark_session(session, run.state_path)
     if taken:
@@ -282,6 +288,14 @@ def cmd_criteria(run, session, path):
     record(run, session, "criteria", lambda _: text, f"saved the agreed criteria from {path}")
 
 
+def cmd_about(run, session, kind, title):
+    run_facts.refuse(kind, title, fail)
+    state = open_state(run, session)
+    run_facts.describe(state, kind, title)
+    run.save(state)
+    print(f"{run.spec}: saved as a {kind}: {state['title']}")
+
+
 def cmd_done(run, session, text):
     record(run, session, "done", lambda old: [*(old or []), text], f"added to what is done: {text}")
 
@@ -301,56 +315,6 @@ def cmd_knowledge(run, session, repo, paths):
               f"--paths {','.join(new)} --evidence \"<what the grill showed>\"`.")
 
 
-def retro_repos():
-    core = os.environ.get("WORKFLOW_CORE") or os.path.dirname(SKILLS)
-    record = os.path.join(resolve.claude_home(), "workflow-packs")
-    packs = []
-    if os.path.exists(record):
-        with open(record) as f:
-            packs = [line.strip() for line in f if line.strip()]
-    return [core, *packs]
-
-
-def retro_snapshot():
-    """Per core or pack repository: its unmerged retro branches, the main they're measured against, and
-    how far local main is ahead of origin/main."""
-    snap = {}
-    for repo in retro_repos():
-        git = ["git", "-C", repo]
-        if subprocess.run([*git, "rev-parse", "--git-dir"], capture_output=True).returncode:
-            continue
-        has_origin = not subprocess.run([*git, "rev-parse", "--verify", "-q", "origin/main"], capture_output=True).returncode
-        main = "origin/main" if has_origin else "main"
-        r = subprocess.run([*git, "for-each-ref", "--format=%(refname:short)", "--no-merged", main,
-                            "refs/heads/claude/retro-*", "refs/remotes/origin/claude/retro-*"],
-                           capture_output=True, text=True)
-        ahead = 0
-        if has_origin:
-            count = subprocess.run([*git, "rev-list", "--count", "origin/main..main"],
-                                   capture_output=True, text=True).stdout.strip()
-            ahead = int(count) if count.isdigit() else 0
-        snap[repo] = {"main": main, "branches": r.stdout.split(), "ahead": ahead}
-    return snap
-
-
-def unmerged_retro_branches(state):
-    """What this run's retro left unmerged: branches it created and main's growth, measured against the
-    snapshot from its first start. A run with no snapshot checks only branches named after its ticket."""
-    baseline = state.get("retro_baseline")
-    ticket = state["run"].lower()
-    out = []
-    for repo, now in retro_snapshot().items():
-        before = (baseline or {}).get(repo, {"branches": [], "ahead": 0})
-        for b in now["branches"]:
-            new = b not in before["branches"] if baseline is not None else ticket in b.lower()
-            if new:
-                out.append(f"{repo}: {b} (not in {now['main']})")
-        if baseline is not None and now["ahead"] > before["ahead"]:
-            out.append(f"{repo}: main is {now['ahead']} commit(s) ahead of origin/main "
-                       f"({before['ahead']} when the run started)")
-    return out
-
-
 def cmd_finish(run, session, reasons, repo):
     state = open_state(run, session)
     if state["phase"] != "retro":
@@ -365,6 +329,8 @@ def cmd_finish(run, session, reasons, repo):
              "close the run anyway, rerun with --accept-unmerged \"<reason>\" (logged):\n- "
              + "\n- ".join(branches))
     state["finished"] = date.today().isoformat()
+    state["finishedAt"] = run_facts.now()
+    run_facts.note_commits(state, repo, (state.get("owner") or {}).get("branch"))
     run.save(state)
     print(f"{run.spec}: finished; the retro's fixes are merged.")
     tidy = os.path.join(os.path.dirname(SKILLS), "hooks", "tidy.py")
@@ -389,7 +355,7 @@ def cmd_stay(run, session):
 
 def main(argv):
     p = argparse.ArgumentParser(prog="stage.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["start", "knowledge", "criteria", "done", "stay", "finish"])
+    p.add_argument("command", choices=["start", "knowledge", "about", "criteria", "done", "stay", "finish"])
     p.add_argument("ticket")
     p.add_argument("rest", nargs="*", metavar="path|file|text")
     p.add_argument("--session")
@@ -423,12 +389,14 @@ def check_rest(command, rest):
     one = rest[0] if len(rest) == 1 else ""
     if command == "knowledge" and not rest:
         fail("knowledge takes the paths the work touches")
+    if command == "about" and len(rest) != 2:
+        fail("about takes the kind of task and the title, in quotes")
     if command == "criteria" and not one:
         fail("criteria takes one file, holding the criteria as agreed")
     if command == "done" and (not one.strip() or "\n" in one.strip()):
         fail("done takes one line of text, in quotes")
-    if rest and command not in ("knowledge", "criteria", "done"):
-        fail("knowledge takes paths, criteria a file, done its text, and only they do")
+    if rest and command not in ("knowledge", "about", "criteria", "done"):
+        fail("knowledge takes paths, about a kind and title, criteria a file, done its text, and only they do")
 
 
 def dispatch(a, reasons):
@@ -437,6 +405,8 @@ def dispatch(a, reasons):
         cmd_start(run, a.session, a.repo, detect_host(os.environ, a.host), a.take)
     elif a.command == "knowledge":
         cmd_knowledge(run, a.session, a.repo, a.rest)
+    elif a.command == "about":
+        cmd_about(run, a.session, *a.rest)
     elif a.command == "criteria":
         cmd_criteria(run, a.session, a.rest[0])
     elif a.command == "done":

@@ -1,0 +1,134 @@
+"""The facts a run records about itself: Jig version, kind, title, times, commits and settings."""
+import json
+import os
+import shlex
+import subprocess
+import unittest
+from datetime import datetime
+
+import test_drive
+from jig_binary import setUpModule  # noqa: F401
+from test_stage import SETTINGS, StageBase
+
+KINDS = ("feature", "fix", "refactor", "docs", "chore")
+
+
+def git(root, *args):
+    ran = subprocess.run(["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                          *args], capture_output=True, text=True, check=True)
+    return ran.stdout.strip()
+
+
+def commit(root, name):
+    with open(os.path.join(root, name), "w") as f:
+        f.write(name)
+    git(root, "add", name)
+    git(root, "commit", "-qm", name)
+    return git(root, "rev-parse", "HEAD")
+
+
+def other_version(env, folder, version):
+    """An environment whose `jig` says it is <version> and otherwise is the real one."""
+    os.makedirs(folder)
+    path = os.path.join(folder, "jig")
+    real = shlex.quote(os.path.join(env["JIG_BIN_DIR"], "jig"))
+    with open(path, "w") as f:
+        f.write(f'#!/bin/sh\ncase "$*" in *--version*) echo "jig {version}";; *) exec {real} "$@";; esac\n')
+    os.chmod(path, 0o755)
+    return dict(env, JIG_BIN_DIR=folder)
+
+
+class TicketRun(StageBase):
+    def test_a_start_records_the_version_the_start_time_and_the_settings(self):
+        self.ok("start", "7")
+        state = self.state()
+        self.assertEqual(state["jigVersions"], [{"version": "built from source", "phase": "grill"}])
+        self.assertIsNotNone(datetime.fromisoformat(state["startedAt"]).tzinfo)
+        self.assertEqual(state["settings"], SETTINGS)
+
+    def test_a_later_stage_adds_the_version_only_when_it_differs(self):
+        self.begin()
+        self.at_build()
+        self.ok("start", "7")
+        self.assertEqual(len(self.state()["jigVersions"]), 1)
+        self.env = other_version(self.env, os.path.join(self.root, "newer"), "9.9.9")
+        self.ok("start", "7")
+        self.assertEqual(self.state()["jigVersions"][1:], [{"version": "9.9.9", "phase": "build"}])
+
+    def test_each_kind_is_saved_with_the_title(self):
+        self.ok("start", "7")
+        for kind in KINDS:
+            self.ok("about", "7", kind, "Greet by name")
+            self.assertEqual((self.state()["taskKind"], self.state()["title"]), (kind, "Greet by name"))
+
+    def test_a_kind_off_the_list_is_refused_with_the_list(self):
+        self.ok("start", "7")
+        self.assertIn(", ".join(KINDS), self.refused("about", "7", "spike", "Greet by name"))
+        self.assertNotIn("taskKind", self.state())
+
+    def test_a_run_saved_before_this_reads_as_not_recorded_and_carries_on(self):
+        self.ok("start", "7")
+        path = os.path.join(self.runs, "7-implement.json")
+        old = {k: v for k, v in self.state().items() if k not in ("startedAt", "settings", "jigVersions")}
+        with open(path, "w") as f:
+            json.dump(old, f)
+        self.ok("start", "7")
+        for key in ("startedAt", "settings", "taskKind", "title"):
+            self.assertNotIn(key, self.state())
+
+    def test_the_commits_follow_the_branch_through_a_rebase_and_the_finish_is_timed(self):
+        git(self.root, "symbolic-ref", "HEAD", "refs/heads/main")
+        first = commit(self.root, "base")
+        git(self.root, "switch", "-qc", "work")
+        self.ok("start", "7")
+        self.assertEqual((self.state()["startCommit"], self.state()["endCommit"]), (first, first))
+        commit(self.root, "one")
+        git(self.root, "switch", "-q", "main")
+        moved = commit(self.root, "elsewhere")
+        git(self.root, "switch", "-q", "work")
+        git(self.root, "rebase", "-q", "main")
+        head = git(self.root, "rev-parse", "HEAD")
+        self.ok("start", "7")
+        self.assertEqual((self.state()["startCommit"], self.state()["endCommit"]), (moved, head))
+        git(self.root, "switch", "-q", "main")
+        git(self.root, "merge", "-q", "--ff-only", "work")
+        state = self.state()
+        state["phase"] = "retro"
+        with open(os.path.join(self.runs, "7-implement.json"), "w") as f:
+            json.dump(state, f)
+        self.ok("finish", "7")
+        state = self.state()
+        self.assertEqual((state["startCommit"], state["endCommit"]), (moved, head), "a merged branch keeps them")
+        self.assertGreaterEqual(datetime.fromisoformat(state["finishedAt"]),
+                                datetime.fromisoformat(state["startedAt"]))
+
+
+class SpecRun(test_drive.RunRepo):
+    def test_a_spec_run_records_its_facts_from_start_to_finish(self):
+        base = git(self.root, "rev-parse", "main")
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main", "--kind", "feature", "--title", "Models")
+        state = self.state()
+        self.assertEqual((state["taskKind"], state["title"]), ("feature", "Models"))
+        self.assertEqual(state["jigVersions"], [{"version": "built from source", "phase": "explore"}])
+        self.assertEqual((state["startCommit"], state["endCommit"]), (base, base))
+        self.assertEqual(state["settings"]["version"], 1)
+        head = commit(state["worktree"], "work")
+        self.ok("done", "s1", "explore")
+        self.env = other_version(self.env, os.path.join(self.tmp.name, "newer"), "9.9.9")
+        self.ok("join", "s1", "--session", "s2")
+        self.assertEqual(self.state()["jigVersions"][1:], [{"version": "9.9.9", "phase": "tickets"}])
+        self.assertNotIn("finishedAt", self.state())
+        self.ok("done", "s1", "retro")
+        state = self.state()
+        self.assertEqual((state["startCommit"], state["endCommit"]), (base, head))
+        self.assertIn("finishedAt", state)
+
+    def test_a_kind_off_the_list_starts_nothing(self):
+        r = self.drive("start", "s1", "--tickets", self.tickets, "--base", "main", "--kind", "spike")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn(", ".join(KINDS), r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.runs, "s1-state.json")))
+
+
+if __name__ == "__main__":
+    unittest.main()
