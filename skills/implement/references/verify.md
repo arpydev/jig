@@ -29,7 +29,7 @@ For a UI change, check [plan.md](plan.md)'s accessibility checks on the running 
 
 ## Report
 
-Write the evidence to `<runData>/runs/<ticket>-verify.md` from this template, and report it in chat as a checkpoint report (implement's "Checkpoint report") that links the file. The review's brief is built from "Not tested", so keep that heading. Ask before removing data from a shared store.
+Write the evidence to `<runData>/runs/<ticket>-verify.md` from this template, and report it in chat as a checkpoint report (implement's "Checkpoint report") with the file attached. The review's brief is built from "Not tested", so keep that heading. Ask before removing data from a shared store.
 
 ```markdown
 # <ticket> verify
