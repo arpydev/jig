@@ -113,6 +113,7 @@ def entries(path):
             for entry in pending:
                 entry["message"]["id"] = payload.get("response_id")
                 entry["message"]["usage"] = usage_of(payload.get("usage") or {})
+                entry["message"]["model"] = payload.get("model")
             yield from pending
             pending = []
             continue

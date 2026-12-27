@@ -205,7 +205,18 @@ def read_usage(path):
         uncached = count_of(usage, "input_tokens")
         out[message.get("id") or ("line", path, number)] = {
             "cache_read": read, "cache_write": write + uncached, "output": count_of(usage, "output_tokens"),
-            "context": read + write + uncached}
+            "context": read + write + uncached, "model": message.get("model") or "unknown"}
+    return out
+
+
+def by_model(usages):
+    """{model: its tokens by kind}, leaving out a model that used none."""
+    out = {}
+    for usage in usages:
+        if any(usage[kind] for kind in KINDS):
+            totals = out.setdefault(usage["model"], dict.fromkeys(KINDS, 0))
+            for kind in KINDS:
+                totals[kind] += usage[kind]
     return out
 
 
@@ -241,7 +252,7 @@ def tokens_of(transcripts):
         seen.update(messages)
         row = {kind: sum(u[kind] for u in own) for kind in KINDS}
         row.update({"calls": len(own), "first": own[0]["context"] if own else 0,
-                    "peak": max((u["context"] for u in own), default=0), "carried": carried})
+                    "peak": max((u["context"] for u in own), default=0), "carried": carried, "model": by_model(own)})
         rows[transcript] = row
     return [rows[transcript] for transcript in transcripts]
 
@@ -264,7 +275,7 @@ def read_agents(paths, scripts=None, now=None):
                        "calls": calls, "steps": steps, "messages": messages, "main": main, "last": last,
                        "id": rollout.session_of(transcript), "session": rollout.session_of(path)})
     for a, row in zip(agents, tokens_of([t for t, _ in transcripts])):
-        a["tokens"] = row
+        a["model"], a["tokens"] = row.pop("model"), row
     return agents
 
 
