@@ -28,6 +28,9 @@ static NUMBERED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(pattern).unwrap()
 });
 
+static CITES: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\[\s*criteri(?:on|a)\s*\d").unwrap());
+
 const NO_REVIEW: &str = "no-review";
 const UNSAVED: &str = "no saved review";
 
@@ -123,7 +126,7 @@ impl Report {
         for line in &part {
             match Finding::read(prefix, line) {
                 Some(finding) => findings.push(finding),
-                None if numbered(prefix, line) => unreadable.push(line.trim().to_string()),
+                None if missed(prefix, line) => unreadable.push(line.trim().to_string()),
                 None => {}
             }
         }
@@ -177,9 +180,9 @@ impl Report {
     }
 }
 
-fn numbered(prefix: &str, line: &str) -> bool {
+fn missed(prefix: &str, line: &str) -> bool {
     let found = NUMBERED.captures(line);
-    found.is_some_and(|found| &found[1] == prefix)
+    found.is_some_and(|found| &found[1] == prefix) || CITES.is_match(line)
 }
 
 fn saved(path: &Path) -> Result<Option<String>, String> {

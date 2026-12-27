@@ -129,6 +129,18 @@ class Findings(Triaged):
                 self.saved(correct=f"{CORRECT}\n{line}")
                 self.fails(f"can't be read: {line}", "override no-review <reason>")
 
+    def test_a_line_that_names_a_criterion_is_not_dropped(self):
+        for line in ("c2 [criterion 2] drops.", "Finding C2 [criterion 2] drops.", "**Finding C2** [criterion 2] drops.",
+                     "C-2 [criterion 2] drops.", "- [criterion 2] C2 drops.", "~~C2~~ [criterion 2] drops.",
+                     "S2 [criterion 2] under the wrong report.", "It drops one [Criteria 1, 2]."):
+            with self.subTest(line):
+                self.saved(correct=f"{CORRECT}\n{line}")
+                self.fails(f"can't be read: {line}", "override no-review <reason>")
+
+    def test_a_line_that_only_mentions_the_format_is_not_a_finding(self):
+        self.saved(correct=f"{CORRECT}\nThe brief asks for [criterion N] or [none].")
+        self.passes()
+
     def test_no_findings_does_not_cover_an_unreadable_finding(self):
         self.saved(rows="", spec="No findings", correct="No findings on docs.\nC1 (criterion 2) drops.")
         self.fails("can't be read: C1 (criterion 2) drops.")
