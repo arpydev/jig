@@ -384,7 +384,7 @@ A guard that fails still lets the call through, and leaves one line in `<claude 
 
 ### Each denial is logged, without the command (#191)
 
-`jig guard` appends a line to `denials.jsonl`, in the overrides log's folder, where it settles each denial, as refused or as lifted by an override, and where a guard fails to answer. It keeps no command text. Codex's path (`--judge`) isn't logged.
+`jig guard` appends a line to `denials.jsonl`, in the overrides log's folder, where it settles each denial, as refused or as lifted by an override, and where a guard fails to answer. It keeps no command text. Codex's questions and prompts (`--judge`, `--typed`, `--not-typed`) aren't logged.
 
 **Why:** rules can't be compared from the overrides log alone, which records only the denials someone lifted. That log keeps the first 300 characters of a command, which could hold a token, so this one keeps none.
 
