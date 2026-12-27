@@ -313,12 +313,17 @@ class Retro(Triaged):
     def test_a_reopened_run_needs_a_new_review(self):
         self.saved()
         self.write_handoff(GOOD_HANDOFF)
+        earlier = os.path.join(self.runs, "7-review-before-reopen.md")
+        with open(earlier, "w") as f:
+            f.write("an earlier reopen's review")
         command = jig_binary.as_session(["advance", "7", "build", "--reopen"], "s1")
         r = subprocess.run(command, cwd=self.root, env=self.env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.fails("no saved review", session="s2")
+        with open(earlier) as f:
+            self.assertEqual(f.read(), "an earlier reopen's review")
         for name in ("review", "triage"):
-            with open(os.path.join(self.runs, f"7-{name}-before-reopen.md")) as f:
+            with open(os.path.join(self.runs, f"7-{name}-before-reopen-2.md")) as f:
                 self.assertTrue(f.read(), name)
 
 

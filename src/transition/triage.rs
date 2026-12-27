@@ -140,10 +140,22 @@ fn outdated(review: &Path, triage: &Path) -> Option<Problem> {
 }
 
 pub fn retire(runs: &Path, ticket: &str) -> Result<(), String> {
-    for name in ["review", "triage"] {
+    let names = ["review", "triage"];
+    let aside = |name: &str, nth: u32| {
+        let nth = if nth > 1 {
+            format!("-{nth}")
+        } else {
+            String::new()
+        };
+        runs.join(format!("{ticket}-{name}-before-reopen{nth}.md"))
+    };
+    let mut unused = 1;
+    while names.iter().any(|name| aside(name, unused).exists()) {
+        unused += 1;
+    }
+    for name in names {
         let from = runs.join(format!("{ticket}-{name}.md"));
-        let to = runs.join(format!("{ticket}-{name}-before-reopen.md"));
-        match fs::rename(&from, &to) {
+        match fs::rename(&from, aside(name, unused)) {
             Err(e) if e.kind() != ErrorKind::NotFound => {
                 return Err(format!("can't set {} aside: {e}", from.display()));
             }

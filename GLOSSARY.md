@@ -14,6 +14,14 @@ _Avoid_: extension, profile, plugin
 A program in a pack that `jig check` runs on a project. It answers `pass`, `fail` or `needs developer`; Jig decides what that allows.
 _Avoid_: validator, plugin check
 
+**Finding**
+One problem a reviewer reports. A Spec or Correctness finding is one numbered line under the report's `### Findings` heading, naming the acceptance criterion it breaks or "none".
+_Avoid_: issue (a tracker ticket), defect
+
+**Triage**
+The saved answer to each finding of a run's review: `fixed` or `left`. A finding is left unless it was fixed, and one that breaks a criterion can be left only on the developer's own words.
+_Avoid_: verdicts, dismissal
+
 **Skill overlap**
 Two skills that would trigger on the same request, or that do the same job. Found so that one can be merged into the other or removed.
 _Avoid_: duplicate (a pack skill that reuses a core skill's name)
