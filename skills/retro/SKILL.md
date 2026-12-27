@@ -45,7 +45,7 @@ If the run is short and nothing went wrong, say so at the end and skip the retro
 
 Before the retro itself, for runs that changed code:
 
-1. **Grade the run** with the `grade-run` skill. A fresh agent grades Claude from the transcript, ticket, diff and raw review, and the result goes into `<runData>/grades.md` unchanged. Ask for the developer's blind grade before showing the grader's. Start by checking the last five graded runs for escaped defects. The autonomy ladder is the one `ledger.py` writes into the ledger; `python3 ~/.claude/skills/grade-run/scripts/ledger.py level` prints the current level.
+1. **Grade the run** with the `grade-run` skill. A fresh agent grades Claude from the transcript, ticket, diff and raw review, and the result goes into `<runData>/grades.md` unchanged. Ask for the developer's blind grade before showing the grader's, and first show the friction log's costliest rows in a few lines, so they grade knowing what happened. Start by checking the last five graded runs for escaped defects. The autonomy ladder is the one `ledger.py` writes into the ledger; `python3 ~/.claude/skills/grade-run/scripts/ledger.py level` prints the current level.
 2. **Run the architecture check** with `references/architecture-check.md`, but only when the diff changes a module's shape (that file says when). A fresh agent looks for deepening opportunities in the code the run touched.
 
 When both run, start them together, since neither needs the other's result. Their findings join the retro candidates below. The grader's "what would most have improved this run" line is a candidate like any friction entry.
