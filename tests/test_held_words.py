@@ -1,10 +1,13 @@
 """Words that lift a guard are held until the transcript shows the developer typed them."""
+import fcntl
 import json
 import os
+import subprocess
 import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jig_binary  # noqa: E402
 import test_guard_command  # noqa: E402
 import test_resolve  # noqa: E402
 from typed_rows import add, queued_row, user_row  # noqa: E402
@@ -20,8 +23,9 @@ ANNOTATION = f"<preview-annotation-context>\n{WORDS}\n</preview-annotation-conte
 TYPED = {
     "terminal": user_row(WORDS),
     "desktop": user_row([{"type": "text", "text": "<system-reminder>\nnote\n</system-reminder>"},
-                         {"type": "text", "text": WORDS}], source="sdk"),
+                         {"type": "text", "text": WORDS}], source="sdk", entrypoint="claude-desktop"),
     "mid-turn": queued_row(WORDS),
+    "queued": user_row(WORDS, source="queued"),
 }
 NOT_TYPED = {
     "session brief": user_row(WORDS, origin=None, source="sdk", hostSaysNotTyped=True),
@@ -31,6 +35,14 @@ NOT_TYPED = {
     "scheduled prompt": user_row(WORDS, origin=None, source="system", turnOrigin="scheduled"),
     "wake-up": user_row(WORDS, origin=None, source="system", isMeta=True, wakeupSource="loop"),
     "claude -p": user_row(WORDS, origin=None, source="sdk"),
+    "headless claiming a human": user_row(WORDS, source="sdk", entrypoint="sdk-cli"),
+    "headless from a desktop session": user_row(
+        WORDS, source="sdk", entrypoint="claude-desktop", entrypointInherited=True),
+    "sdk script": user_row(WORDS, source="sdk", entrypoint="sdk-py"),
+    "headless mid-turn": {**queued_row(WORDS), "entrypoint": "claude-desktop", "entrypointInherited": True},
+    "sdk script mid-turn": {**queued_row(WORDS), "entrypoint": "sdk-py"},
+    "meta marked human": user_row(WORDS, isMeta=True),
+    "subagent's row": user_row(WORDS, isSidechain=True),
     "report": user_row(WORDS, origin="task-notification", source="system"),
     "agent mid-turn": queued_row(WORDS, origin="peer", isMeta=True),
     "report mid-turn": queued_row(WORDS, origin="task-notification"),
@@ -73,6 +85,25 @@ class HeldWords(test_resolve.Project):
                 self.say()
                 add(self.transcript, row)
                 self.assertEqual(self.change(), (True, ""))
+
+    def test_two_calls_at_once_release_held_words_once(self):
+        self.say()
+        add(self.transcript, user_row(WORDS))
+        event = json.dumps(self.write("a.py"))
+        with open(self.marker + ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            calls = [subprocess.Popen([jig_binary.BINARY, "guard", "run"], env=self.env, cwd=self.root,
+                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) for _ in range(2)]
+            for call in calls:
+                call.stdin.write(event)
+                call.stdin.close()
+            with self.assertRaises(subprocess.TimeoutExpired):
+                calls[0].wait(timeout=1)
+        said = [call.stdout.read() for call in calls]
+        for call in calls:
+            call.stdout.close()
+            call.wait(timeout=10)
+        self.assertEqual(sorted('"deny"' in out for out in said), [False, True], said)
 
     def test_words_after_a_blank_line_lift_only_once(self):
         self.say(f"\n\n{WORDS}")

@@ -73,6 +73,12 @@ fn marked_human(row: &Value) -> bool {
         && not_typed.is_none_or(|said| said == false)
 }
 
+fn by_a_program(row: &Value) -> bool {
+    let entrypoint = row["entrypoint"].as_str().unwrap_or_default();
+    let desktop_only = row["promptSource"] == "sdk" && entrypoint != "claude-desktop";
+    row["entrypointInherited"] == true || entrypoint.starts_with("sdk-") || desktop_only
+}
+
 fn sent(row: &Value, at: u64) -> Prompt {
     let content = &row["message"]["content"];
     let source = row["promptSource"].as_str();
@@ -81,7 +87,7 @@ fn sent(row: &Value, at: u64) -> Prompt {
     Prompt {
         at,
         texts: command.unwrap_or_else(|| vec![words_of(content)]),
-        typed: marked_human(row) && by_hand,
+        typed: marked_human(row) && by_hand && !by_a_program(row),
     }
 }
 
@@ -96,7 +102,7 @@ fn prompt_of(row: &Value, at: u64) -> Option<Prompt> {
     (queued["type"] == "queued_command").then(|| Prompt {
         at,
         texts: vec![words_of(&queued["prompt"])],
-        typed: marked_human(queued),
+        typed: marked_human(queued) && !by_a_program(row),
     })
 }
 

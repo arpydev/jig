@@ -519,9 +519,11 @@ The prompt hook's event doesn't say who wrote the prompt, and Claude's transcrip
 - Codex marks who started a thread, not who wrote each prompt: the words count only in a thread the developer started.
 - Another host gives its own row reader.
 
-Routes left open: an agent driving a terminal; `claude` started with a brief as its argument; an agent's prompt inside a Codex thread the developer started; text pasted into a terminal without a paste tag; an agent that runs `jig`'s hook itself, or writes the marker or transcript.
+- A headless or scripted Claude can be fed a row that claims a human wrote it. It is refused by its entrypoint: an SDK's, one inherited from a parent session, or an `sdk` prompt outside the desktop app. So an `sdk` prompt from any other front end, such as an editor extension, lifts nothing.
 
-Seen on real routes: typing in the desktop app and in a terminal, a session brief, `claude -p` and a scheduled prompt. Covered only by tests on made-up rows: a session message, a handed-off session, a wake-up, a session's report, a `jig` brief, a slash command and a Codex thread.
+Routes left open: an agent that changes the environment a headless Claude starts in, to hide that it is one; a desktop prompt filled in by a link and sent by the developer, as nearly every desktop prompt carries the mark that would tell them apart; a reminder that holds its own closing tag; an agent driving a terminal; `claude` started with a brief as its argument; an agent's prompt inside a Codex thread the developer started; text pasted into a terminal without a paste tag; an agent that runs `jig`'s hook itself, or writes the marker or transcript.
+
+Seen on real routes: typing in the desktop app and in a terminal, a session brief, `claude -p` and a scheduled prompt. Covered only by tests on made-up rows: a session message, a handed-off session, a wake-up, a session's report, a `jig` brief, a slash command, a prompt typed mid-turn and a Codex thread.
 
 **Why:** an agent, a schedule or another session could otherwise lift a guard that exists to stop it.
 
