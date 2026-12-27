@@ -1,4 +1,4 @@
-use super::{comment, docs, git, held, log, marker, outbound, run, stage};
+use super::{comment, denials, docs, git, held, log, marker, outbound, run, stage};
 use super::{Fault, Request, Verdict};
 use crate::policy::{self, Call, Denial, Shell};
 use serde_json::{json, Map, Value};
@@ -148,7 +148,10 @@ fn settle(request: &Request, guard: Guard, answers: &mut Answers) -> Result<(), 
     }
     let mut lifted = Vec::new();
     for denial in &verdict.denials {
-        if let Some(reason) = refusal(request, guard, denial)? {
+        let refused = refusal(request, guard, denial)?;
+        let lifts = refused.is_none();
+        denials::denied(request.session(), &guard.name(), denial.rule, lifts);
+        if let Some(reason) = refused {
             answers.denials.push(reason);
             break;
         }
@@ -200,6 +203,9 @@ pub fn answers(request: &Request, guards: &[Guard]) -> Answers {
         |guard, fault| {
             let line = log::note(&guard.name(), &fault, "");
             said.get_or_insert(line);
+            if !request.asked.judge {
+                denials::failed(request.session(), &guard.name());
+            }
         },
     );
     answers.fault = said;

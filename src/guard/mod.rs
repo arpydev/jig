@@ -1,5 +1,6 @@
 mod chain;
 mod comment;
+mod denials;
 mod docs;
 mod git;
 mod held;
@@ -233,6 +234,7 @@ pub fn run(host: &Host, cwd: &Path, args: &[String]) -> Outcome {
         if judge {
             return Err(Failure::Stopped(1, line));
         }
+        denials::failed(None, &guard);
         Ok(String::new())
     })
 }

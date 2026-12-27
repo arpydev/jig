@@ -382,6 +382,12 @@ A guard that fails still lets the call through, and leaves one line in `<claude 
 
 **Why:** the guard and `stage.py` each held the stage rule, and had drifted: one crashed on a state the other accepted, and the guard refused the driver's own brief when Jig's path had a space.
 
+### Each denial is logged, without the command (#191)
+
+`jig guard` appends a line to `denials.jsonl`, in the overrides log's folder, where it settles each denial, as refused or as lifted by an override, and where a guard fails to answer. It keeps no command text. Codex's path (`--judge`) isn't logged.
+
+**Why:** rules can't be compared from the overrides log alone, which records only the denials someone lifted. That log keeps the first 300 characters of a command, which could hold a token, so this one keeps none.
+
 ### Every lesson becomes something executable
 
 When a run shows a mistake, the retro first looks for a script, a test, a lint rule, a hook or a step addition that would have prevented it. A written rule is the last resort.
