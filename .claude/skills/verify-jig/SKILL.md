@@ -51,6 +51,7 @@ Read the feature's row before exploring. If a run had to explore or found a row 
 | Code standard (size, complexity and host rules, Clippy limits) | `CODING_STANDARDS.md`, `scripts/code_size.py`, `.ratchet/`, `Cargo.toml` `[lints]`, `clippy.toml` | `tests/test_code_standard.py` | `python3 -m unittest tests.test_code_standard` (needs ruff on PATH; the Clippy test needs cargo) |
 | Placement rule (where a change belongs) and its pointers | `docs/decisions.md`, `CODING_STANDARDS.md`, `VISION.md`, `.claude/workflow.json` `steps.retro` | `tests/test_placement.py` | `(cd tests && python3 -m unittest test_placement)` |
 | All the checks, and the parts CI runs them in | `scripts/check.sh`, `.github/workflows/checks.yml` | `tests/test_check_sh.py` | `(cd tests && python3 -m unittest test_check_sh test_parallel_tests)` |
+| `jig ui`: the server, its request checks and the page | `src/ui/` (`ROUTES` in `routes.rs`, `Gate` in `checks.rs`), `build.rs` (puts `ui/dist` into the binary), `ui/shell/` | `tests/test_ui.py`, `cargo test ui`, `ui/shell/*.test.ts*` | `npm --prefix ui ci && npm --prefix ui run build && npm --prefix ui test`, then `cargo test ui` and `(cd tests && python3 -m unittest test_ui)` (needs cargo); layout, narrow and wide by eye; the installed binary without Node only in `binaries.yml` on GitHub |
 | Website skill groups | `website/src/lib/groups.ts` | `tests/test_website_groups.py` | `python3 -m unittest tests.test_website_groups` (the build's group rule, without Node) |
 | Website | `website/` | the Astro build | see the full suite below |
 

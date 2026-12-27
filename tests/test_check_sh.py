@@ -19,11 +19,11 @@ exit 0
 class CheckScript(unittest.TestCase):
     """scripts/check.sh against stub tools on a PATH of its own: which steps run, and which failures fail it."""
 
-    def check(self, *args, cargo=True, fail=None):
+    def check(self, *args, cargo=True, npm=False, fail=None):
         with tempfile.TemporaryDirectory() as tmp:
             bin_, log = os.path.join(tmp, "bin"), os.path.join(tmp, "log")
             os.makedirs(bin_)
-            for name in ["python3", "ruff", "shellcheck", "git"] + (["cargo"] if cargo else []):
+            for name in ["python3", "ruff", "shellcheck", "git"] + (["cargo"] if cargo else []) + (["npm"] if npm else []):
                 with open(os.path.join(bin_, name), "w") as f:
                     f.write(STUB.replace("@name@", name))
                 os.chmod(os.path.join(bin_, name), 0o755)
@@ -47,6 +47,20 @@ class CheckScript(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("cargo is not installed: skipping", out)
         self.assertNotIn("python3 scripts/bench.py --check", calls)
+
+    def test_with_npm_it_builds_the_page_before_cargo_and_tests_it(self):
+        code, out, calls = self.check("rest", npm=True)
+        self.assertEqual(code, 0, out)
+        build = calls.index("npm --prefix ui run build --silent")
+        self.assertLess(build, calls.index("cargo clippy --all-targets -- -D warnings"))
+        self.assertIn("npm --prefix ui test --silent", calls)
+
+    def test_a_failing_page_build_or_test_fails_the_build_by_name(self):
+        for step in ("ci", "run build", "test"):
+            with self.subTest(step=step):
+                code, out, _ = self.check("rest", npm=True, fail=f"npm --prefix ui {step}")
+                self.assertEqual(code, 1, out)
+                self.assertRegex(out, r"FAILED: .*\bui\b")
 
     def test_each_failing_step_fails_the_build_by_name(self):
         for fail, name in (("cargo fmt", "rustfmt"), ("cargo clippy", "clippy"), ("cargo test", "cargo-test"),

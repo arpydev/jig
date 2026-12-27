@@ -34,6 +34,12 @@ ruff check . || failed+=(ruff)
 python3 skills/setup-workflow/scripts/ratchet.py check || failed+=(ratchet)
 git ls-files -z '*.sh' ':!:**/upstream/**' | xargs -0 shellcheck || failed+=(shellcheck)
 
+if command -v npm >/dev/null; then
+  (npm --prefix ui ci --loglevel=error && npm --prefix ui run build --silent && npm --prefix ui test --silent) || failed+=(ui)
+else
+  echo "npm is not installed: skipping the page's build and tests (https://nodejs.org)"
+fi
+
 if command -v cargo >/dev/null; then
   cargo fmt --check || failed+=(rustfmt)
   cargo clippy --all-targets -- -D warnings || failed+=(clippy)

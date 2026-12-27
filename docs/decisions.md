@@ -38,9 +38,21 @@ The page is React with TypeScript and Vite, styled with Mantine. Its colours liv
 
 **Why:** React was chosen over Svelte and server-rendered HTML for its accessible components, charts and 3D. Mantine brings accessible, themed components, so less is built by hand.
 
+### `jig ui` serves the page from the binary (#187)
+
+The server is tiny_http, chosen over axum and a hand-written one. Release CI builds the page and Cargo puts it into the binary, so an installed `jig` needs no Node and no second download. No built file is in git: a `jig` built from source without the page works, and `jig ui` says how to build it.
+
+**Why:** one local user needs no async runtime, and built files in git go stale and hide changes in review.
+
+### A one-time code opens the page (#187)
+
+`jig ui` listens on this machine only, on a free port, and opens a link with a code. The page swaps it for a cookie that scripts can't read and other sites can't send, and the code stops working. Each start makes a new key. Requests from another host name or origin are refused, and no address takes a file path.
+
+**Why:** any web page the developer visits can send requests to a port on their machine, so being local isn't enough.
+
 ### Three panes and a session tree (#187)
 
-The session list, the conversation and the details sit side by side. Each parent session lists its child sessions under it, each with its state, tokens and run time. Sessions aren't grouped by state. A state or task kind is always named in text.
+The session list, the conversation and the details sit side by side. Each parent session lists its child sessions under it, each with its state, tokens and run time. The Claude allowance sits under the session list, and reads "not available" until something records a reading. Either side panel can be hidden, to give the conversation the width. Sessions aren't grouped by state. A state or task kind is always named in text.
 
 **Why:** the developer picked this over a board with a column per state and a journal-style table, to see which session started which.
 
