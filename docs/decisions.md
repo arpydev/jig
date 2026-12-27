@@ -591,6 +591,17 @@ Seen on real routes: typing in the desktop app and in a terminal, a session brie
 
 **Why:** an agent, a schedule or another session could otherwise lift a guard that exists to stop it.
 
+### A run records what it ran on and what kind of task it was (#190)
+
+A run's state holds its Jig versions (each with the phase it began at), task kind, title, times, start and end commits and the settings used, and its saved stats hold each agent's tokens by model. All are optional, so an older run reads as not recorded.
+
+- The kinds (feature, fix, refactor, docs, chore) are on trial and listed once, in `run_facts.py`.
+- The agent proposes the kind in the grill and the developer confirms it; a rule would guess.
+- Size isn't saved: the commits and criteria give it.
+- The commits are where the branch left its base and its last commit, worked out again at each stage because a rebase moves the start.
+
+**Why:** runs are compared across versions, models and kinds, and most of this can't be added to an old run.
+
 ## Projects
 
 ### A verification skill per project

@@ -95,6 +95,7 @@ Each script answers one question on demand. The opening comment of each gives it
 | `skills/retro/scripts/cost.py` | Where did a run's tokens go, by session, subagent and phase, and which phase or session ran too large? |
 | `skills/retro/scripts/stage_stats.py` | What did a session spend, and how long did it take? Saved in the run's state at each stage end, and read back by `timing.py` and `cost.py`. |
 | `skills/retro/scripts/rollout.py` | How is a Codex session read as the same records as a Claude one, so its tokens and timing are counted? |
+| `skills/retro/scripts/usage.py` | How many tokens did a transcript's messages use, and on which models? Imported by `timing.py`, not run directly. |
 | `skills/retro/scripts/overrides.py` | Which guard rules has the developer overridden, and which are overridden often enough to change or cut? |
 | `skills/retro/scripts/trial.py` | Is a code index check due, or has the code index trial ended? |
 | `skills/ast/scripts/ast_tool.py` | Which AST tool does this repository use for a language? |
