@@ -1,5 +1,6 @@
 use super::{log, marker, project, Fault, Request, Verdict};
 use crate::json;
+use crate::launch::wrote_brief;
 use crate::policy::{self, Call, Denial, Place};
 use crate::repo::{claude_home, expand_user, main_checkout, realpath, Settings};
 use regex::Regex;
@@ -166,7 +167,12 @@ fn add_keys(marker: &mut Map<String, Value>, found: &BTreeSet<String>) {
 }
 
 fn record_said(session: &str, prompt: &str) -> Result<(), Fault> {
-    let typed: Vec<Value> = policy::overrides(prompt)
+    if wrote_brief(prompt) {
+        return Ok(());
+    }
+    let said = policy::lifting(prompt);
+    let typed: Vec<Value> = said
+        .overrides
         .into_iter()
         .map(|(guard, reason)| json!({"guard": guard, "reason": reason}))
         .collect();
@@ -178,7 +184,7 @@ fn record_said(session: &str, prompt: &str) -> Result<(), Fault> {
             }
         })?;
     }
-    if policy::adhoc(prompt) {
+    if said.adhoc {
         marker::update(session, |marker| {
             marker.insert("adhoc".into(), true.into());
         })?;

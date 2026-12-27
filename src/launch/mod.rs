@@ -14,7 +14,7 @@ pub use background::Turn;
 pub use command::{run, ABOUT, ARGS};
 pub use event::{Action, Event};
 pub use options::parse;
-pub use record::Launch;
+pub use record::{wrote_brief, Launch};
 
 use crate::cli::{Failure, Outcome};
 use crate::repo::Settings;

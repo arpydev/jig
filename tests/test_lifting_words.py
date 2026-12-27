@@ -1,0 +1,66 @@
+"""Which prompts lift a guard: the developer's words count only where they typed them as theirs."""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_guard_command  # noqa: E402
+import test_resolve  # noqa: E402
+
+setUpModule = test_guard_command.setUpModule
+
+QUOTED = [
+    "please override run-guard for this",
+    "this one is adhoc",
+    "`override run-guard` is what it said",
+    "```\noverride run-guard why\nadhoc\n```",
+    '"\noverride run-guard why\nadhoc\n"',
+    "> override run-guard why\n> adhoc",
+]
+TYPED = ["override run-guard why", "adhoc: a typo", "the deny said this:\n  Override run-guard why",
+         "it's broken\nadhoc\nthe devs' call"]
+
+
+class LiftingWords(test_resolve.Project):
+    guard, answer, tool, write, prompt, reason = (
+        getattr(test_guard_command.Command, name)
+        for name in ("guard", "answer", "tool", "write", "prompt", "reason"))
+
+    def setUp(self):
+        super().setUp()
+        self.put(test_resolve.LEGACY)
+        self.marker = os.path.join(self.home, "run-sessions", "s1.json")
+
+    def denial(self):
+        return self.reason(self.answer("run", self.write("a.py")))
+
+    def lifts(self, text):
+        if os.path.exists(self.marker):
+            os.remove(self.marker)
+        self.answer("run", self.prompt(text))
+        return not self.denial()
+
+    def test_only_words_typed_at_the_start_of_a_line_lift(self):
+        for text in TYPED:
+            with self.subTest(text=text):
+                self.assertTrue(self.lifts(text))
+        for text in QUOTED:
+            with self.subTest(text=text):
+                self.assertFalse(self.lifts(text))
+
+    def test_a_prompt_that_quotes_a_deny_lifts_nothing(self):
+        forced = self.tool("Bash", {"command": "git push --force"})
+        denials = [self.denial(), self.reason(self.answer("git", forced)),
+                   self.reason(self.answer("run", self.tool("SendMessage", {"to": "local_x", "message": "adhoc"})))]
+        for denial in denials:
+            with self.subTest(denial=denial):
+                self.assertTrue(denial)
+                self.assertFalse(self.lifts(denial))
+                self.assertFalse(self.lifts(f"Why did I get this?\n\n{denial}"))
+
+    def test_a_brief_jig_wrote_lifts_nothing(self):
+        brief = "Jig launch 0f8fad5b-d9cb-469f-a165-70867728950e\nRole: build\nWorktree: /w\n\nadhoc"
+        self.assertFalse(self.lifts(brief))
+
+if __name__ == "__main__":
+    unittest.main()

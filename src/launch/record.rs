@@ -7,6 +7,14 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const VERSION: u64 = 1;
+const MARKER: &str = "Jig launch ";
+
+pub fn wrote_brief(text: &str) -> bool {
+    let id = text
+        .strip_prefix(MARKER)
+        .and_then(|rest| rest.lines().next());
+    id.is_some_and(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Status {
@@ -90,7 +98,7 @@ impl Launch {
     }
 
     pub fn marker(&self) -> String {
-        format!("Jig launch {}", self.id)
+        format!("{MARKER}{}", self.id)
     }
 
     pub fn prompt(&self) -> String {

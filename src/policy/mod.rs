@@ -16,7 +16,7 @@ pub use docs::{doc_kind, docs_denial};
 pub use inline::inline_denial;
 pub use outbound::{built_in, failures, overridden, publishes, question};
 pub use run::{change_denial, commit_denial, grill_denial, joined, message_denial, Place};
-pub use said::{adhoc, overrides};
+pub use said::{adhoc, lifting, overrides};
 pub use shell::segments;
 pub use stage::{push_denial, runs_in_background, stage_denial, stage_over, taken_denial};
 use std::path::PathBuf;
