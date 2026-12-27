@@ -334,6 +334,7 @@ It also removes the `jig` program from `~/.jig/bin` (or `JIG_BIN_DIR`) if `insta
 `install.sh` installs `jig` from the releases after v1.9.0 (see [Install](#install)). The `implement` and `implement-spec` skills call it for claims, reports, checks, merges, status and briefs, and stop without it.
 
 - **`jig status`: read a run from any worktree.** Shows an existing run from any of its worktrees and writes nothing.
+- **`jig runs`: list every run.** Prints each ticket and spec run of the project as JSON, the most recently changed first, and writes nothing. A state is `in-session`, `waiting` (for your yes), `ready` (needs a fresh session), `finished` or `unknown`. `in-session` can include a session that died, because the saved run can't tell, and a run that can't be read is listed with the reason.
 - **`jig check`: run a pack's own check, in any language.** A pack lists its checks and a project picks the ones it uses. The contract and a walkthrough for pack authors are in [pack-checks.md](pack-checks.md).
 - **`jig claim`: start a ticket safely.** Gives a ticket of a spec run its branch and worktree, and finishes the job when an earlier try was interrupted. `jig next` lists the tickets a run can start.
 - **`jig report` and `jig checks`: move a ticket on safely.** Read a ticket's report and run its checks, and pick up again when either was interrupted. Checks on one ticket don't hold up commands for the others.

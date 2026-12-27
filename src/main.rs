@@ -21,6 +21,7 @@ mod workflow;
 const COMMANDS: &[cli::Command] = &[
     status::COMMAND,
     status::NEXT,
+    status::RUNS,
     hosts::GRILL,
     hosts::SPEC,
     hosts::TICKETS,

@@ -1,11 +1,14 @@
 mod autonomy;
+mod list;
 mod spec;
+mod state;
 mod ticket;
 
 use crate::cli::{Command, Failure, Outcome};
 use crate::repo::Settings;
 use crate::runs::{self, Kind};
 use crate::schedule;
+pub use list::COMMAND as RUNS;
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 pub use ticket::checkpoint_after;
