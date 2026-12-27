@@ -1,11 +1,11 @@
 """The developer's way past a guard's deny: `override <guard> <reason>` typed in a prompt.
 
 Every guard that denies offers it, so no rule can corner a run. A prompt containing
-`override <guard> <reason>` (one per line) records a pending override in the session's marker,
+a line starting `override <guard> <reason>` records a pending override in the session's marker,
 <claude home>/run-sessions/<session>.json, under `overrides`. The guard's next deny is lifted once and
 the use is appended to the overrides log (~/.jig/runs/overrides.jsonl; JIG_OVERRIDES_LOG overrides it)
-as {guard, rule, command, date, reason, session}. Only a prompt the developer types counts: run-guard
-denies a session brief or a message to another session that contains `override <guard>`.
+as {guard, rule, command, date, reason, session}. Only words the developer typed count: `jig` confirms that
+before they reach the marker (src/guard/held.rs), and run-guard denies a brief or message that has them.
 
 A rule overridden again and again is evidence the rule or its script should change: retro's
 overrides.py report flags it, and a guard's deny message says when its rule already has two uses.

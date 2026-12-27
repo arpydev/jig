@@ -509,6 +509,19 @@ Posting a comment, creating an issue or opening a pull request needs the develop
 
 **Why:** these are hard to take back and speak for the developer.
 
+### A guard is lifted only by words the developer typed (#178)
+
+The prompt hook's event doesn't say who wrote the prompt, and Claude's transcript has no row for it while the hook runs. So the hook holds the lifting words in the session's marker as `unconfirmed`, and the next tool call reads the rows added since and releases them only if one shows the developer typed them. Unknown marks or an unreadable transcript lift nothing, with a warning. No row yet leaves them held until the next prompt.
+
+- The words count only at the start of a line, outside quotes, backticks and code fences, so a quoted deny lifts nothing. Refusing a brief or a message still reads them anywhere.
+- A brief `jig` opens a terminal stage with is marked as typed, so it is recognised by its first line.
+- Codex marks who started a thread, not who wrote each prompt: the words count only in a thread the developer started.
+- Another host gives its own row reader.
+
+Routes left open: an agent driving a terminal; `claude` started with a brief as its argument; an agent's prompt inside a Codex thread the developer started; text pasted into a terminal without a paste tag.
+
+**Why:** an agent, a schedule or another session could otherwise lift a guard that exists to stop it.
+
 ## Projects
 
 ### A verification skill per project
