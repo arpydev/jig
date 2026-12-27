@@ -1,0 +1,26 @@
+.tree,
+.children {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.children {
+  margin-left: var(--mantine-spacing-md);
+  border-left: 1px solid var(--jig-line);
+}
+
+.row {
+  display: block;
+  width: 100%;
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+}
+
+.row[aria-current] {
+  background: var(--jig-selected);
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--jig-accent);
+  outline-offset: -2px;
+}
