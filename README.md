@@ -53,6 +53,7 @@ Each script answers one question on demand. The opening comment of each gives it
 | `scripts/skill_refs.py` | Does every skill name only scripts, files and skills that exist? |
 | `scripts/code_size.py` | Which lines run past the size limits (400 a file, 50 a Python function)? One `path:line` each, for the ratchet's size rules. |
 | `scripts/no_regression.py` | Did moving skills between the core and a pack lose any line? |
+| `skills/review-change/scripts/save_reports.py` | What did each reviewer agent hand back? Saves them, word for word, to the run's review file. |
 | `scripts/pack_check.py` | How does a [pack check](docs/pack-checks.md) written in Python read its request and answer? Authors copy it into their pack. |
 | `scripts/bench.py` | How fast are `jig`'s commands and the stage guard, and do they match the scripts at an older Git ref, on the same inputs? Benchmark only. |
 | `scripts/bench_fixtures.py` | What do the benchmark's runs, hook events and disposable repository hold? Imported by `bench.py`, not run directly. |

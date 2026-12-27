@@ -93,7 +93,7 @@ If the spec is missing, skip the Spec sub-agent and note this in the final repor
 
 ### 5. Save and aggregate
 
-When the caller names a run, save the three reports word for word as `<runData>/runs/<run>-review.md`, each under its `## Standards`, `## Spec` or `## Correctness` heading in that order (`runData` from `settings.py get runData`), before anyone triages them or fixes anything; the grader reads the raw reports. A second review replaces the file. When `jig triage` can't read a report, ask that reviewer to write it again and save its answer rather than editing the saved one.
+When the caller names a run, save the three reports word for word as `<runData>/runs/<run>-review.md`, each under its `## Standards`, `## Spec` or `## Correctness` heading in that order (`runData` from `settings.py get runData`), before anyone triages them or fixes anything; the grader reads the raw reports. A second review replaces the file. Where the reviewers are Claude agents, don't copy the reports: run `python3 -I ~/.claude/skills/review-change/scripts/save_reports.py <file> Standards=<agent id> Spec=<agent id> Correctness=<agent id>`, which takes each from its reviewer's transcript. When `jig triage` can't read a report, ask that reviewer to write it again and save its answer rather than editing the saved one.
 
 Present the three reports under `## Standards`, `## Spec` and `## Correctness` headings, verbatim or lightly cleaned. Do **not** merge or rerank findings, because the axes are deliberately separate (see _Why separate axes_).
 

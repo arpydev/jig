@@ -8,6 +8,8 @@ If a check needs a browser and the session has no browser pane, say so before ve
 
 Put steps the developer must follow in chat, not only in a run file: the app opens only files in the session's folders, so a sheet under the run data can be unreadable to them (runs 172 and 83). No script can tell what their app can open.
 
+Run every check you can yourself before asking the developer for one: replay real transcript or event rows with the text swapped, and start real headless sessions. Ask them only for what needs their own keystroke or eyes, once, at the end: in run 178 they typed checks over three rounds that a replay would mostly have done. No script can tell which checks a machine can stand in for.
+
 ## Scenarios
 
 - Cover each acceptance criterion, its negative path (flag off, opt-out, missing data) and multiples (several items, several matches).
