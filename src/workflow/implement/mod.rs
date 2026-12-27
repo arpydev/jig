@@ -78,7 +78,7 @@ fn leaves_a_finding(text: &str) -> bool {
     let asked = crate::policy::overrides(text);
     asked
         .iter()
-        .any(|(name, _)| name == "no-review" || name.starts_with("leave-"))
+        .any(|(name, _)| crate::transition::triage_answers(name))
 }
 
 pub fn resume(run: Run, rules: &'static HostRules) -> Outcome {

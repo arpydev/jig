@@ -16,7 +16,7 @@ pub use checks::{git, COMMAND as CHECKS};
 pub use ended::COMMAND as ENDED;
 pub use merge::COMMAND as MERGE;
 pub use report::COMMAND as REPORT;
-pub use triage::COMMAND as TRIAGE;
+pub use triage::{answers as triage_answers, COMMAND as TRIAGE};
 
 use crate::repo::helper;
 use crate::runs::in_run_name;

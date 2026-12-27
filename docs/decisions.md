@@ -251,7 +251,7 @@ The upgrade from v1.9.0 and the `drive.py` and `stage.py` commands that only cal
 - **A reason flag is logged only when the move goes through,** after the yes is saved and before the move. A retry doesn't log it twice. A move that needed no yes can, if it was killed between the log and the save.
 - The run's lock is held from the read to the save, while the project's `signedOff` command and `gh` run too, so that command must not write to the run.
 - `checkpoint` and `advancing` are optional and older readers ignore them, so the run format stays 1. The needed version went from 3 to 4.
-- **The retro waits for the review's triage (#172).** `jig triage` checks that every Spec and Correctness finding has a row, and that one breaking a criterion is fixed or left on the developer's typed words, saved in `left`. The needed version went from 7 to 8.
+- **The retro waits for the review's triage (#172).** `jig triage` checks that every Spec and Correctness finding has a row, and that one breaking a criterion is fixed or left on the developer's typed words, saved in `left`. It reads only the `### Findings` block that ends each report, and fails on any other line in it, because patterns for stray formats in free prose kept letting findings through; a defect written only above the block is not seen. The needed version went from 7 to 8.
 
 **What stays in Python, for a ticket run:**
 

@@ -18,9 +18,13 @@ SPEC = "S1 [criterion 2] A dropped finding passes."
 CORRECT = "C1 [none] The log isn't rotated."
 
 
-def review(spec=SPEC, correct=CORRECT):
-    return (f"## Standards\n\n- A long name.\n\n## Spec\n\n{spec}\n\n"
-            f"## Correctness\n\n## What I ran\n\n{correct}\n")
+def review(spec=SPEC, correct=CORRECT, prose="## What I ran", bare=()):
+    """A saved review; a report named in `bare` has no findings block."""
+    parts = ["## Standards\n\n- A long name."]
+    for name, above, under in (("Spec", "Missing or partial:", spec), ("Correctness", prose, correct)):
+        block = under if name in bare else f"### Findings\n\n{under}"
+        parts.append(f"## {name}\n\n{above}\n\n{block}")
+    return "\n\n".join(parts) + "\n"
 
 
 def triage(*rows):
@@ -41,7 +45,7 @@ class Briefs(unittest.TestCase):
                   "C1": text.split("**Correctness sub-agent prompt**")[1].split("### 5.")[0]}
         for first, brief in briefs.items():
             with self.subTest(first):
-                for asked in (f"`{first} [criterion 2]`", f"`{first} [none]`", "numbered from 1", '"No findings"'):
+                for asked in ("`### Findings`", f"`{first} [criterion 2]`", f"`{first} [none]`", "numbered from 1", '"No findings"'):
                     self.assertIn(asked, brief)
 
 
@@ -110,40 +114,64 @@ class Findings(Triaged):
         self.saved(correct=CORRECT + "\n**C1 [criterion 3]** Another.")
         self.fails("two findings are numbered C1")
 
+    def unreadable(self, line, correct=CORRECT):
+        self.saved(correct=f"{correct}\n{line}")
+        self.assertNotIn("override no-review", self.fails(f"can't be read: {line.strip()}", "write its report again"))
+
     def test_a_finding_that_names_no_criterion_fails(self):
-        self.saved(correct="- C1: The log isn't rotated.")
-        self.fails("C1 names neither a criterion nor [none]")
+        self.unreadable("- C2: The log isn't rotated.")
 
     def test_a_missing_review_fails(self):
         self.fails("no saved review")
 
     def test_an_unnumbered_report_fails(self):
-        self.saved(spec="The dropped finding passes.")
+        self.saved(spec="The dropped finding passes.", bare=("Spec",))
         self.fails('the Spec report has neither numbered findings nor "No findings"', "override no-review <reason>")
 
-    def test_a_finding_written_another_way_is_not_dropped(self):
-        for line in ("C2 (criterion 2) drops.", "C2 ours: criterion 2", "C2, C3 [criterion 1] both.",
-                     "| C2 | [criterion 2] | drops |", "- [ ] C2 [criterion 2] drops.", "1) C2 [criterion 2] drops.",
-                     "[C2] [criterion 2] drops."):
+    def test_a_line_in_the_findings_block_that_is_no_finding_is_not_dropped(self):
+        for line in ("C2 (criterion 2) drops.", "C2, C3 [criterion 1] both.", "| C2 | [criterion 2] | drops |",
+                     "c2 [none] drops.", "Finding C2 [none] drops.", "C-2 [none] drops.", "- [none] C2 drops.",
+                     "- **Lock** (criterion 2): breaks.", "C2 [AC2] drops.", "S2 [criterion 2] wrong report.",
+                     "C1 and C2 are ours.", "No findings on docs.", "No findings", "## Spec notes",
+                     "  C2 [criterion 2] indented under C1."):
             with self.subTest(line):
-                self.saved(correct=f"{CORRECT}\n{line}")
-                self.fails(f"can't be read: {line}", "override no-review <reason>")
+                self.unreadable(line)
 
-    def test_a_line_that_names_a_criterion_is_not_dropped(self):
-        for line in ("c2 [criterion 2] drops.", "Finding C2 [criterion 2] drops.", "**Finding C2** [criterion 2] drops.",
-                     "C-2 [criterion 2] drops.", "- [criterion 2] C2 drops.", "~~C2~~ [criterion 2] drops.",
-                     "S2 [criterion 2] under the wrong report.", "It drops one [Criteria 1, 2]."):
-            with self.subTest(line):
-                self.saved(correct=f"{CORRECT}\n{line}")
-                self.fails(f"can't be read: {line}", "override no-review <reason>")
-
-    def test_a_line_that_only_mentions_the_format_is_not_a_finding(self):
-        self.saved(correct=f"{CORRECT}\nThe brief asks for [criterion N] or [none].")
+    def test_prose_above_the_findings_block_blocks_nothing(self):
+        prose = "C1 and C2 are ours.\n- `C1`: goes red (ran)\n| C1 | ran |\nS3 buckets are fine.\nNo findings on docs."
+        self.saved(prose=prose)
         self.passes()
 
-    def test_no_findings_does_not_cover_an_unreadable_finding(self):
-        self.saved(rows="", spec="No findings", correct="No findings on docs.\nC1 (criterion 2) drops.")
-        self.fails("can't be read: C1 (criterion 2) drops.")
+    def test_a_workers_verdict_line_may_end_the_block(self):
+        self.saved(correct=f"{CORRECT}\n\nISSUES")
+        self.passes()
+        self.saved(correct=f"{CORRECT}\nISSUES\nC2 [none] after it.")
+        self.fails("can't be read: ISSUES")
+
+    def test_a_repeated_report_heading_fails(self):
+        for heading in ("Spec", "Correctness"):
+            with self.subTest(heading):
+                self.put("review", review() + f"\n## {heading}\n\nS1 [none] A second round.\n")
+                self.put("triage", FIXED)
+                self.assertNotIn("override no-review", self.fails(f"2 `## {heading}` headings"))
+
+    def test_a_row_that_says_neither_fixed_nor_left_fails(self):
+        for row in ("| C1 | | |", "| C1", "| C1 | not looked at yet |"):
+            with self.subTest(row):
+                self.saved(rows=triage(("S1", "fixed")) + row + "\n")
+                self.fails("C1's row says neither fixed nor left")
+
+    def test_a_review_with_no_triage_file_fails(self):
+        self.put("review", review())
+        self.fails("S1 has no row", "C1 has no row")
+
+    def test_a_huge_number_names_only_the_first_gap(self):
+        self.saved(correct="C400000000 [none] x", rows=triage(("S1", "fixed"), ("C400000000", "fixed")))
+        self.assertEqual(self.fails("no C1").count("without gaps"), 1)
+
+    def test_no_findings_outside_the_block_is_no_answer(self):
+        self.saved(spec="No findings", bare=("Spec",))
+        self.fails('the Spec report has neither numbered findings nor "No findings"')
 
     def test_a_review_without_either_heading_fails(self):
         for heading in ("Spec", "Correctness"):
@@ -189,6 +217,13 @@ class DevelopersWords(Triaged):
         self.saved(rows=self.LEFT, spec="S1 [criterion 3] Something else.")
         self.fails("override leave-s1")
 
+    def test_the_words_cover_the_whole_finding_with_its_detail(self):
+        self.saved(rows=self.LEFT, spec=f"{SPEC}\n  It needs two sessions.")
+        self.types("override leave-s1 later")
+        self.passes()
+        self.saved(rows=self.LEFT, spec=f"{SPEC}\n  It also corrupts the state.")
+        self.fails("override leave-s1")
+
     def test_a_missing_review_passes_on_the_developers_words_alone(self):
         self.types("override no-review the reviewers were down")
         self.passes()
@@ -205,11 +240,16 @@ class DevelopersWords(Triaged):
                 self.fails("override no-review <reason>")
 
     def test_words_for_one_unnumbered_review_do_not_cover_another(self):
-        self.saved(spec="The drop passes.")
+        self.saved(spec="The drop passes.", bare=("Spec",))
         self.types("override no-review fine")
         self.passes()
-        self.saved(spec="The drop passes.", correct="C1 [criterion 2] A new one.")
+        self.saved(spec="The drop passes.", bare=("Spec",), correct="C1 [criterion 2] A new one.")
         self.fails("override no-review <reason>")
+
+    def test_the_words_for_no_review_do_not_cover_an_unreadable_line(self):
+        self.saved(spec="The drop passes.", bare=("Spec",), correct=f"{CORRECT}\nC2 (criterion 2) drops.")
+        self.types("override no-review fine")
+        self.assertNotIn("neither numbered", self.fails("can't be read: C2 (criterion 2) drops."))
 
     def test_a_background_answer_cannot_carry_the_words(self):
         for words in ("override leave-c1 fine", "ok, override no-review it failed"):

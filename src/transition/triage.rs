@@ -19,20 +19,19 @@ pub const COMMAND: Command = Command {
 };
 
 static FINDING: LazyLock<Regex> = LazyLock::new(|| {
-    let pattern = r"^[\s#>*_`-]*(?:\d+\.\s+)?[*_`]*([SC])(\d+)[*_`]*\s*(?:\[([^\]]*)\]|[:.)—–-]|$)";
+    let pattern = r"^(?:[-*] )?\**([SC])(\d+)\**\s*\[((?i:none|criteri(?:on|a) \d+(?:(?:\s*,\s*|\s+and\s+)\d+)*))\]\**(?:\s|$)";
     Regex::new(pattern).unwrap()
 });
 
-static NUMBERED: LazyLock<Regex> = LazyLock::new(|| {
-    let pattern = r"^(?:[\s#>*_`|(\[-]|\d+[.)]|\[[ xX]\])*([SC])\d+\b";
-    Regex::new(pattern).unwrap()
-});
-
-static CITES: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\[\s*criteri(?:on|a)\s*\d").unwrap());
-
+const BLOCK: &str = "### Findings";
+const VERDICTS: [&str; 3] = ["PASS", "ISSUES", "BLOCKED"];
+const AGAIN: &str = "ask that reviewer to write its report again";
 const NO_REVIEW: &str = "no-review";
 const UNSAVED: &str = "no saved review";
+
+pub fn answers(name: &str) -> bool {
+    name == NO_REVIEW || name.starts_with("leave-")
+}
 
 struct Words {
     key: String,
@@ -81,8 +80,8 @@ impl Problem {
 struct Finding {
     id: String,
     number: u32,
-    criterion: Option<String>,
-    line: String,
+    breaks_a_criterion: bool,
+    text: String,
 }
 
 impl Finding {
@@ -94,72 +93,106 @@ impl Finding {
         Some(Finding {
             id: format!("{prefix}{}", &found[2]),
             number: found[2].parse().ok()?,
-            criterion: found.get(3).map(|all| all.as_str().trim().to_lowercase()),
-            line: line.trim().to_string(),
+            breaks_a_criterion: !found[3].eq_ignore_ascii_case("none"),
+            text: line.trim_end().to_string(),
         })
-    }
-
-    fn breaks_a_criterion(&self) -> bool {
-        let named = self.criterion.as_deref();
-        named.is_some_and(|named| named.starts_with("criteri"))
     }
 }
 
+#[derive(Default)]
 struct Report {
     name: &'static str,
-    headed: bool,
-    text: String,
+    prefix: &'static str,
     findings: Vec<Finding>,
     unreadable: Vec<String>,
+    unanswered: Option<String>,
+}
+
+fn block_of<'a>(part: &[&'a str]) -> Vec<&'a str> {
+    let after = part.iter().skip_while(|line| line.trim_end() != BLOCK);
+    let mut block: Vec<&str> = after
+        .skip(1)
+        .copied()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    let verdict = |line: &&str| VERDICTS.contains(&line.trim());
+    if block.last().is_some_and(verdict) {
+        block.pop();
+    }
+    block
+}
+
+fn says_nothing(block: &[&str]) -> bool {
+    let [line] = block else {
+        return false;
+    };
+    let said = line.trim_start_matches(['-', '*', ' ']);
+    let said = said.trim_end_matches(['.', '*', ' ']);
+    said.eq_ignore_ascii_case("no findings")
 }
 
 impl Report {
-    fn of(review: &str, name: &'static str, prefix: &str, until: Option<&str>) -> Report {
+    fn of(review: &str, name: &'static str, prefix: &'static str, until: Option<&str>) -> Report {
+        let mut report = Report {
+            name,
+            prefix,
+            ..Report::default()
+        };
         let heading = format!("## {name}");
         let mut after = review.lines().skip_while(|line| line.trim_end() != heading);
-        let headed = after.next().is_some();
+        if after.next().is_none() {
+            report.unanswered = Some(format!("the saved review has no `## {name}` heading"));
+            return report;
+        }
         let part: Vec<&str> = after
             .take_while(|line| until.is_none_or(|end| line.trim_end() != end))
             .collect();
-        let mut findings = Vec::new();
-        let mut unreadable = Vec::new();
-        for line in &part {
-            match Finding::read(prefix, line) {
-                Some(finding) => findings.push(finding),
-                None if missed(prefix, line) => unreadable.push(line.trim().to_string()),
-                None => {}
-            }
+        let block = block_of(&part);
+        if !says_nothing(&block) {
+            report.read(&block);
         }
-        Report {
-            name,
-            headed,
-            text: part.join("\n"),
-            findings,
-            unreadable,
+        if block.is_empty() {
+            report.unanswered = Some(format!(
+                "the {name} report has neither numbered findings nor \"No findings\" under `{BLOCK}`"
+            ));
+        }
+        report
+    }
+
+    fn read(&mut self, block: &[&str]) {
+        for line in block {
+            let detail = line.starts_with([' ', '\t']) && !FINDING.is_match(line.trim_start());
+            match (Finding::read(self.prefix, line), self.findings.last_mut()) {
+                (Some(finding), _) => self.findings.push(finding),
+                (None, Some(last)) if detail => {
+                    last.text = format!("{}\n{}", last.text, line.trim_end());
+                }
+                (None, _) => self.unreadable.push(line.trim().to_string()),
+            }
         }
     }
 
-    fn fault(&self) -> Option<String> {
+    fn broken(&self, review: &str) -> Vec<Problem> {
         let name = self.name;
-        if !self.headed {
-            return Some(format!("the saved review has no `## {name}` heading"));
+        let mut problems = Vec::new();
+        let heading = format!("## {name}");
+        let headings = review.lines().filter(|line| line.trim_end() == heading);
+        let count = headings.count();
+        if count > 1 {
+            problems.push(Problem::plain(format!(
+                "the saved review has {count} `{heading}` headings: a second review replaces the first"
+            )));
         }
         if !self.unreadable.is_empty() {
             let lines = self.unreadable.join(" / ");
-            return Some(format!(
-                "the {name} report has a finding that can't be read: {lines}"
-            ));
+            problems.push(Problem::plain(format!(
+                "the {name} report's findings list has a line that can't be read: {lines}: {AGAIN}"
+            )));
         }
-        let nothing = |line: &str| {
-            let said = line.trim_start_matches([' ', '-', '*', '_', '>']);
-            said.to_lowercase().starts_with("no findings")
-        };
-        let answered = !self.findings.is_empty() || self.text.lines().any(nothing);
-        let says = format!("the {name} report has neither numbered findings nor \"No findings\"");
-        (!answered).then_some(says)
+        problems
     }
 
-    fn numbering(&self, prefix: &str) -> Vec<Problem> {
+    fn numbering(&self) -> Vec<Problem> {
         let mut problems = Vec::new();
         let mut seen = BTreeSet::new();
         for finding in &self.findings {
@@ -169,20 +202,15 @@ impl Report {
             }
         }
         let last = seen.iter().next_back().copied().unwrap_or(0);
-        for missing in (1..last).filter(|number| !seen.contains(number)) {
+        if let Some(missing) = (1..last).find(|number| !seen.contains(number)) {
             let says = format!(
-                "the {} report has no {prefix}{missing}: findings are numbered from 1 without gaps",
-                self.name
+                "the {} report has no {}{missing}: findings are numbered from 1 without gaps: {AGAIN}",
+                self.name, self.prefix
             );
             problems.push(Problem::plain(says));
         }
         problems
     }
-}
-
-fn missed(prefix: &str, line: &str) -> bool {
-    let found = NUMBERED.captures(line);
-    found.is_some_and(|found| &found[1] == prefix) || CITES.is_match(line)
 }
 
 fn saved(path: &Path) -> Result<Option<String>, String> {
@@ -206,21 +234,21 @@ fn outcomes<'a>(triage: &'a str, id: &str) -> Vec<&'a str> {
 fn finding_problems(finding: &Finding, triage: &str, file: &str) -> Vec<Problem> {
     let id = &finding.id;
     let mut problems = Vec::new();
-    let criterion = finding.criterion.as_deref();
-    if criterion != Some("none") && !finding.breaks_a_criterion() {
-        let says = format!("{id} names neither a criterion nor [none]");
-        problems.push(Problem::plain(says));
-    }
     let rows = outcomes(triage, id);
     match rows.len() {
         0 => problems.push(Problem::plain(format!("{id} has no row in {file}"))),
         1 => {}
         count => problems.push(Problem::plain(format!("{id} has {count} rows in {file}"))),
     }
-    let left = rows.iter().any(|row| !row.eq_ignore_ascii_case("fixed"));
-    if left && finding.breaks_a_criterion() {
+    let is = |row: &str, outcome: &str| row.eq_ignore_ascii_case(outcome);
+    if rows.iter().any(|row| !is(row, "fixed") && !is(row, "left")) {
+        let says = format!("{id}'s row says neither fixed nor left");
+        problems.push(Problem::plain(says));
+    }
+    let left = rows.iter().any(|row| !is(row, "fixed"));
+    if left && finding.breaks_a_criterion {
         let says = format!("{id} is left, and it breaks an acceptance criterion: fix it");
-        problems.push(Problem::needs(&says, id, finding.line.clone()));
+        problems.push(Problem::needs(&says, id, finding.text.clone()));
     }
     problems
 }
@@ -229,7 +257,10 @@ fn unreviewed(path: &Path, review: Option<&str>, reports: &[Report]) -> Option<P
     let says = if review.is_none() {
         format!("no saved review at {}", path.display())
     } else {
-        let faults: Vec<String> = reports.iter().filter_map(Report::fault).collect();
+        let faults: Vec<&str> = reports
+            .iter()
+            .filter_map(|report| report.unanswered.as_deref())
+            .collect();
         faults.join("; ")
     };
     let what = format!("{says}: save a review that reads");
@@ -250,8 +281,9 @@ fn check(runs: &Path, ticket: &str) -> Result<(usize, Vec<Problem>), String> {
     let mut problems: Vec<Problem> = unreviewed(&path, review.as_deref(), &reports)
         .into_iter()
         .collect();
-    for (report, prefix) in reports.iter().zip(["S", "C"]) {
-        problems.extend(report.numbering(prefix));
+    for report in &reports {
+        problems.extend(report.broken(text));
+        problems.extend(report.numbering());
         for finding in &report.findings {
             problems.extend(finding_problems(finding, &triage, &file));
         }
