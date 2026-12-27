@@ -10,11 +10,17 @@ use std::sync::LazyLock;
 const BY_HAND: [&str; 3] = ["typed", "sdk", "queued"];
 
 static OPENER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"<(system-reminder)>|<(pasted_content)\b( id="[^"]*")?[^>]*>"#).unwrap()
+    Regex::new(concat!(
+        r#"<(system-reminder)>|<(pasted_content)\b( id="[^"]*")?[^>]*>"#,
+        "|<(launch-selected-element|preview-annotation-context)>",
+    ))
+    .unwrap()
 });
 
 fn closer(opened: &Captures) -> String {
-    let tag = opened.get(1).or_else(|| opened.get(2));
+    let tag = (opened.get(1))
+        .or_else(|| opened.get(2))
+        .or_else(|| opened.get(4));
     let id = opened.get(3).map_or("", |found| found.as_str());
     format!("</{}{id}>", tag.map_or("", |found| found.as_str()))
 }
@@ -26,9 +32,13 @@ pub fn own(text: &str) -> String {
         let (start, inside) = opened.get(0).map_or((0, 0), |all| (all.start(), all.end()));
         kept.push_str(&text[from..start]);
         let closer = closer(&opened);
-        from = text[inside..]
-            .find(&closer)
-            .map_or(text.len(), |found| inside + found + closer.len());
+        let rest = &text[inside..];
+        let end = if opened.get(4).is_some() {
+            rest.rfind(&closer)
+        } else {
+            rest.find(&closer)
+        };
+        from = end.map_or(text.len(), |found| inside + found + closer.len());
     }
     kept.push_str(&text[from..]);
     kept
@@ -43,10 +53,17 @@ fn words_of(content: &Value) -> String {
     texts.map(own).collect::<Vec<_>>().join("\n")
 }
 
-fn arguments(content: &Value) -> Option<&str> {
-    let text = content.as_str()?.strip_prefix("<command-")?;
-    let after = text.split_once("<command-args>")?.1;
-    Some(after.rsplit_once("</command-args>")?.0)
+fn between<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
+    let after = text.split_once(&format!("<{tag}>"))?.1;
+    Some(after.rsplit_once(&format!("</{tag}>"))?.0)
+}
+
+fn command(content: &Value) -> Option<Vec<String>> {
+    let text = content.as_str()?;
+    text.strip_prefix("<command-")?;
+    let args = between(text, "command-args")?;
+    let name = between(text, "command-name").unwrap_or_default();
+    Some(vec![own(args), own(&format!("{name} {args}"))])
 }
 
 fn marked_human(row: &Value) -> bool {
@@ -59,11 +76,11 @@ fn marked_human(row: &Value) -> bool {
 fn sent(row: &Value, at: u64) -> Prompt {
     let content = &row["message"]["content"];
     let source = row["promptSource"].as_str();
-    let command = arguments(content).filter(|_| source.is_none());
+    let command = command(content).filter(|_| source.is_none());
     let by_hand = command.is_some() || source.is_some_and(|source| BY_HAND.contains(&source));
     Prompt {
         at,
-        text: command.map_or_else(|| words_of(content), own),
+        texts: command.unwrap_or_else(|| vec![words_of(content)]),
         typed: marked_human(row) && by_hand,
     }
 }
@@ -78,7 +95,7 @@ fn prompt_of(row: &Value, at: u64) -> Option<Prompt> {
     }
     (queued["type"] == "queued_command").then(|| Prompt {
         at,
-        text: words_of(&queued["prompt"]),
+        texts: vec![words_of(&queued["prompt"])],
         typed: marked_human(queued),
     })
 }

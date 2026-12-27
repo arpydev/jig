@@ -514,6 +514,7 @@ Posting a comment, creating an issue or opening a pull request needs the develop
 The prompt hook's event doesn't say who wrote the prompt, and Claude's transcript has no row for it while the hook runs. So the hook holds the lifting words in the session's marker as `unconfirmed`, and the next tool call reads the rows added since and releases them only if one shows the developer typed them. Unknown marks or an unreadable transcript lift nothing, with a warning. No row yet leaves them held, with a warning that they are waiting; a later prompt doesn't drop them, the newest five are kept, and one row confirms one of them.
 
 - The words count only at the start of a line, outside quotes, backticks and code fences, so a quoted deny lifts nothing. Refusing a brief or a message still reads them anywhere.
+- Blocks the app or a paste adds to a prompt are dropped before reading it: reminders, tagged pastes, selected page elements and preview notes. A page element's block ends at its last closing tag, as page markup may hold one.
 - A brief `jig` opens a terminal stage with is marked as typed, so it is recognised by its first line.
 - Codex marks who started a thread, not who wrote each prompt: the words count only in a thread the developer started.
 - Another host gives its own row reader.

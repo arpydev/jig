@@ -37,7 +37,7 @@ pub struct Host {
 
 pub struct Prompt {
     pub at: u64,
-    pub text: String,
+    pub texts: Vec<String>,
     pub typed: bool,
 }
 

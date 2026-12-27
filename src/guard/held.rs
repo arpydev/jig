@@ -11,6 +11,8 @@ const UNSURE: &str =
     "Jig: the words that lift a guard weren't taken, as jig couldn't confirm you typed them.";
 const WAITING: &str =
     "Jig: the words that lift a guard are waiting until jig can confirm from the transcript that you typed them.";
+pub const UNSAVED: &str =
+    "Jig: the words that lift a guard weren't taken, as jig couldn't save them.";
 const NOT_YOURS: &str =
     "Jig: the words that lift a guard weren't taken, as you didn't start this thread.";
 
@@ -64,7 +66,8 @@ fn author(request: &Request, held: &Value) -> Author {
     let said = words_of(held);
     let mut same = rows
         .iter()
-        .filter(|row| !spent(held, row.at) && policy::lifting(&row.text) == said)
+        .filter(|row| !spent(held, row.at))
+        .filter(|row| row.texts.iter().any(|text| policy::lifting(text) == said))
         .peekable();
     let first = same.peek().map(|row| row.at);
     match same.find(|row| row.typed) {
@@ -103,7 +106,7 @@ fn judge(request: &Request, mut waiting: Vec<Value>) -> Judged {
                 Some(at)
             }
             Author::Other(at) => {
-                judged.refused |= unwarned;
+                judged.refused = true;
                 at
             }
             Author::NotYet => {

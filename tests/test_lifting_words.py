@@ -18,6 +18,9 @@ QUOTED = [
     "```\noverride run-guard why\nadhoc\n```",
     '"\noverride run-guard why\nadhoc\n"',
     "> override run-guard why\n> adhoc",
+    "````\n```\noverride run-guard why\nadhoc\n```\n````",
+    "```\n```js\noverride run-guard why\nadhoc\n```",
+    "``\noverride run-guard why\nadhoc\n``",
     "override run-guard <reason>` in their next message; it lifts this deny once",
     "adhoc` in their next message; never write the marker yourself.",
 ]

@@ -104,9 +104,14 @@ fn override_at(line: &str) -> Option<(String, String)> {
 fn quoted(text: &str) -> Vec<Range<usize>> {
     let mut spans = Vec::new();
     let mut unclosed = Vec::new();
+    let mut open_ticks = Vec::new();
     let mut from = 0;
     while let Some(next) = text[from..].chars().next() {
-        match fence(text, from).or_else(|| pair(text, from, next, &mut unclosed)) {
+        let span = fence(text, from).or_else(|| match next {
+            '`' => Some(ticks(text, from, &mut open_ticks)),
+            _ => pair(text, from, next, &mut unclosed),
+        });
+        match span {
             Some(span) => {
                 from = span.end;
                 spans.push(span);
@@ -122,24 +127,51 @@ fn opens_its_line(text: &str, at: usize) -> bool {
     lead.take_while(|&c| c != '\n').all(char::is_whitespace)
 }
 
+fn run_of(text: &str, at: usize, mark: char) -> usize {
+    text[at..].len() - text[at..].trim_start_matches(mark).len()
+}
+
+fn closes(line: &str, mark: char, least: usize) -> bool {
+    let line = line.trim();
+    line.len() >= least && line.chars().all(|c| c == mark)
+}
+
 fn fence(text: &str, at: usize) -> Option<Range<usize>> {
-    let marker = ["```", "~~~"]
-        .into_iter()
-        .find(|marker| text[at..].starts_with(marker))?;
-    if !opens_its_line(text, at) {
+    let mark = text[at..].chars().next()?;
+    let length = run_of(text, at, mark);
+    if !matches!(mark, '`' | '~') || length < 3 || !opens_its_line(text, at) {
         return None;
     }
-    let inside = at + marker.len();
-    let mut closers = text[inside..]
-        .match_indices(marker)
-        .map(|(found, _)| inside + found);
-    let closer = closers.find(|&found| opens_its_line(text, found));
-    Some(at..closer.map_or(text.len(), |found| found + marker.len()))
+    let mut end = at;
+    for (number, line) in text[at..].split_inclusive('\n').enumerate() {
+        end += line.len();
+        if number > 0 && closes(line, mark, length) {
+            break;
+        }
+    }
+    Some(at..end)
+}
+
+fn ticks(text: &str, at: usize, unclosed: &mut Vec<usize>) -> Range<usize> {
+    let length = run_of(text, at, '`');
+    let mut from = at + length;
+    while !unclosed.contains(&length) {
+        let Some(found) = text[from..].find('`') else {
+            unclosed.push(length);
+            break;
+        };
+        let run = run_of(text, from + found, '`');
+        from += found + run;
+        if run == length {
+            return at..from;
+        }
+    }
+    at..at + length
 }
 
 fn pair(text: &str, at: usize, open: char, unclosed: &mut Vec<char>) -> Option<Range<usize>> {
     let close = match open {
-        '`' | '"' | '\'' => open,
+        '"' | '\'' => open,
         '“' => '”',
         '‘' => '’',
         _ => return None,

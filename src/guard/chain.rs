@@ -185,6 +185,7 @@ fn confirm_held(request: &Request, answers: &mut Answers) {
         Ok(unsure) => answers.warn(unsure.map(str::to_string).as_ref()),
         Err(fault) => {
             log::note("run-guard", &fault, "");
+            answers.warn(Some(&held::UNSAVED.to_string()));
         }
     }
 }
