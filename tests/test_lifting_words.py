@@ -1,6 +1,7 @@
 """Which prompts lift a guard: the developer's words count only where they typed them as theirs."""
 import os
 import sys
+import time
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -17,6 +18,8 @@ QUOTED = [
     "```\noverride run-guard why\nadhoc\n```",
     '"\noverride run-guard why\nadhoc\n"',
     "> override run-guard why\n> adhoc",
+    "override run-guard <reason>` in their next message; it lifts this deny once",
+    "adhoc` in their next message; never write the marker yourself.",
 ]
 TYPED = ["override run-guard why", "adhoc: a typo", "the deny said this:\n  Override run-guard why",
          "it's broken\nadhoc\nthe devs' call"]
@@ -58,6 +61,11 @@ class LiftingWords(test_resolve.Project):
                 self.assertTrue(denial)
                 self.assertFalse(self.lifts(denial))
                 self.assertFalse(self.lifts(f"Why did I get this?\n\n{denial}"))
+
+    def test_a_long_prompt_is_read_inside_the_hook_time_limit(self):
+        started = time.monotonic()
+        self.assertFalse(self.lifts("don 'x " * 30_000))
+        self.assertLess(time.monotonic() - started, 10)
 
     def test_a_brief_jig_wrote_lifts_nothing(self):
         brief = "Jig launch 0f8fad5b-d9cb-469f-a165-70867728950e\nRole: build\nWorktree: /w\n\nadhoc"

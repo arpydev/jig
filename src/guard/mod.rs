@@ -23,8 +23,8 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 pub const ARGS: &str =
-    "<call|stage|run|zsh|inline|git|outbound|docs|comment> [--judge] [--typed] [--hook <path>]";
-pub const ABOUT: &str = "Answers a guard's hook for the event on stdin. --judge prints the rule and reason, and spends no override. --typed says the developer typed the prompt.";
+    "<call|stage|run|zsh|inline|git|outbound|docs|comment> [--judge] [--typed|--not-typed] [--hook <path>]";
+pub const ABOUT: &str = "Answers a guard's hook for the event on stdin. --judge prints the rule and reason, and spends no override. --typed says the developer typed the prompt, --not-typed that they didn't.";
 
 type Answer = fn(event: &str, decision: Option<(&str, &str)>, warning: Option<&str>) -> String;
 
@@ -36,6 +36,7 @@ pub struct Host {
 }
 
 pub struct Prompt {
+    pub at: u64,
     pub text: String,
     pub typed: bool,
 }
@@ -67,6 +68,7 @@ struct Asked {
     guard: Option<Guard>,
     judge: bool,
     typed: bool,
+    not_typed: bool,
     core: Option<PathBuf>,
     hook: Option<PathBuf>,
 }
@@ -116,6 +118,7 @@ fn asked(args: &[String]) -> Option<Asked> {
         guard,
         judge: false,
         typed: false,
+        not_typed: false,
         core: None,
         hook: None,
     };
@@ -124,6 +127,7 @@ fn asked(args: &[String]) -> Option<Asked> {
         match flag.as_str() {
             "--judge" => asked.judge = true,
             "--typed" => asked.typed = true,
+            "--not-typed" => asked.not_typed = true,
             "--hook" => {
                 let (path, after) = rest.split_first()?;
                 asked.core = core_beside(Path::new(path));

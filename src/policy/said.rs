@@ -5,6 +5,13 @@ use std::sync::LazyLock;
 static ADHOC: LazyLock<Regex> = LazyLock::new(|| Regex::new("(?i)adhoc").unwrap());
 static OVERRIDE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)override[ \t]+`?([a-z][a-z0-9]*(?:-[a-z0-9]+)+)`?").unwrap());
+static ADHOC_FIRST: LazyLock<Regex> = LazyLock::new(|| first(&ADHOC));
+static OVERRIDE_FIRST: LazyLock<Regex> = LazyLock::new(|| first(&OVERRIDE));
+const PLACEHOLDER: &str = "<reason>";
+
+fn first(word: &Regex) -> Regex {
+    Regex::new(&format!(r"\A(?:{})", word.as_str())).unwrap()
+}
 
 fn in_a_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || c == '-'
@@ -65,32 +72,41 @@ pub fn lifting(text: &str) -> Lifting {
     for line in text.split_inclusive('\n') {
         let start = from + line.len() - line.trim_start().len();
         from += line.len();
-        if line.trim().is_empty() || quoted.iter().any(|span| span.contains(&start)) {
+        if line.trim().is_empty() || inside(&quoted, start) {
             continue;
         }
-        found.adhoc |= ADHOC
-            .find_at(text, start)
-            .is_some_and(|word| word.start() == start && stands_alone(text, start, word.end()));
-        found.overrides.extend(override_at(text, start));
+        found.adhoc |= adhoc_at(&text[start..]);
+        found.overrides.extend(override_at(&text[start..]));
     }
     found
 }
 
-fn override_at(text: &str, start: usize) -> Option<(String, String)> {
-    let asked = OVERRIDE.captures_at(text, start)?;
-    let all = asked.get(0)?;
-    if all.start() != start || !stands_alone(text, start, all.end()) {
+fn inside(spans: &[Range<usize>], at: usize) -> bool {
+    let next = spans.partition_point(|span| span.end <= at);
+    spans.get(next).is_some_and(|span| span.start <= at)
+}
+
+fn adhoc_at(line: &str) -> bool {
+    ADHOC_FIRST.find(line).is_some_and(|word| {
+        stands_alone(line, 0, word.end()) && !line[word.end()..].starts_with('`')
+    })
+}
+
+fn override_at(line: &str) -> Option<(String, String)> {
+    let asked = OVERRIDE_FIRST.captures(line)?;
+    if !stands_alone(line, 0, asked.get(0)?.end()) {
         return None;
     }
-    let (guard, reason, _) = request(text, &asked);
-    Some((guard, reason))
+    let (guard, reason, _) = request(line, &asked);
+    (!reason.starts_with(PLACEHOLDER)).then_some((guard, reason))
 }
 
 fn quoted(text: &str) -> Vec<Range<usize>> {
     let mut spans = Vec::new();
+    let mut unclosed = Vec::new();
     let mut from = 0;
     while let Some(next) = text[from..].chars().next() {
-        match fence(text, from).or_else(|| pair(text, from, next)) {
+        match fence(text, from).or_else(|| pair(text, from, next, &mut unclosed)) {
             Some(span) => {
                 from = span.end;
                 spans.push(span);
@@ -102,8 +118,8 @@ fn quoted(text: &str) -> Vec<Range<usize>> {
 }
 
 fn opens_its_line(text: &str, at: usize) -> bool {
-    let lead = text[..at].rsplit('\n').next().unwrap_or_default();
-    lead.trim().is_empty()
+    let lead = text[..at].chars().rev();
+    lead.take_while(|&c| c != '\n').all(char::is_whitespace)
 }
 
 fn fence(text: &str, at: usize) -> Option<Range<usize>> {
@@ -121,7 +137,7 @@ fn fence(text: &str, at: usize) -> Option<Range<usize>> {
     Some(at..closer.map_or(text.len(), |found| found + marker.len()))
 }
 
-fn pair(text: &str, at: usize, open: char) -> Option<Range<usize>> {
+fn pair(text: &str, at: usize, open: char, unclosed: &mut Vec<char>) -> Option<Range<usize>> {
     let close = match open {
         '`' | '"' | '\'' => open,
         '“' => '”',
@@ -130,15 +146,18 @@ fn pair(text: &str, at: usize, open: char) -> Option<Range<usize>> {
     };
     let apostrophe = matches!(open, '\'' | '‘');
     let joins = |next: Option<char>| apostrophe && next.is_some_and(char::is_alphanumeric);
-    if joins(text[..at].chars().next_back()) {
+    if unclosed.contains(&close) || joins(text[..at].chars().next_back()) {
         return None;
     }
     let inside = at + open.len_utf8();
     let mut ends = text[inside..]
         .match_indices(close)
         .map(|(found, _)| inside + found + close.len_utf8());
-    let end = ends.find(|&end| !joins(text[end..].chars().next()))?;
-    Some(at..end)
+    let end = ends.find(|&end| !joins(text[end..].chars().next()));
+    if end.is_none() {
+        unclosed.push(close);
+    }
+    Some(at..end?)
 }
 
 #[cfg(test)]

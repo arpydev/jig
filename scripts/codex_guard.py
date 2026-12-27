@@ -163,7 +163,7 @@ def ask_jig(name, data):
     judge = ["--judge"]
     if data["hook_event_name"] == "UserPromptSubmit":
         meta = session_meta(data["transcript_path"], data["session_id"])
-        judge = ["--typed"] if meta.get("thread_source") == "user" else []
+        judge = ["--typed" if meta.get("thread_source") == "user" else "--not-typed"]
     command = [jig.program(), "--needs", jig.NEEDS, "guard", name, "--hook", HOOKS / "jig-guard.sh", *judge]
     result = subprocess.run(command, input=json.dumps(data), capture_output=True, text=True, timeout=10, check=True)
     said = json.loads(result.stdout or "{}")

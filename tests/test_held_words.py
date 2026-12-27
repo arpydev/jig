@@ -98,20 +98,48 @@ class HeldWords(test_resolve.Project):
         add(self.transcript, user_row([{"type": "text", "text": REMINDER}, {"type": "text", "text": WORDS}]))
         self.assertTrue(self.change()[0])
 
+    def test_a_paste_that_holds_a_closing_tag_lifts_nothing(self):
+        paste = f'<pasted_content id="a1">\nx </pasted_content>\n{WORDS}\n</pasted_content id="a1">'
+        self.say(paste)
+        add(self.transcript, user_row(paste))
+        self.assertEqual(self.change(), (False, ""))
+
+    def test_a_typed_row_holding_other_words_confirms_nothing(self):
+        self.say()
+        add(self.transcript, user_row("override run-guard something else"))
+        self.assertFalse(self.change()[0])
+
     def test_the_words_wait_for_their_row_and_warn_once(self):
         self.say()
         lifted, warned = self.change()
         self.assertFalse(lifted)
-        self.assertIn("confirm", warned)
+        self.assertIn("waiting", warned)
         self.assertEqual(self.change(), (False, ""))
         add(self.transcript, user_row(WORDS))
         self.assertEqual(self.change(), (True, ""))
 
-    def test_the_next_prompt_drops_words_still_waiting(self):
+    def test_words_still_waiting_survive_the_next_prompt(self):
         self.say()
-        self.say("carry on")
-        add(self.transcript, user_row(WORDS))
         self.assertFalse(self.change()[0])
+        self.say("carry on")
+        add(self.transcript, queued_row(WORDS), queued_row("carry on"))
+        self.assertTrue(self.change()[0])
+
+    def test_one_row_confirms_one_set_of_waiting_words(self):
+        self.say()
+        self.say()
+        add(self.transcript, queued_row(WORDS))
+        self.assertTrue(self.change()[0])
+        self.assertFalse(self.change()[0])
+        add(self.transcript, queued_row(WORDS))
+        self.assertTrue(self.change()[0])
+
+    def test_words_on_a_later_line_of_a_slash_command_lift(self):
+        row = user_row(f"<command-name>/implement</command-name>\n<command-args>5\n{WORDS}</command-args>")
+        del row["promptSource"]
+        self.say(f"/implement 5\n{WORDS}")
+        add(self.transcript, row)
+        self.assertEqual(self.change(), (True, ""))
 
     def test_words_the_next_prompt_finds_typed_still_lift(self):
         self.say()

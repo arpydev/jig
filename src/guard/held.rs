@@ -6,15 +6,13 @@ use std::fs;
 use std::path::Path;
 
 const FIELD: &str = "unconfirmed";
+const MOST: usize = 5;
 const UNSURE: &str =
     "Jig: the words that lift a guard weren't taken, as jig couldn't confirm you typed them.";
-
-#[derive(Clone, Copy)]
-enum Author {
-    Developer,
-    Other,
-    NotYet,
-}
+const WAITING: &str =
+    "Jig: the words that lift a guard are waiting until jig can confirm from the transcript that you typed them.";
+const NOT_YOURS: &str =
+    "Jig: the words that lift a guard weren't taken, as you didn't start this thread.";
 
 fn words_of(held: &Value) -> Lifting {
     let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
@@ -42,6 +40,17 @@ fn release(marker: &mut Map<String, Value>, said: &Lifting) {
     }
 }
 
+enum Author {
+    Developer(u64),
+    Other(Option<u64>),
+    NotYet,
+}
+
+fn spent(held: &Value, at: u64) -> bool {
+    let used = held["spent"].as_array().into_iter().flatten();
+    used.into_iter().any(|row| row.as_u64() == Some(at))
+}
+
 fn author(request: &Request, held: &Value) -> Author {
     let path = Path::new(held["transcript"].as_str().unwrap_or_default());
     let after = held["after"].as_u64().unwrap_or_default();
@@ -49,46 +58,104 @@ fn author(request: &Request, held: &Value) -> Author {
         Ok(rows) => rows,
         Err(fault) => {
             log::note("run-guard", &fault, "");
-            return Author::Other;
+            return Author::Other(None);
         }
     };
     let said = words_of(held);
-    let mut found = Author::NotYet;
-    for row in rows.iter().filter(|row| policy::lifting(&row.text) == said) {
-        if row.typed {
-            return Author::Developer;
-        }
-        found = Author::Other;
+    let mut same = rows
+        .iter()
+        .filter(|row| !spent(held, row.at) && policy::lifting(&row.text) == said)
+        .peekable();
+    let first = same.peek().map(|row| row.at);
+    match same.find(|row| row.typed) {
+        Some(row) => Author::Developer(row.at),
+        None => first.map_or(Author::NotYet, |at| Author::Other(Some(at))),
     }
-    found
 }
 
-fn settle(marker: &mut Map<String, Value>, held: &Value, by: Author) -> bool {
-    if marker.get(FIELD) != Some(held) {
-        return false;
-    }
-    let warned = held["warned"] == true;
-    match by {
-        Author::Developer => release(marker, &words_of(held)),
-        Author::Other => {}
-        Author::NotYet => {
-            marker[FIELD]["warned"] = true.into();
-            return !warned;
+#[derive(Default)]
+struct Judged {
+    waiting: Vec<Value>,
+    released: Vec<Lifting>,
+    refused: bool,
+    late: bool,
+}
+
+fn spend(waiting: &mut [Value], transcript: &Value, at: u64) {
+    for held in waiting
+        .iter_mut()
+        .filter(|held| held["transcript"] == *transcript)
+    {
+        if let Some(used) = held["spent"].as_array_mut() {
+            used.push(at.into());
         }
     }
-    marker.remove(FIELD);
-    matches!(by, Author::Other) && !warned
+}
+
+fn judge(request: &Request, mut waiting: Vec<Value>) -> Judged {
+    let mut judged = Judged::default();
+    while !waiting.is_empty() {
+        let mut held = waiting.remove(0);
+        let unwarned = held["warned"] != true;
+        let at = match author(request, &held) {
+            Author::Developer(at) => {
+                judged.released.push(words_of(&held));
+                Some(at)
+            }
+            Author::Other(at) => {
+                judged.refused |= unwarned;
+                at
+            }
+            Author::NotYet => {
+                judged.late |= unwarned;
+                held["warned"] = true.into();
+                judged.waiting.push(held.clone());
+                None
+            }
+        };
+        if let Some(at) = at {
+            spend(&mut waiting, &held["transcript"], at);
+            spend(&mut judged.waiting, &held["transcript"], at);
+        }
+    }
+    judged
+}
+
+fn waiting_in(marker: &Map<String, Value>) -> Vec<Value> {
+    let held = marker.get(FIELD).and_then(Value::as_array);
+    let held = held.into_iter().flatten();
+    held.filter(|held| held.is_object()).cloned().collect()
+}
+
+fn keep(marker: &mut Map<String, Value>, waiting: Vec<Value>) {
+    if waiting.is_empty() {
+        marker.remove(FIELD);
+    } else {
+        marker.insert(FIELD.into(), waiting.into());
+    }
 }
 
 pub fn confirm(request: &Request, session: &str) -> Result<Option<&'static str>, Fault> {
-    let saved = marker::saved(session);
-    let Some(held) = saved.get(FIELD).filter(|held| held.is_object()) else {
+    let found = waiting_in(&marker::saved(session));
+    if found.is_empty() {
         return Ok(None);
-    };
-    let by = author(request, held);
-    let mut warn = false;
-    marker::update(session, |marker| warn = settle(marker, held, by))?;
-    Ok(warn.then_some(UNSURE))
+    }
+    let judged = judge(request, found.clone());
+    let mut warning = None;
+    marker::update(session, |marker| {
+        if waiting_in(marker) != found {
+            return;
+        }
+        for said in &judged.released {
+            release(marker, said);
+        }
+        keep(marker, judged.waiting);
+        warning = judged
+            .refused
+            .then_some(UNSURE)
+            .or(judged.late.then_some(WAITING));
+    })?;
+    Ok(warning)
 }
 
 fn waiting(request: &Request, said: &Lifting) -> Value {
@@ -96,28 +163,35 @@ fn waiting(request: &Request, said: &Lifting) -> Value {
         .as_str()
         .unwrap_or_default();
     let after = fs::metadata(transcript).map_or(0, |found| found.len());
-    json!({"transcript": transcript, "after": after, "adhoc": said.adhoc, "overrides": entries(said)})
+    json!({"transcript": transcript, "after": after, "spent": [], "adhoc": said.adhoc, "overrides": entries(said)})
 }
 
-pub fn hold(request: &Request, session: &str) -> Result<(), Fault> {
+fn add(request: &Request, marker: &mut Map<String, Value>, said: &Lifting) {
+    let mut held = waiting_in(marker);
+    held.push(waiting(request, said));
+    held.drain(..held.len().saturating_sub(MOST));
+    keep(marker, held);
+}
+
+pub fn hold(request: &Request, session: &str) -> Result<Option<&'static str>, Fault> {
     let prompt = request.event["prompt"].as_str().unwrap_or_default();
     let said = if wrote_brief(prompt) {
         Lifting::default()
     } else {
         policy::lifting(&(request.host.own)(prompt))
     };
-    let lifts = said != Lifting::default();
-    if !lifts && !marker::saved(session).contains_key(FIELD) {
-        return Ok(());
+    if said == Lifting::default() {
+        return Ok(None);
+    }
+    if request.asked.not_typed {
+        return Ok(Some(NOT_YOURS));
     }
     marker::update(session, |marker| {
-        marker.remove(FIELD);
-        match lifts {
-            true if request.asked.typed => release(marker, &said),
-            true => {
-                marker.insert(FIELD.into(), waiting(request, &said));
-            }
-            false => {}
+        if request.asked.typed {
+            release(marker, &said);
+        } else {
+            add(request, marker, &said);
         }
-    })
+    })?;
+    Ok(None)
 }

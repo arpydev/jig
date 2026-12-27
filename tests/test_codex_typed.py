@@ -14,11 +14,12 @@ class CodexTyped(test_codex_guard.GuardBase):
     def lifts(self, thread_source):
         meta = {"id": "parent", "source": "cli", "thread_source": thread_source}
         self.transcript.write_text(json.dumps({"type": "session_meta", "payload": meta}) + "\n")
-        self.call(event="UserPromptSubmit", prompt="adhoc")
+        self.said = self.answer(event="UserPromptSubmit", prompt="adhoc").get("systemMessage", "")
         return self.call(CHANGE, "apply_patch") == {}
 
     def test_an_agent_created_thread_lifts_nothing(self):
         self.assertFalse(self.lifts("agent_created_thread"))
+        self.assertIn("weren't taken", self.said)
         self.assertTrue(self.lifts("user"))
 
 

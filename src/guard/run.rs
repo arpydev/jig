@@ -169,7 +169,8 @@ fn on_prompt(mut judged: Judged, session: &str) -> Result<Verdict, Fault> {
     let prompt = judged.request.event["prompt"].as_str().unwrap_or_default();
     let unsure = held::confirm(judged.request, session)?;
     judged.warnings.extend(unsure.map(str::to_string));
-    held::hold(judged.request, session)?;
+    let refused = held::hold(judged.request, session)?;
+    judged.warnings.extend(refused.map(str::to_string));
     let found = project(&judged.request.folder)?;
     judged.warnings.extend(found.warning);
     if let Some(settings) = found.settings {
