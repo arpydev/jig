@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE (throwaway): three looks for jig ui</title>
+<!-- PROTOTYPE, throwaway. Three looks for the jig ui page (ticket 187), switchable with ?variant=A|B|C
+     and ?theme=light|dark. All content is made up. Delete once a look is picked. -->
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;text-align:left}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3{font-size:inherit}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+/* ---------- state and kind colours, shared so only the look differs ---------- */
+:root[data-theme=light]{
+  --st-session:#0b57d0;--st-session-bg:#e3edff;--st-waiting:#8a4b00;--st-waiting-bg:#ffefd2;
+  --st-ready:#146c2e;--st-ready-bg:#dcf4e1;--st-finished:#4a5160;--st-finished-bg:#e8eaee;
+  --st-unknown:#a1185a;--st-unknown-bg:#fde5f0;
+  --k-feature:#6b2fbf;--k-fix:#b3261e;--k-refactor:#00696d;--k-docs:#745b00;--k-chore:#55606e;
+  color-scheme:light}
+:root[data-theme=dark]{
+  --st-session:#a8c7ff;--st-session-bg:#12315f;--st-waiting:#ffc876;--st-waiting-bg:#4a2c05;
+  --st-ready:#8fdc9f;--st-ready-bg:#0f3d1d;--st-finished:#c3c8d2;--st-finished-bg:#2e333d;
+  --st-unknown:#ffafd2;--st-unknown-bg:#57133a;
+  --k-feature:#d3b4ff;--k-fix:#ffb4ab;--k-refactor:#6fdce1;--k-docs:#e9c95b;--k-chore:#bdc7d6;
+  color-scheme:dark}
+.st{color:var(--c);background:var(--b)}
+.session{--c:var(--st-session);--b:var(--st-session-bg)}
+.waiting{--c:var(--st-waiting);--b:var(--st-waiting-bg)}
+.ready{--c:var(--st-ready);--b:var(--st-ready-bg)}
+.finished{--c:var(--st-finished);--b:var(--st-finished-bg)}
+.unknown{--c:var(--st-unknown);--b:var(--st-unknown-bg)}
+.kind{color:var(--c);border:1px solid currentColor}
+.feature{--c:var(--k-feature)}.fix{--c:var(--k-fix)}.refactor{--c:var(--k-refactor)}.docs{--c:var(--k-docs)}.chore{--c:var(--k-chore)}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;white-space:nowrap;padding:1px 8px}
+.st.badge{border-radius:99px}
+.kind.badge{border-radius:4px;font-weight:500}
+
+/* ---------- A: console ---------- */
+[data-v=A]{--bg:#f7f8fa;--panel:#fff;--line:#dde1e8;--text:#171b22;--muted:#565e6d;--accent:#3550c8;--sel:#eceffc;
+  font:13px/1.5 system-ui,sans-serif}
+[data-theme=dark] [data-v=A],[data-theme=dark][data-v=A]{--bg:#0e1116;--panel:#151a22;--line:#2a313d;--text:#e4e8ef;--muted:#9aa4b5;--accent:#9db1ff;--sel:#1e2740}
+.A{display:grid;grid-template-columns:300px 1fr 250px;height:100vh}
+.A>*{overflow:auto;background:var(--panel)}
+.A nav{border-right:1px solid var(--line)}
+.A header{padding:12px 14px;border-bottom:1px solid var(--line);font-family:ui-monospace,monospace;font-weight:700}
+.A h2{padding:14px 14px 4px;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+.A li{list-style:none}
+.A .row{display:block;width:100%;padding:8px 14px;border-left:3px solid var(--c)}
+.A .row[aria-current]{background:var(--sel)}
+.A .row b{display:block;font-weight:600}
+.A .meta{display:flex;gap:6px;margin-top:4px;align-items:center;color:var(--muted)}
+.A main{background:var(--bg);display:flex;flex-direction:column}
+.A .top{padding:10px 20px;border-bottom:1px solid var(--line);background:var(--panel);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.A .log{flex:1;overflow:auto;padding:16px 20px 70px}
+.A .msg{display:grid;grid-template-columns:64px 1fr;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.A .who{font-family:ui-monospace,monospace;color:var(--muted)}
+.A .tool{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);padding:4px 0 4px 76px}
+.A form{display:flex;gap:8px;padding:10px 20px 64px;border-top:1px solid var(--line);background:var(--panel)}
+.A input{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+.A .send{background:var(--accent);color:var(--panel);border-radius:6px;padding:7px 16px;font-weight:600}
+.A .meta{flex-wrap:wrap}
+.A .tree>li{border-top:1px solid var(--line)}
+.A .tree ul{margin:0 0 6px 18px;border-left:1px solid var(--line)}
+.A .kid{border-left:0;padding:5px 10px;position:relative}
+.A .kid::before{content:"";position:absolute;left:0;top:16px;width:8px;border-top:1px solid var(--line)}
+.A aside{border-left:1px solid var(--line);padding:14px}
+.A dt{color:var(--muted);font-size:11px;text-transform:uppercase;margin-top:14px}
+
+/* ---------- B: board ---------- */
+[data-v=B]{--bg:#eef0fb;--panel:#fff;--line:#d6d9ee;--text:#1b1b35;--muted:#53536f;--accent:#5b34d6;
+  font:14px/1.5 ui-rounded,"Nunito","Segoe UI",system-ui,sans-serif}
+[data-theme=dark][data-v=B]{--bg:#12121f;--panel:#1d1d31;--line:#34344f;--text:#ececfa;--muted:#aaaac8;--accent:#b7a2ff}
+.B{min-height:100vh;padding:0 24px 80px}
+.B header{display:flex;align-items:baseline;gap:14px;padding:22px 0 18px}
+.B h1{font-size:26px;font-weight:800;letter-spacing:-.02em}
+.B .cols{display:grid;grid-template-columns:repeat(5,minmax(190px,1fr));gap:14px;overflow-x:auto;padding-bottom:6px}
+.B section{background:var(--panel);border-radius:18px;overflow:hidden;align-self:start}
+.B section h2{background:var(--b);color:var(--c);padding:12px 16px;font-weight:800;display:flex;justify-content:space-between}
+.B ul{list-style:none;padding:8px;display:grid;gap:8px}
+.B .card{display:block;width:100%;border:2px solid var(--line);border-radius:14px;padding:12px}
+.B .card[aria-expanded=true]{border-color:var(--accent)}
+.B .card b{display:block;margin:6px 0 2px}
+.B .card small{color:var(--muted)}
+.B .drawer{margin-top:18px;background:var(--panel);border-radius:22px;padding:20px;max-width:860px;margin-inline:auto}
+.B .drawer h2{font-size:18px;font-weight:800;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.B .msg{max-width:75%;padding:10px 16px;border-radius:18px;background:var(--bg);margin:8px 0}
+.B .msg.you{margin-left:auto;background:var(--accent);color:var(--panel)}
+.B .who{font-weight:800;font-size:12px}
+.B .tool{color:var(--muted);font-size:12px;margin:4px 16px}
+.B form{display:flex;gap:8px;margin-top:14px}
+.B input{flex:1;border:2px solid var(--line);background:transparent;border-radius:99px;padding:9px 18px}
+.B .send{background:var(--accent);color:var(--panel);border-radius:99px;padding:9px 22px;font-weight:800}
+
+/* ---------- C: journal ---------- */
+[data-v=C]{--bg:#faf6ee;--panel:#fffdf8;--line:#d9cfbc;--text:#221d14;--muted:#655b4a;--accent:#9a3b0c;
+  font:15px/1.6 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
+[data-theme=dark][data-v=C]{--bg:#17140f;--panel:#1f1b15;--line:#433b2d;--text:#efe8da;--muted:#b4a890;--accent:#ff9d66}
+.C{max-width:900px;margin:0 auto;padding:0 24px 80px}
+.C header{display:flex;justify-content:space-between;align-items:baseline;border-bottom:3px double var(--text);padding:26px 0 8px}
+.C h1{font-size:34px;font-weight:400;font-style:italic}
+.C .tally{display:flex;gap:18px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid var(--line);list-style:none}
+.C .wrap{overflow-x:auto}
+.C table{width:100%;border-collapse:collapse}
+.C th{text-align:left;font-weight:400;font-style:italic;color:var(--muted);padding:10px 8px 4px;font-size:13px}
+.C td{padding:7px 8px;border-top:1px solid var(--line);vertical-align:middle}
+.C tr[aria-current] td{background:var(--panel)}
+.C td button{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line)}
+.C .badge{font-family:system-ui,sans-serif}
+.C .st.badge,.C .kind.badge{border-radius:2px}
+.C article{margin-top:34px}
+.C article h2{font-size:24px;font-weight:400;border-bottom:1px solid var(--text);padding-bottom:6px;margin-bottom:8px}
+.C .msg{display:grid;grid-template-columns:110px 1fr;gap:18px;padding:12px 0}
+.C .who{font-style:italic;color:var(--muted);text-align:right}
+.C .you p{border-left:3px solid var(--accent);padding-left:12px}
+.C .tool{margin-left:128px;font:12px ui-monospace,monospace;color:var(--muted)}
+.C form{display:flex;gap:12px;margin:16px 0 0 128px}
+.C input{flex:1;background:transparent;border:0;border-bottom:1px solid var(--text);padding:6px 0;font-style:italic}
+.C .send{border:1px solid var(--text);padding:6px 20px}
+input::placeholder{color:var(--muted);opacity:1}
+
+body{background:var(--bg);color:var(--text)}
+
+/* ---------- prototype switcher (not part of any design) ---------- */
+.switch{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:4px;align-items:center;
+  background:#000;color:#fff;border:2px solid #ff0;border-radius:99px;padding:5px 10px;font:600 13px system-ui,sans-serif;white-space:nowrap;z-index:9}
+.switch button{padding:2px 10px;color:#fff}
+
+@media (max-width:860px){
+  .A{display:block;height:auto}.A nav,.A aside{border:0}
+  .B .cols{grid-template-columns:1fr}.B .msg{max-width:100%}
+  .C .msg{grid-template-columns:1fr;gap:0}.C .who{text-align:left}.C .tool,.C form{margin-left:0}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="switch" role="toolbar" aria-label="Prototype switcher">
+  <button id="prev" aria-label="Previous look">&#8592;</button>
+  <span id="label" role="status"></span>
+  <button id="next" aria-label="Next look">&#8594;</button>
+  <button id="theme"></button>
+</div>
+<script>
+const NAMES={A:'Console',B:'Board',C:'Journal'};
+const STATES={session:['In session','●'],waiting:['Waiting','◆'],ready:['Ready','▶'],finished:['Finished','✓'],unknown:['Unknown','?']};
+const RUNS=[
+ [214,'Add CSV export to the report page','feature','session','build','2 min ago'],
+ [209,'Fix the date shown a day early in history','fix','session','verify','just now'],
+ [211,'Split the settings reader into its own module','refactor','waiting','plan','14 min ago'],
+ [217,'Rewrite the install section of the guide','docs','waiting','grill','1 h ago'],
+ [205,'Retry a failed download once','fix','ready','review','3 h ago'],
+ [219,'Bump the lint rules and clear warnings','chore','ready','build','yesterday'],
+ [198,'Let a run be renamed','feature','finished','retro','2 days ago'],
+ [196,'Remove the unused cache folder','chore','finished','retro','4 days ago'],
+ [187,'Import runs left by an older version','feature','unknown','build','6 days ago']];
+const CHAT=[
+ ['jig','The plan has three rows: an export function, a button on the report page, and tests for both. I have started with the function.'],
+ ['tool','Read src/report/table.rs'],
+ ['tool','Ran scripts/check.sh: 212 passed, 1 failed'],
+ ['jig','One test fails: a cell that contains a comma is not quoted. I will quote cells that need it rather than all of them.'],
+ ['you','Quote all of them. It is simpler and spreadsheets accept it.'],
+ ['jig','Done. Every cell is quoted and the tests pass. Next is the button: should it sit beside the date filter or in the page menu?']];
+
+const st=s=>`<span class="badge st ${s}"><span aria-hidden="true">${STATES[s][1]}</span>${STATES[s][0]}</span>`;
+const kd=k=>`<span class="badge kind ${k}">${k}</span>`;
+const form=()=>`<form onsubmit="event.preventDefault()"><label class="sr" for="say">Message</label><input id="say" placeholder="Reply to this run"><button class="send">Send</button></form>`;
+const chat=()=>CHAT.map(([w,t])=>w==='tool'?`<div class="tool">↳ ${t}</div>`:`<div class="msg ${w}"><span class="who">${w}</span><p>${t}</p></div>`).join('');
+let sel=214;
+const run=()=>RUNS.find(r=>r[0]===sel);
+
+const USE={214:['182k','41m'],209:['96k','18m'],211:['64k','12m'],217:['21k','6m'],205:['240k','1h 12m'],219:['38k','9m'],198:['310k','2h 4m'],196:['27k','5m'],187:['—','—']};
+const KIDS={214:[['Build: export function','session','74k','16m'],['Explore: report code','finished','31k','3m'],['Review: standards','ready','—','—']],
+ 209:[['Verify: history page','session','22k','4m']],
+ 211:[['Plan: settings reader','waiting','18k','5m']],
+ 205:[['Build: retry','finished','120k','38m'],['Review: correctness','ready','—','—']],
+ 198:[['Build: rename','finished','168k','1h 9m'],['Review','finished','52k','11m']]};
+let child=null;
+const usage=(tokens,time)=>`<span><span class="sr">Tokens </span>${tokens} tok</span><span><span class="sr">Run time </span>${time}</span>`;
+
+const VIEWS={
+A(){const [id,title,kind,state,phase,when]=run(),kids=KIDS[id]||[];
+ const c=child===null?null:kids[child];
+ const shown=c?c[1]:state,use=c?[c[2],c[3]]:USE[id];
+ return `<div class="A"><nav aria-label="Sessions"><header>jig / sample-app</header><ul class="tree">${RUNS.map(r=>`<li><button class="row ${r[3]}" data-run="${r[0]}" ${r[0]===sel&&!c?'aria-current="true"':''}><b>#${r[0]} ${r[1]}</b><span class="meta">${st(r[3])}${kd(r[2])}</span><span class="meta">${usage(...USE[r[0]])}</span></button>${KIDS[r[0]]?`<ul>${KIDS[r[0]].map((k,i)=>`<li><button class="row kid ${k[1]}" data-run="${r[0]}" data-child="${i}" ${r[0]===sel&&child===i?'aria-current="true"':''}><span>${k[0]}</span><span class="meta">${st(k[1])}${usage(k[2],k[3])}</span></button></li>`).join('')}</ul>`:''}</li>`).join('')}</ul></nav>
+ <main><div class="top">${st(shown)}${kd(kind)}<h1>#${id} ${c?c[0]:title}</h1></div><div class="log">${chat()}</div>${form()}</main>
+ <aside aria-label="Session details"><dl><dt>State</dt><dd>${st(shown)}</dd><dt>Kind</dt><dd>${kd(kind)}</dd><dt>Tokens</dt><dd>${use[0]}</dd><dt>Run time</dt><dd>${use[1]}</dd><dt>Phase</dt><dd>${phase}</dd><dt>Branch</dt><dd><code>run/${id}</code></dd><dt>Last activity</dt><dd>${when}</dd></dl></aside></div>`},
+B(){const [id,title,kind,state]=run();
+ return `<div class="B"><header><h1>sample-app</h1><span>${RUNS.length} runs</span></header><main><div class="cols">${Object.keys(STATES).map(s=>{const rs=RUNS.filter(r=>r[3]===s);return `<section class="${s}" aria-labelledby="h-${s}"><h2 id="h-${s}"><span><span aria-hidden="true">${STATES[s][1]}</span> ${STATES[s][0]}</span><span>${rs.length}</span></h2><ul>${rs.map(r=>`<li><button class="card" data-run="${r[0]}" aria-expanded="${r[0]===sel}">${kd(r[2])}<b>${r[1]}</b><small>#${r[0]} · ${r[4]} · ${r[5]}</small></button></li>`).join('')}</ul></section>`}).join('')}</div>
+ <div class="drawer"><h2>${st(state)}${kd(kind)} #${id} ${title}</h2>${chat()}${form()}</div></main></div>`},
+C(){const [id,title,kind,state]=run();
+ return `<div class="C"><header><h1>The runs</h1><span>sample-app</span></header><ul class="tally" aria-label="Runs by state">${Object.keys(STATES).map(s=>`<li>${st(s)} ${RUNS.filter(r=>r[3]===s).length}</li>`).join('')}</ul>
+ <main><div class="wrap"><table><thead><tr><th scope="col">State</th><th scope="col">No.</th><th scope="col">Run</th><th scope="col">Kind</th><th scope="col">Phase</th><th scope="col">Last seen</th></tr></thead><tbody>${RUNS.map(r=>`<tr ${r[0]===sel?'aria-current="true"':''}><td>${st(r[3])}</td><td>${r[0]}</td><td><button data-run="${r[0]}">${r[1]}</button></td><td>${kd(r[2])}</td><td>${r[4]}</td><td>${r[5]}</td></tr>`).join('')}</tbody></table></div>
+ <article><h2>#${id}, ${title}</h2><p>${st(state)} ${kd(kind)}</p>${chat()}${form()}</article></main></div>`}};
+
+const q=new URLSearchParams(location.search);
+let v=VIEWS[q.get('variant')]?q.get('variant'):'A';
+let theme=q.get('theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+function draw(){
+  document.documentElement.dataset.theme=theme;document.documentElement.dataset.v=v;
+  document.getElementById('app').innerHTML=VIEWS[v]();
+  document.getElementById('label').textContent=`${v}: ${NAMES[v]}`;
+  document.getElementById('theme').textContent=theme==='dark'?'Light':'Dark';
+  history.replaceState(null,'',`?variant=${v}&theme=${theme}`);
+}
+const step=d=>{const k=Object.keys(VIEWS);v=k[(k.indexOf(v)+d+k.length)%k.length];draw();scrollTo(0,0)};
+document.getElementById('prev').onclick=()=>step(-1);
+document.getElementById('next').onclick=()=>step(1);
+document.getElementById('theme').onclick=()=>{theme=theme==='dark'?'light':'dark';draw()};
+addEventListener('keydown',e=>{if(e.target.matches('input'))return;if(e.key==='ArrowLeft')step(-1);if(e.key==='ArrowRight')step(1)});
+document.getElementById('app').onclick=e=>{const b=e.target.closest('[data-run]');if(!b)return;sel=+b.dataset.run;child=b.dataset.child===undefined?null:+b.dataset.child;draw();document.querySelector(child===null?`[data-run="${sel}"]`:`[data-run="${sel}"][data-child="${child}"]`).focus()};
+draw();
+</script>
+</body>
+</html>
