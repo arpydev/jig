@@ -74,6 +74,12 @@ struct Asked {
     hook: Option<PathBuf>,
 }
 
+impl Asked {
+    fn by_codex(&self) -> bool {
+        self.judge || self.typed || self.not_typed
+    }
+}
+
 #[derive(Default)]
 struct Verdict {
     denials: Vec<Denial>,
@@ -222,7 +228,7 @@ fn answered(host: &Host, cwd: &Path, asked: Asked) -> Result<String, Fault> {
 
 pub fn run(host: &Host, cwd: &Path, args: &[String]) -> Outcome {
     let asked = asked(args).ok_or(Failure::Usage)?;
-    let judge = asked.judge;
+    let (judge, by_codex) = (asked.judge, asked.by_codex());
     let guard = asked
         .guard
         .map_or_else(|| "call-guard".to_string(), Guard::name);
@@ -234,7 +240,9 @@ pub fn run(host: &Host, cwd: &Path, args: &[String]) -> Outcome {
         if judge {
             return Err(Failure::Stopped(1, line));
         }
-        denials::failed(None, &guard);
+        if !by_codex {
+            denials::failed(None, &guard);
+        }
         Ok(String::new())
     })
 }

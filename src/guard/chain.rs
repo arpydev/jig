@@ -150,7 +150,9 @@ fn settle(request: &Request, guard: Guard, answers: &mut Answers) -> Result<(), 
     for denial in &verdict.denials {
         let refused = refusal(request, guard, denial)?;
         let lifts = refused.is_none();
-        denials::denied(request.session(), &guard.name(), denial.rule, lifts);
+        if !request.asked.by_codex() {
+            denials::denied(request.session(), &guard.name(), denial.rule, lifts);
+        }
         if let Some(reason) = refused {
             answers.denials.push(reason);
             break;
@@ -203,7 +205,7 @@ pub fn answers(request: &Request, guards: &[Guard]) -> Answers {
         |guard, fault| {
             let line = log::note(&guard.name(), &fault, "");
             said.get_or_insert(line);
-            if !request.asked.judge {
+            if !request.asked.by_codex() {
                 denials::failed(request.session(), &guard.name());
             }
         },

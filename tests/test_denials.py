@@ -102,6 +102,20 @@ class Denials(test_resolve.Project):
         entry, = self.new_lines("git", self.bash("git push -f"))
         self.assertEqual(entry["run"], run)
 
+    def test_a_run_outside_the_markers_or_not_a_path_is_not_logged(self):
+        os.makedirs(os.path.join(self.home, "run-sessions"), exist_ok=True)
+        with open(os.path.join(self.home, "outside.json"), "w") as f:
+            json.dump({"run": "another file"}, f)
+        entry, = self.new_lines("git", self.event("Bash", {"command": "git push -f"}, session="../outside"))
+        self.assertEqual((entry["session"], entry["run"]), ("../outside", None))
+        self.mark(run=5)
+        entry, = self.new_lines("git", self.bash("git push -f"))
+        self.assertIsNone(entry["run"])
+
+    def test_a_failure_is_logged_under_the_guard_that_was_asked(self):
+        entry, = self.new_lines("call", "{")
+        self.assertEqual(self.brief(entry), ("call-guard", None, True, False))
+
     def test_a_guard_that_fails_to_answer_is_logged_as_failed(self):
         entry, = self.new_lines("git", self.event("Bash", {"command": 1}))
         self.assertEqual(self.brief(entry), ("git-guard", None, True, False))
@@ -154,6 +168,18 @@ class Denials(test_resolve.Project):
         self.raw("git", "{", "--judge")
         self.raw("git", self.event("Bash", {"command": 1}), "--judge")
         self.assertFalse(os.path.exists(self.folder))
+
+    def test_a_codex_prompt_writes_nothing(self):
+        os.makedirs(self.home, exist_ok=True)
+        with open(os.path.join(self.home, "run-sessions"), "w"):
+            pass
+        prompt = {"session_id": "s1", "cwd": self.root, "hook_event_name": "UserPromptSubmit", "prompt": "hello",
+                  "transcript_path": os.path.join(self.top, "none")}
+        for flag in ("--typed", "--not-typed"):
+            with self.subTest(flag=flag):
+                self.raw("run", prompt, flag)
+                self.raw("run", "{", flag)
+                self.assertFalse(os.path.exists(self.folder))
 
 
 if __name__ == "__main__":
