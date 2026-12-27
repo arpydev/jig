@@ -119,6 +119,38 @@ fn a_token_is_removed_from_a_message_a_command_and_a_result() {
 }
 
 #[test]
+fn each_recognised_form_of_secret_is_removed() {
+    let forms = [
+        ("npm_Zq9Zq9Zq9Zq9Zq9Zq9Zq9Zq9Zq9Zq9Zq9Zq9", "[removed]"),
+        (concat!("sk_", "live_Zq9Zq9Zq9Zq9Zq9Zq9Zq9Zq9"), "[removed]"),
+        (concat!("rk_", "test_Zq9Zq9Zq9Zq9Zq9Zq9Zq9Zq9"), "[removed]"),
+        (
+            "Authorization: token Zq9Zq9Zq9Zq9Zq9Zq9",
+            "Authorization: token [removed]",
+        ),
+        (
+            "\"authorization\": \"Basic dXNlcjpaUTlacTlacTk=\"",
+            "\"authorization\": \"Basic [removed]\"",
+        ),
+        (
+            "curl -s -u admin:Zq9Zq9 https://db.invalid",
+            "curl -s -u admin:[removed] https://db.invalid",
+        ),
+        (
+            "curl https://db.invalid \\\n  --user 'admin:Zq9 Zq9'",
+            "curl https://db.invalid \\\n  --user 'admin:[removed]'",
+        ),
+        ("curl -u \"admin:$PASS\" x", "curl -u \"admin:$PASS\" x"),
+        ("docker run -u 1000:1000 x", "docker run -u 1000:1000 x"),
+        ("a basic understanding", "a basic understanding"),
+    ];
+    for (said, expected) in forms {
+        let row = &saved(&[result("e1", said)])[0];
+        assert_eq!(row["text"], expected, "{said}");
+    }
+}
+
+#[test]
 fn a_token_the_cut_would_split_leaves_no_part_behind() {
     for before in [7_980, 7_990, 8_010, 11_990] {
         let text = format!("{} {} {}", "x".repeat(before), token(), "y".repeat(12_000));
