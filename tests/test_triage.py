@@ -7,6 +7,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from typed_rows import type_into  # noqa: E402
 import jig_binary  # noqa: E402
 from test_stage import GOOD_HANDOFF, StageBase  # noqa: E402
 from ticket_project import Tickets  # noqa: E402
@@ -82,9 +83,8 @@ class Triaged(StageBase):
         return r.stderr
 
     def types(self, prompt, session="s1"):
-        argv, env = jig_binary.guard(HOOKS, "run-guard", self.env)
         event = {"hook_event_name": "UserPromptSubmit", "session_id": session, "cwd": self.root, "prompt": prompt}
-        subprocess.run(argv, input=json.dumps(event), env=env, capture_output=True, text=True, check=True)
+        type_into(*jig_binary.guard(HOOKS, "run-guard", self.env), event, self.env["CLAUDE_HOME"])
 
     def logged(self):
         path = self.env["JIG_OVERRIDES_LOG"]

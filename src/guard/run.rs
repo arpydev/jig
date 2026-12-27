@@ -1,6 +1,5 @@
-use super::{log, marker, project, Fault, Request, Verdict};
+use super::{held, log, marker, project, Fault, Request, Verdict};
 use crate::json;
-use crate::launch::wrote_brief;
 use crate::policy::{self, Call, Denial, Place};
 use crate::repo::{claude_home, expand_user, main_checkout, realpath, Settings};
 use regex::Regex;
@@ -166,35 +165,11 @@ fn add_keys(marker: &mut Map<String, Value>, found: &BTreeSet<String>) {
     marker.insert("keys".into(), json!(keys));
 }
 
-fn record_said(session: &str, prompt: &str) -> Result<(), Fault> {
-    if wrote_brief(prompt) {
-        return Ok(());
-    }
-    let said = policy::lifting(prompt);
-    let typed: Vec<Value> = said
-        .overrides
-        .into_iter()
-        .map(|(guard, reason)| json!({"guard": guard, "reason": reason}))
-        .collect();
-    if !typed.is_empty() {
-        marker::update(session, |marker| {
-            let waiting = marker.entry("overrides").or_insert_with(|| json!([]));
-            if let Some(waiting) = waiting.as_array_mut() {
-                waiting.extend(typed);
-            }
-        })?;
-    }
-    if said.adhoc {
-        marker::update(session, |marker| {
-            marker.insert("adhoc".into(), true.into());
-        })?;
-    }
-    Ok(())
-}
-
 fn on_prompt(mut judged: Judged, session: &str) -> Result<Verdict, Fault> {
     let prompt = judged.request.event["prompt"].as_str().unwrap_or_default();
-    record_said(session, prompt)?;
+    let unsure = held::confirm(judged.request, session)?;
+    judged.warnings.extend(unsure.map(str::to_string));
+    held::hold(judged.request, session)?;
     let found = project(&judged.request.folder)?;
     judged.warnings.extend(found.warning);
     if let Some(settings) = found.settings {

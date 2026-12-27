@@ -65,7 +65,7 @@ pub fn lifting(text: &str) -> Lifting {
     for line in text.split_inclusive('\n') {
         let start = from + line.len() - line.trim_start().len();
         from += line.len();
-        if quoted.iter().any(|span| span.contains(&start)) {
+        if line.trim().is_empty() || quoted.iter().any(|span| span.contains(&start)) {
             continue;
         }
         found.adhoc |= ADHOC

@@ -1,0 +1,26 @@
+"""In Codex, lifting words count only in a thread the developer started."""
+import json
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import test_codex_guard  # noqa: E402
+
+CHANGE = "*** Begin Patch\n*** Add File: a.py\n+x = 1\n*** End Patch"
+
+
+class CodexTyped(test_codex_guard.GuardBase):
+    def lifts(self, thread_source):
+        meta = {"id": "parent", "source": "cli", "thread_source": thread_source}
+        self.transcript.write_text(json.dumps({"type": "session_meta", "payload": meta}) + "\n")
+        self.call(event="UserPromptSubmit", prompt="adhoc")
+        return self.call(CHANGE, "apply_patch") == {}
+
+    def test_an_agent_created_thread_lifts_nothing(self):
+        self.assertFalse(self.lifts("agent_created_thread"))
+        self.assertTrue(self.lifts("user"))
+
+
+if __name__ == "__main__":
+    unittest.main()

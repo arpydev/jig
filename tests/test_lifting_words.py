@@ -6,6 +6,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_guard_command  # noqa: E402
 import test_resolve  # noqa: E402
+from typed_rows import type_prompt  # noqa: E402
 
 setUpModule = test_guard_command.setUpModule
 
@@ -37,7 +38,7 @@ class LiftingWords(test_resolve.Project):
     def lifts(self, text):
         if os.path.exists(self.marker):
             os.remove(self.marker)
-        self.answer("run", self.prompt(text))
+        type_prompt(lambda e: self.answer("run", e), self.prompt(text), self.top)
         return not self.denial()
 
     def test_only_words_typed_at_the_start_of_a_line_lift(self):

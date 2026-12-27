@@ -2,6 +2,7 @@ mod chain;
 mod comment;
 mod docs;
 mod git;
+mod held;
 mod log;
 mod marker;
 mod outbound;
@@ -22,14 +23,21 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 pub const ARGS: &str =
-    "<call|stage|run|zsh|inline|git|outbound|docs|comment> [--judge] [--hook <path>]";
-pub const ABOUT: &str = "Answers a guard's hook for the event on stdin. --judge prints the rule and reason, and spends no override.";
+    "<call|stage|run|zsh|inline|git|outbound|docs|comment> [--judge] [--typed] [--hook <path>]";
+pub const ABOUT: &str = "Answers a guard's hook for the event on stdin. --judge prints the rule and reason, and spends no override. --typed says the developer typed the prompt.";
 
 type Answer = fn(event: &str, decision: Option<(&str, &str)>, warning: Option<&str>) -> String;
 
 pub struct Host {
     pub call: fn(event: &Value, folder: &Path) -> Result<Call, Fault>,
     pub answer: Answer,
+    pub own: fn(text: &str) -> String,
+    pub prompts: fn(transcript: &Path, after: u64) -> Result<Vec<Prompt>, Fault>,
+}
+
+pub struct Prompt {
+    pub text: String,
+    pub typed: bool,
 }
 
 pub struct Fault {
@@ -58,6 +66,7 @@ impl Fault {
 struct Asked {
     guard: Option<Guard>,
     judge: bool,
+    typed: bool,
     core: Option<PathBuf>,
     hook: Option<PathBuf>,
 }
@@ -106,6 +115,7 @@ fn asked(args: &[String]) -> Option<Asked> {
     let mut asked = Asked {
         guard,
         judge: false,
+        typed: false,
         core: None,
         hook: None,
     };
@@ -113,6 +123,7 @@ fn asked(args: &[String]) -> Option<Asked> {
         rest = after;
         match flag.as_str() {
             "--judge" => asked.judge = true,
+            "--typed" => asked.typed = true,
             "--hook" => {
                 let (path, after) = rest.split_first()?;
                 asked.core = core_beside(Path::new(path));

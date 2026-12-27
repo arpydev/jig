@@ -1,4 +1,4 @@
-use super::reading;
+use super::{reading, rows};
 use crate::guard::{Fault, Host};
 use crate::policy::{Call, Connector, Edit, Shell};
 use crate::repo::{expand_user, realpath};
@@ -296,7 +296,12 @@ fn answer(event: &str, decision: Option<(&str, &str)>, warning: Option<&str>) ->
     Value::Object(out).to_string()
 }
 
-pub const GUARDED: Host = Host { call, answer };
+pub const GUARDED: Host = Host {
+    call,
+    answer,
+    own: rows::own,
+    prompts: rows::prompts,
+};
 
 #[cfg(test)]
 mod tests {
