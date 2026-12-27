@@ -3,6 +3,7 @@ mod codex;
 
 use crate::cli::Command;
 use crate::doctor;
+use crate::events;
 use crate::grill;
 use crate::guard;
 use crate::launch::{self, Hosts};
@@ -17,6 +18,14 @@ const TICKET: &transition::HostRules = &transition::HostRules {
     stops_at_review: "codex",
     why_it_stops: "Codex doesn't run the review phase or later (#68): a Codex-owned run hands over to Claude when it advances to review, and --take can't override that",
     model: |stage| if matches!(stage, "A" | "D") { "opus" } else { "sonnet" },
+    stage_ended: |runs, ticket| events::copy(ALL, runs, ticket),
+};
+
+pub const EVENTS: Command = Command {
+    name: "events",
+    args: events::ARGS,
+    about: events::ABOUT,
+    run: |cwd, args| events::command(ALL, cwd, args),
 };
 
 pub const GRILL: Command = Command {

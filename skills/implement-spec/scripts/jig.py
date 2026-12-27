@@ -11,7 +11,7 @@ import os
 import subprocess
 import sys
 
-NEEDS = "9"
+NEEDS = "10"
 CORE = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
 
 
@@ -44,6 +44,13 @@ def ended(repo, ticket):
     if r.returncode:
         sys.exit(r.stderr.strip())
     return r.stdout.splitlines()
+
+
+def copy_events(repo, session, ticket):
+    """A run's session events, after its last stage ended. A failure is a warning and nothing more."""
+    r = call(repo, session, "events", ticket)
+    if r.returncode:
+        print(f"warning: can't copy the run's events: {r.stderr.strip()}", file=sys.stderr)
 
 
 def require(repo):

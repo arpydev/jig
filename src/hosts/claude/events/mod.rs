@@ -153,13 +153,7 @@ impl Reading<'_> {
 }
 
 fn missing(session: &str, parent: Option<String>) -> Batch {
-    let id = format!("gap:{session}:missing");
-    Batch {
-        events: vec![gap(id, &guard::now(), "no transcript")],
-        session: session.to_string(),
-        parent,
-        position: 0,
-    }
+    Batch::unreadable(session, parent, "no transcript")
 }
 
 fn batch(path: &Path, session: &str, parent: Option<String>, from: u64) -> Batch {

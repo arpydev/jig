@@ -1,9 +1,12 @@
+mod copy;
 mod log;
 mod secrets;
 #[cfg(test)]
 mod tests;
 
+use crate::guard;
 use crate::launch::Action;
+pub use copy::{command, copy, ABOUT, ARGS};
 pub use log::{Figures, Log};
 use serde_json::{json, Value};
 
@@ -39,6 +42,22 @@ pub struct Batch {
     pub parent: Option<String>,
     pub events: Vec<Event>,
     pub position: u64,
+}
+
+impl Batch {
+    pub fn unreadable(session: &str, parent: Option<String>, reason: &str) -> Batch {
+        let gap = Event {
+            id: format!("gap:{session}:missing"),
+            time: guard::now(),
+            body: Body::Gap(reason.to_string()),
+        };
+        Batch {
+            session: session.to_string(),
+            parent,
+            events: vec![gap],
+            position: 0,
+        }
+    }
 }
 
 fn capped(text: String) -> (String, usize) {

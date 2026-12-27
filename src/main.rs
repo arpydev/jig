@@ -44,6 +44,7 @@ const COMMANDS: &[cli::Command] = &[
     transition::TRIAGE,
     hosts::ADVANCE,
     hosts::FREE,
+    hosts::EVENTS,
     brief::COMMAND,
     hosts::GUARD,
 ];

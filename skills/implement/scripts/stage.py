@@ -357,8 +357,7 @@ def cmd_finish(run, session, reasons, repo):
         fail(f"finish closes the retro; the run is at {state['phase']}")
     branches = unmerged_retro_branches(state)
     if branches and reasons.get("accept_unmerged"):
-        log_override("retro-fixes-merged", reasons["accept_unmerged"], session,
-                     f"finish {run.spec}: " + "; ".join(branches))
+        log_override("retro-fixes-merged", reasons["accept_unmerged"], session, f"finish {run.spec}: " + "; ".join(branches))
     elif branches:
         fail("a retro's fixes are not merged, so the run can't close. Fetch, then merge each branch "
              "(or delete it if its work landed another way), get local main's commits merged into origin/main "
@@ -445,6 +444,7 @@ def dispatch(a, reasons):
     elif a.command == "finish":
         cmd_finish(run, a.session, reasons, a.repo)
         stage_stats.save(run.state_path, a.session)
+        jig.copy_events(run.repo, a.session, run.spec)
     else:
         cmd_stay(run, a.session)
 

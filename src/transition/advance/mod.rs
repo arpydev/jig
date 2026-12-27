@@ -29,6 +29,7 @@ pub struct HostRules {
     pub stops_at_review: &'static str,
     pub why_it_stops: &'static str,
     pub model: fn(stage: &str) -> &'static str,
+    pub stage_ended: fn(runs: &Path, ticket: &str),
 }
 
 impl HostRules {
@@ -196,6 +197,7 @@ impl Step<'_> {
             self.cwd,
             &["stats", &state_file.to_string_lossy(), self.session],
         );
+        (self.rules.stage_ended)(self.runs, &self.asked.ticket);
         Ok(self.forget()?)
     }
 

@@ -17,6 +17,7 @@ pub use options::parse;
 pub use record::{wrote_brief, Launch};
 
 use crate::cli::{Failure, Outcome};
+use crate::events;
 use crate::repo::Settings;
 use process::State;
 use record::{Records, Status};
@@ -72,6 +73,7 @@ pub trait Host: Sync {
     fn works_in_background(&self) -> bool;
     fn sessions(&self, launch: &Launch) -> Result<Vec<String>, String>;
     fn reader(&self) -> Reader;
+    fn events(&self, session: &str, position: &dyn Fn(&str) -> u64) -> Vec<events::Batch>;
 }
 
 const CANCELLED: u8 = 130;
@@ -291,6 +293,9 @@ mod tests {
         }
         fn reader(&self) -> Reader {
             Box::new(|_| Vec::new())
+        }
+        fn events(&self, _: &str, _: &dyn Fn(&str) -> u64) -> Vec<events::Batch> {
+            Vec::new()
         }
     }
 
