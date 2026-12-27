@@ -108,7 +108,8 @@ fn override_at(line: &str) -> Option<(String, String)> {
         return None;
     }
     let (guard, reason, _) = request(line, &asked);
-    (!reason.starts_with(PLACEHOLDER)).then_some((guard, reason))
+    let after = &line[asked.get(0)?.end()..];
+    (!after.trim_start().starts_with(PLACEHOLDER)).then_some((guard, reason))
 }
 
 fn quoted(text: &str) -> Vec<Range<usize>> {

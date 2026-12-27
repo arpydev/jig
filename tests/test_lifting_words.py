@@ -1,6 +1,7 @@
 """Which prompts lift a guard: the developer's words count only where they typed them as theirs."""
 import os
 import sys
+import textwrap
 import time
 import unittest
 
@@ -78,6 +79,16 @@ class LiftingWords(test_resolve.Project):
             for text in wrapped + ["\n".join(words), rendered[rendered.index("adhoc"):]]:
                 with self.subTest(text=text):
                     self.assertFalse(self.lifts(text))
+
+    def test_a_deny_wrapped_at_any_word_lifts_nothing(self):
+        forced = self.tool("Bash", {"command": "git push --force"})
+        denials = [self.denial(), self.reason(self.answer("git", forced))]
+        self.assertIn("override git-guard <reason>", denials[1].replace("`", ""))
+        wrapped = {textwrap.fill(denial.replace("`", ""), width) for denial in denials for width in range(20, 121)}
+        self.assertTrue(any("\noverride git-guard\n<reason>" in text for text in wrapped))
+        for text in sorted(wrapped):
+            with self.subTest(text=text):
+                self.assertFalse(self.lifts(text))
 
     def test_a_long_prompt_is_read_inside_the_hook_time_limit(self):
         started = time.monotonic()
