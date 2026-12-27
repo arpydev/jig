@@ -78,6 +78,10 @@ _Avoid_: prompt, context dump
 The host that holds a run: the only one that commits to its branch until the run is handed over. A handover passes the branch name, so the owner's work is always committed.
 _Avoid_: assignee
 
+**Free**
+The session holding a ticket run lets go of it, mid-stage, so that a new session can adopt it. Only the holder can do it, it moves no phase and is never a yes to a checkpoint, and it can't be undone.
+_Avoid_: release (a version of Jig), handoff (the file), handover (a change of host), takeover (the developer moving a run from a session that stopped)
+
 **Autonomy level**
 How many checkpoints a project's runs may pass without waiting for the developer, from 0 (every checkpoint waits) upwards. Recorded in each project's ledger and earned through graded runs.
 _Avoid_: trust level, mode
