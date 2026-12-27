@@ -83,7 +83,7 @@ It checks that every entry in the core's and each installed pack's `hooks/hooks.
 **Fresh-session smoke test.** This proves delivery. Start a new Claude Code session in a throwaway git repository with a `.claude/workflow.json` (an empty `{}` is enough), then:
 
 1. Run `/hooks` and check the guards are listed under `PreToolUse`.
-2. Ask Claude to edit a file in the repository directly. `run-guard` denies it, since the session has joined no run.
+2. Ask Claude to create a file in the repository with its Write tool. `run-guard` denies it, since the session has joined no run. It doesn't check a file written through the shell, so name the tool.
 3. Ask Claude to run `gh pr create --fill`. Claude Code asks for permission; answer no.
 
 If the offline check passes and the smoke test doesn't, the hooks are registered but not delivered: look for a project or managed setting that overrides them.
