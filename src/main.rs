@@ -17,6 +17,7 @@ mod runs;
 mod schedule;
 mod status;
 mod transition;
+mod ui;
 mod workflow;
 
 const COMMANDS: &[cli::Command] = &[
@@ -47,6 +48,7 @@ const COMMANDS: &[cli::Command] = &[
     hosts::EVENTS,
     brief::COMMAND,
     hosts::GUARD,
+    ui::COMMAND,
 ];
 
 fn main() -> std::process::ExitCode {
