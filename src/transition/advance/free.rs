@@ -1,9 +1,9 @@
 use super::handoff::Handoff;
-use super::leaving::uncommitted;
+use super::leaving::{in_its_worktree, uncommitted};
 use super::said::Brief;
 use super::{add_once, list, open, HostRules};
 use crate::cli::{say, Failure, Outcome};
-use crate::policy::stage_over;
+use crate::policy::{lists, stage_over};
 use crate::repo::Settings;
 use crate::runs::{calling_session, Locked};
 use crate::transition::python;
@@ -16,6 +16,7 @@ pub const ABOUT: &str = "Lets this session go of a ticket run mid-stage, so that
 struct Free<'a> {
     rules: &'a HostRules,
     cwd: &'a Path,
+    main: &'a Path,
     runs: &'a Path,
     ticket: &'a str,
     session: &'a str,
@@ -34,6 +35,7 @@ pub fn free(rules: &HostRules, cwd: &Path, args: &[String]) -> Outcome {
     let free = Free {
         rules,
         cwd,
+        main: &settings.main,
         runs: &runs,
         ticket,
         session: &session,
@@ -54,14 +56,10 @@ pub fn free(rules: &HostRules, cwd: &Path, args: &[String]) -> Outcome {
 impl Free<'_> {
     fn holds(&self, state: &Value) -> Result<(), String> {
         let ticket = self.ticket;
-        let lists = |key: &str| {
-            let names = state[key].as_array();
-            names.is_some_and(|names| names.iter().any(|name| name == self.session))
-        };
-        if lists("freed") {
+        if lists(state, "freed", self.session) {
             return Err(format!("this session already freed {ticket}; `~/.jig/bin/jig advance {ticket} --check` prints the brief for the new one"));
         }
-        if !lists("sessions") || stage_over(state, self.session) {
+        if !lists(state, "sessions", self.session) || stage_over(state, self.session) {
             return Err(format!(
                 "this session doesn't hold {ticket}, and a session can free only its own hold"
             ));
@@ -74,6 +72,8 @@ impl Free<'_> {
 
     fn let_go(&self, held: &mut Locked) -> Result<String, String> {
         self.holds(&held.state)?;
+        let in_retro = held.state["phase"] == "retro";
+        in_its_worktree(&mut held.state, self.cwd, self.main, in_retro)?;
         uncommitted(&held.state)?;
         let ticket = self.ticket;
         let phase = held.state["phase"].as_str().unwrap_or_default().to_string();

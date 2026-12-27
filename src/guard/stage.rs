@@ -34,7 +34,7 @@ fn joined_run_data(session: &str) -> Option<PathBuf> {
     Some(run.parent()?.parent()?.to_path_buf())
 }
 
-fn launched_as(session: &str, run_data: Option<&Path>, fits: fn(&Value) -> bool) -> bool {
+fn launched_as(session: &str, run_data: Option<&Path>, fits: impl Fn(&Value) -> bool) -> bool {
     let joined = joined_run_data(session);
     let folders: [Option<&Path>; 2] = [run_data, joined.as_deref()];
     let mut launches = folders
@@ -52,8 +52,10 @@ fn in_background(session: &str, run_data: Option<&Path>) -> bool {
     launched_as(session, run_data, |launch| launch["mode"] == "background")
 }
 
-fn opened_by_jig(session: &str, run_data: Option<&Path>) -> bool {
-    launched_as(session, run_data, |launch| launch["status"] != "joined")
+fn opened_by_jig(session: &str, run_data: Option<&Path>, ticket: &str) -> bool {
+    launched_as(session, run_data, |launch| {
+        launch["run"] == ticket && launch["status"] != "joined"
+    })
 }
 
 fn judge(call: &Call, session: &str, settings: Option<&Settings>) -> Result<Option<Denial>, Fault> {
@@ -64,9 +66,12 @@ fn judge(call: &Call, session: &str, settings: Option<&Settings>) -> Result<Opti
                 .is_some_and(|f| !f.is_empty())
         })
         .and_then(|settings| settings.run_data().ok());
+    if let Some(denied) = policy::named_holder_denial(&call.command) {
+        return Ok(Some(denied));
+    }
     let joined = joined_run_data(session).map(|folder| folder.join("runs"));
     let freed = |runs: &Path, states: &[(String, Value)]| {
-        let launched = opened_by_jig(session, run_data.as_deref());
+        let launched = |ticket: &str| opened_by_jig(session, run_data.as_deref(), ticket);
         policy::free_denial(call, session, runs, states, launched)
     };
     if let Some(runs) = joined {

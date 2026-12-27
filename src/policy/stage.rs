@@ -23,7 +23,7 @@ pub fn push_denial(command: &str) -> Option<Denial> {
     })
 }
 
-fn lists(state: &Value, key: &str, session: &str) -> bool {
+pub fn lists(state: &Value, key: &str, session: &str) -> bool {
     state[key]
         .as_array()
         .is_some_and(|all| all.iter().any(|known| known == session))
@@ -110,15 +110,17 @@ fn leaves_the_stages(call: &Call, ticket: &str) -> Option<Denial> {
     })
 }
 
-fn hands_over(call: &Call, runs: &Path, ticket: &str) -> bool {
+pub(super) fn opens_own(call: &Call, runs: &Path, ticket: &str) -> bool {
     let own = |suffix: &str| realpath(&runs.join(format!("{ticket}{suffix}")));
-    let opens_own = call
-        .opens
+    call.opens
         .as_ref()
-        .is_some_and(|file| [own("-handoff.md"), own(".md")].contains(file));
+        .is_some_and(|file| [own("-handoff.md"), own(".md")].contains(file))
+}
+
+fn hands_over(call: &Call, runs: &Path, ticket: &str) -> bool {
     call.offers_session
         || call.command.contains("implement/scripts/stage.py")
-        || opens_own
+        || opens_own(call, runs, ticket)
         || words(&call.command).is_some_and(|words| carries_on(&words))
 }
 

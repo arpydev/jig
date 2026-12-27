@@ -1,27 +1,39 @@
 use super::alone::{words, Word};
+use super::stage::{lists, opens_own};
 use super::{Call, Denial};
-use crate::repo::realpath;
 use serde_json::Value;
-use std::collections::BTreeSet;
 use std::path::Path;
 
-const SESSION_VARIABLES: [&str; 2] = ["JIG_SESSION_ID", "CLAUDE_CODE_SESSION_ID"];
+const SETS_A_SESSION: [&str; 2] = ["JIG_SESSION_ID=", "CLAUDE_CODE_SESSION_ID="];
+const BETWEEN_WORDS: &str = ";&|()'\"`";
+
+fn is_jig(program: &str) -> bool {
+    program.rsplit('/').next() == Some("jig")
+}
 
 fn names_a_session(command: &str) -> bool {
-    let said: BTreeSet<&str> = command
-        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+    let said: Vec<&str> = command
+        .split(|c: char| c.is_whitespace() || BETWEEN_WORDS.contains(c))
+        .filter(|word| !word.is_empty())
         .collect();
-    let frees = said.contains("jig") && said.contains("free");
-    frees && SESSION_VARIABLES.iter().any(|name| said.contains(name))
+    let frees = said
+        .windows(2)
+        .any(|pair| is_jig(pair[0]) && pair[1] == "free");
+    frees && SETS_A_SESSION.iter().any(|set| command.contains(set))
+}
+
+pub fn named_holder_denial(command: &str) -> Option<Denial> {
+    names_a_session(command).then(|| Denial {
+        rule: None,
+        reason: "a session can free only its own hold: run `~/.jig/bin/jig free <ticket>` as it is, without naming a session ID".to_string(),
+    })
 }
 
 fn carries_over(words: &[Word], ticket: &str) -> bool {
     let texts: Vec<&str> = words.iter().map(Word::text).collect();
-    let jig = texts
-        .first()
-        .is_some_and(|program| program.rsplit('/').next() == Some("jig"));
+    let jig = texts.first().is_some_and(|program| is_jig(program));
     jig && match texts[1..] {
-        ["implement", named, ..] => named == ticket,
+        ["implement", named] | ["implement", "--host", _, named] => named == ticket,
         ["advance", named, "--check"] | ["advance", named, "--check", "--oversized"] => {
             named == ticket
         }
@@ -30,11 +42,7 @@ fn carries_over(words: &[Word], ticket: &str) -> bool {
 }
 
 fn hands_on(call: &Call, runs: &Path, ticket: &str, launched: bool) -> bool {
-    let own = |suffix: &str| realpath(&runs.join(format!("{ticket}{suffix}")));
-    let writes_own = call
-        .opens
-        .as_ref()
-        .is_some_and(|file| [own("-handoff.md"), own(".md")].contains(file));
+    let writes_own = opens_own(call, runs, ticket);
     let command = words(&call.command).filter(|words| carries_over(words, ticket));
     let opens_a_stage = command
         .as_ref()
@@ -48,18 +56,12 @@ pub fn free_denial(
     session: &str,
     runs: &Path,
     states: &[(String, Value)],
-    launched: bool,
+    launched_for: impl Fn(&str) -> bool,
 ) -> Option<Denial> {
-    if names_a_session(&call.command) {
-        return Some(Denial {
-            rule: None,
-            reason: "a session can free only its own hold: run `~/.jig/bin/jig free <ticket>` as it is, without naming a session ID".to_string(),
-        });
-    }
-    let (ticket, _) = states.iter().find(|(_, state)| {
-        let freed = state["freed"].as_array();
-        freed.is_some_and(|all| all.iter().any(|known| known == session))
-    })?;
+    let (ticket, _) = states
+        .iter()
+        .find(|(_, state)| lists(state, "freed", session))?;
+    let launched = launched_for(ticket);
     if hands_on(call, runs, ticket, launched) {
         return None;
     }
@@ -71,7 +73,7 @@ pub fn free_denial(
     Some(Denial {
         rule: None,
         reason: format!(
-            "this session freed {ticket}, so it can't change the run or its code any more. Only the handoff is left: write it, run `~/.jig/bin/jig advance {ticket} --check`, then {next}."
+            "this session freed {ticket}, so it can't change the run or its code any more. Only the handoff is left: write it, run `~/.jig/bin/jig advance {ticket} --check`, then {next}. A push or pull request is for a fresh session, not this one."
         ),
     })
 }
@@ -83,7 +85,7 @@ mod tests {
 
     fn refused(call: &Call, launched: bool) -> bool {
         let states = [("7".to_string(), json!({"freed": ["old"]}))];
-        free_denial(call, "old", Path::new("/data/runs"), &states, launched).is_some()
+        free_denial(call, "old", Path::new("/data/runs"), &states, |_| launched).is_some()
     }
 
     #[test]
