@@ -175,10 +175,11 @@ fn add(request: &Request, marker: &mut Map<String, Value>, said: &Lifting) {
 
 pub fn hold(request: &Request, session: &str) -> Result<Option<&'static str>, Fault> {
     let prompt = request.event["prompt"].as_str().unwrap_or_default();
-    let said = if wrote_brief(prompt) {
+    let own = (request.host.own)(prompt);
+    let said = if wrote_brief(own.trim_start()) {
         Lifting::default()
     } else {
-        policy::lifting(&(request.host.own)(prompt))
+        policy::lifting(&own)
     };
     if said == Lifting::default() {
         return Ok(None);

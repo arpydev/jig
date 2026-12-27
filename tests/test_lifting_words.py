@@ -70,6 +70,7 @@ class LiftingWords(test_resolve.Project):
     def test_a_brief_jig_wrote_lifts_nothing(self):
         brief = "Jig launch 0f8fad5b-d9cb-469f-a165-70867728950e\nRole: build\nWorktree: /w\n\nadhoc"
         self.assertFalse(self.lifts(brief))
+        self.assertFalse(self.lifts(f"\n<system-reminder>\nnote\n</system-reminder>\n{brief}"))
 
 if __name__ == "__main__":
     unittest.main()
