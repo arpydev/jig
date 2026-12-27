@@ -1,4 +1,4 @@
-use super::alone::{words, Word};
+use super::alone::{is_jig, words, Word};
 use super::stage::{lists, opens_own};
 use super::{Call, Denial};
 use serde_json::Value;
@@ -6,10 +6,6 @@ use std::path::Path;
 
 const SETS_A_SESSION: [&str; 2] = ["JIG_SESSION_ID=", "CLAUDE_CODE_SESSION_ID="];
 const BETWEEN_WORDS: &str = ";&|()'\"`";
-
-fn is_jig(program: &str) -> bool {
-    program.rsplit('/').next() == Some("jig")
-}
 
 fn names_a_session(command: &str) -> bool {
     let said: Vec<&str> = command
@@ -29,7 +25,7 @@ pub fn named_holder_denial(command: &str) -> Option<Denial> {
     })
 }
 
-fn carries_over(words: &[Word], ticket: &str) -> bool {
+fn freed_may_run(words: &[Word], ticket: &str) -> bool {
     let texts: Vec<&str> = words.iter().map(Word::text).collect();
     let jig = texts.first().is_some_and(|program| is_jig(program));
     jig && match texts[1..] {
@@ -41,9 +37,9 @@ fn carries_over(words: &[Word], ticket: &str) -> bool {
     }
 }
 
-fn hands_on(call: &Call, runs: &Path, ticket: &str, launched: bool) -> bool {
+fn freed_may_call(call: &Call, runs: &Path, ticket: &str, launched: bool) -> bool {
     let writes_own = opens_own(call, runs, ticket);
-    let command = words(&call.command).filter(|words| carries_over(words, ticket));
+    let command = words(&call.command).filter(|words| freed_may_run(words, ticket));
     let opens_a_stage = command
         .as_ref()
         .is_some_and(|words| words.get(1).is_some_and(|word| word.text() == "implement"));
@@ -62,7 +58,7 @@ pub fn free_denial(
         .iter()
         .find(|(_, state)| lists(state, "freed", session))?;
     let launched = launched_for(ticket);
-    if hands_on(call, runs, ticket, launched) {
+    if freed_may_call(call, runs, ticket, launched) {
         return None;
     }
     let next = if launched {

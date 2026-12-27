@@ -21,7 +21,7 @@ pub use run::{change_denial, commit_denial, grill_denial, joined, message_denial
 pub use said::{adhoc, lifting, overrides, Lifting};
 pub use shell::segments;
 pub use stage::lists;
-pub use stage::{push_denial, runs_in_background, stage_denial, stage_over, taken_denial};
+pub use stage::{is_the_launch, push_denial, stage_denial, stage_over, taken_denial};
 use std::path::PathBuf;
 pub use zsh::zsh_denial;
 

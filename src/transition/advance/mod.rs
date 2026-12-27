@@ -169,6 +169,19 @@ fn drop_key(state: &mut Value, key: &str) {
     }
 }
 
+fn python(cwd: &Path, args: &[&str]) {
+    let ran = Command::new("python3")
+        .arg(helper("implement", "scripts/for_jig.py"))
+        .args(args)
+        .arg("--repo")
+        .arg(cwd)
+        .stdin(Stdio::null())
+        .status();
+    if let Err(e) = ran {
+        eprintln!("warning: can't run python3 for `{}`: {e}", args[0]);
+    }
+}
+
 impl Step<'_> {
     fn make(&self, tell: fn(&str) -> Result<(), String>) -> Result<(), Failure> {
         let mut held = open(self.runs, &self.asked.ticket)?;
@@ -179,21 +192,8 @@ impl Step<'_> {
         let state_file = held.state_file();
         drop(held);
         tell(&said)?;
-        self.python(&["stats", &state_file.to_string_lossy(), self.session]);
+        python(self.cwd, &["stats", &state_file.to_string_lossy(), self.session]);
         Ok(self.forget()?)
-    }
-
-    fn python(&self, args: &[&str]) {
-        let ran = Command::new("python3")
-            .arg(helper("implement", "scripts/for_jig.py"))
-            .args(args)
-            .arg("--repo")
-            .arg(self.cwd)
-            .stdin(Stdio::null())
-            .status();
-        if let Err(e) = ran {
-            eprintln!("warning: can't run python3 for `{}`: {e}", args[0]);
-        }
     }
 
     fn handoff(&self) -> Handoff<'_> {
@@ -236,7 +236,7 @@ impl Step<'_> {
         for bend in &next.bends {
             let mut args = vec!["bend", bend.rule, &bend.reason, &bend.what, self.session];
             args.extend(passed.retried.then_some("--once"));
-            self.python(&args);
+            python(self.cwd, &args);
         }
         if self.asked.reopen {
             triage::retire(self.runs, &self.asked.ticket)?;

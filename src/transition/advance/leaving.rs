@@ -24,13 +24,16 @@ fn linked_worktree(cwd: &Path, main: &Path) -> Option<(String, String)> {
 }
 
 pub fn uncommitted(state: &Value) -> Result<(), String> {
-    let changes = state["owner"]["worktree"].as_str().and_then(|worktree| {
-        let changes = git(Path::new(worktree), &["status", "--porcelain"]).ok()?;
-        (!changes.is_empty()).then_some((worktree, changes))
-    });
-    changes.map_or(Ok(()), |(worktree, changes)| {
-        Err(format!("{worktree} has uncommitted changes, and the next session builds from the branch:\n{changes}\nCommit them, then rerun."))
-    })
+    state["owner"]["worktree"]
+        .as_str()
+        .map_or(Ok(()), |worktree| clean(Path::new(worktree)))
+}
+
+pub fn clean(folder: &Path) -> Result<(), String> {
+    match git(folder, &["status", "--porcelain"]) {
+        Ok(changes) if !changes.is_empty() => Err(format!("{} has uncommitted changes, and the next session builds from the branch:\n{changes}\nCommit them, then rerun.", folder.display())),
+        _ => Ok(()),
+    }
 }
 
 pub fn in_its_worktree(

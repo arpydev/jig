@@ -43,7 +43,7 @@ fn launched_as(session: &str, run_data: Option<&Path>, fits: impl Fn(&Value) -> 
         .flat_map(|folder| saved(&folder.join("launches"), ".json"));
     let found = launches.any(|(_, launch)| {
         let named = launch["session"].as_str().filter(|id| !id.is_empty());
-        policy::runs_in_background(fits(&launch), named, launch["id"].as_str(), session)
+        policy::is_the_launch(fits(&launch), named, launch["id"].as_str(), session)
     });
     found
 }
@@ -54,7 +54,7 @@ fn in_background(session: &str, run_data: Option<&Path>) -> bool {
 
 fn opened_by_jig(session: &str, run_data: Option<&Path>, ticket: &str) -> bool {
     launched_as(session, run_data, |launch| {
-        launch["run"] == ticket && launch["status"] != "joined"
+        launch["run"] == ticket && launch["status"] == "launched"
     })
 }
 

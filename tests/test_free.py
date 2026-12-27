@@ -38,8 +38,8 @@ class Free(StageBase):
         self.record("b")
         self.write_handoff(GOOD_HANDOFF)
 
-    def free(self, session="b", expect=0):
-        r = subprocess.run(jig_binary.as_session(["free", "7"], session), cwd=self.wt1, env=self.env,
+    def free(self, session="b", expect=0, folder=None):
+        r = subprocess.run(jig_binary.as_session(["free", "7"], session), cwd=folder or self.wt1, env=self.env,
                            capture_output=True, text=True)
         self.assertEqual(r.returncode == 0, expect == 0, r.stdout + r.stderr)
         return r.stdout + r.stderr
@@ -96,11 +96,35 @@ class Free(StageBase):
     def test_only_a_launch_of_this_run_by_jig_stops_a_freed_session_starting_the_next(self):
         self.free()
         implement = {"command": "jig implement 7"}
-        for record in ({"run": "8", "status": "ended"}, {"run": "7", "status": "joined"}):
+        for record in ({"run": "8", "status": "launched"}, {"run": "7", "status": "joined"},
+                       {"run": "7", "status": "ended"}, {"run": "7", "status": "failed"}):
             self.launched(**record)
             self.assertIsNone(self.guarded("b", "Bash", **implement), record)
-        self.launched(run="7", status="running")
+        self.launched(run="7", status="launched")
         self.assertIn("freed", self.guarded("b", "Bash", **implement) or "")
+
+    def test_a_freed_session_the_run_is_not_joined_to_is_still_held(self):
+        self.set_state(freed=["never-joined"])
+        self.assertIn("freed", self.guarded("never-joined", "Bash", command="git push") or "")
+
+    def test_a_run_with_no_recorded_worktree_is_not_freed_from_a_dirty_main_checkout(self):
+        self.set_state(owner={**self.owner(), "worktree": None})
+        with open(os.path.join(self.root, "new.txt"), "w") as f:
+            f.write("x")
+        self.assertIn("new.txt", self.free(folder=self.root, expect=1))
+        self.assertNotIn("freed", self.state())
+
+    def test_the_retro_frees_from_the_main_checkout(self):
+        self.set_state(phase="retro")
+        self.write_handoff(GOOD_HANDOFF.replace("next is build", "next is retro"))
+        self.free(folder=self.root)
+        self.assertEqual(self.state()["freed"], ["b"])
+
+    def test_it_tries_to_save_the_stats_and_says_when_it_cannot(self):
+        self.assertIn("saved no stats", self.free())
+
+    def test_it_tells_a_session_jig_opened_to_end_its_turn(self):
+        self.assertIn("If `jig` opened this session, end the turn", self.free())
 
     def test_a_freed_session_is_held_in_a_folder_without_settings(self):
         self.free()

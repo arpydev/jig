@@ -1,12 +1,11 @@
 use super::handoff::Handoff;
-use super::leaving::{in_its_worktree, uncommitted};
+use super::leaving::{clean, in_its_worktree, uncommitted};
 use super::said::Brief;
-use super::{add_once, list, open, HostRules};
+use super::{add_once, list, open, python, HostRules};
 use crate::cli::{say, Failure, Outcome};
 use crate::policy::{lists, stage_over};
 use crate::repo::Settings;
 use crate::runs::{calling_session, Locked};
-use crate::transition::python;
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -46,10 +45,7 @@ pub fn free(rules: &HostRules, cwd: &Path, args: &[String]) -> Outcome {
     let state_file = held.state_file();
     drop(held);
     say(&said)?;
-    let saved = ["stats", &state_file.to_string_lossy(), &session];
-    if let Err(why) = python(cwd, "implement", "scripts/for_jig.py", &saved) {
-        eprintln!("warning: {why}");
-    }
+    python(cwd, &["stats", &state_file.to_string_lossy(), &session]);
     Ok(String::new())
 }
 
@@ -74,7 +70,10 @@ impl Free<'_> {
         self.holds(&held.state)?;
         let in_retro = held.state["phase"] == "retro";
         in_its_worktree(&mut held.state, self.cwd, self.main, in_retro)?;
-        uncommitted(&held.state)?;
+        match held.state["owner"]["worktree"].as_str() {
+            Some(_) => uncommitted(&held.state)?,
+            None => clean(self.cwd)?,
+        }
         let ticket = self.ticket;
         let phase = held.state["phase"].as_str().unwrap_or_default().to_string();
         let handoff = Handoff {
@@ -100,7 +99,7 @@ impl Free<'_> {
             oversized: self.oversized,
         };
         let said = format!(
-            "{ticket}: freed from this session, still at the {phase} phase.\n{}",
+            "{ticket}: freed from this session, still at the {phase} phase.\n{}If `jig` opened this session, end the turn instead: `jig` opens the next one.\n",
             brief.to_offer()
         );
         held.save()?;
