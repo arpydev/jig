@@ -58,6 +58,7 @@ class Listing(Repo):
         waiting = {"phase": "plan", "status": "waiting"}
         no_session = dict(spec("running"), sessions=[])
         no_steps = dict(spec("merged"), steps={})
+        skipped = dict(spec("merged"), steps={step: {"state": "skipped"} for step in STEPS[1:]})
         cases = [
             ("1-implement.json", ticket(ended_sessions=["s1"]), "ready"),
             ("2-implement.json", ticket(owner=None), "unknown"),
@@ -67,6 +68,7 @@ class Listing(Repo):
             ("6-implement.json", ticket(checkpoint=waiting), "waiting"),
             ("idle-state.json", no_session, "unknown"),
             ("bare-state.json", no_steps, "unknown"),
+            ("skipped-state.json", skipped, "finished"),
         ]
         for file, state, _ in cases:
             self.save(file, state)
@@ -89,6 +91,18 @@ class Listing(Repo):
                          {"merge": ("waiting", {"checkpoint": "merge", "ticket": "1"}),
                           "given": ("in-session", None),
                           "pr": ("waiting", {"checkpoint": "pr-ready"})})
+
+    def test_a_finished_spec_run_waits_for_nothing_and_needs_no_ledger(self):
+        self.set_level(0)
+        self.save("done-state.json", spec("pass", done=STEPS[1:]))
+        self.assertIsNone(self.listed()["done"]["checkpoint"])
+        with open(os.path.join(self.data, "grades.md"), "w") as f:
+            f.write("no level here\n")
+        self.save("going-state.json", spec("running"))
+        shown = self.listed()
+        self.assertEqual((shown["done"]["state"], shown["done"]["problem"]), ("finished", None))
+        self.assertEqual((shown["going"]["state"], shown["going"]["phase"]), ("unknown", "tickets"))
+        self.assertIn("grades.md", shown["going"]["problem"])
 
     def test_a_name_saved_as_both_kinds_is_listed_with_why(self):
         self.save("both-state.json", spec("running"))

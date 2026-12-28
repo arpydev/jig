@@ -56,17 +56,18 @@ fn spec_wait(cwd: &Path, run: &str, saved: &Value) -> Result<Value, String> {
 fn fill(out: &mut Value, cwd: &Path, runs: &Path, listed: &Listed) -> Result<(), String> {
     let (_, saved) = runs::find(runs, &listed.name)?;
     match listed.kind {
-        Kind::Spec => {
-            spec(out, &saved);
-            out["checkpoint"] = spec_wait(cwd, &listed.name, &saved)?;
-        }
+        Kind::Spec => spec(out, &saved),
         Kind::Ticket => ticket(out, &saved),
     }
-    let waits = !out["checkpoint"].is_null();
-    out["state"] = json!(state::of(listed.kind, &saved, waits));
     out["title"] = saved["title"].clone();
     out["started"] = saved["startedAt"].clone();
     out["finished"] = json!(state::finished_at(&saved));
+    let mut state = state::of(listed.kind, &saved, false);
+    if matches!(listed.kind, Kind::Spec) && state != "finished" {
+        out["checkpoint"] = spec_wait(cwd, &listed.name, &saved)?;
+        state = state::of(listed.kind, &saved, !out["checkpoint"].is_null());
+    }
+    out["state"] = json!(state);
     Ok(())
 }
 
