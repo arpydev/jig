@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { RunList } from './RunList';
+import { focusRow, RunList } from './RunList';
 import { RunPage } from './RunPage';
 import { filtersIn, searchFor, type Run } from './runs';
 import { useSaved } from './useSaved';
@@ -17,7 +17,7 @@ export function RunsPage({ base, run, onGo }: Props) {
   }, [base, run, search]);
   useEffect(() => {
     if (run) opened.current = run;
-    else [...document.querySelectorAll<HTMLElement>('[data-run]')].find((row) => row.dataset.run === opened.current)?.focus();
+    else focusRow(opened.current);
   }, [run]);
 
   const address = (name: string) => `runs/${encodeURIComponent(name)}`;

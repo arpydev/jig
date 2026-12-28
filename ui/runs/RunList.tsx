@@ -1,5 +1,5 @@
 import { Button, NativeSelect, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { StateBadge } from '../shell/Badges';
 import { RUN_STATES } from '../shell/labels';
 import { PageLink } from '../shell/PageLink';
@@ -122,13 +122,27 @@ const counted = (shown: number, all: number, undated: number) => {
   return `${shown} of ${all} ${all === 1 ? 'run' : 'runs'} shown.${left}`;
 };
 
+export const focusRow = (name?: string) => {
+  const rows = [...document.querySelectorAll<HTMLElement>('[data-run]')];
+  rows.find((row) => row.dataset.run === name)?.focus();
+};
+
 type Props = FilterProps & { runs?: Run[]; problem?: string; link: Link };
 
 export function RunList({ runs, problem, filters, onFilter, link }: Props) {
+  const held = useRef<string>(undefined);
   const { shown, undated } = filtered(runs ?? [], filters);
   const narrowed = searchFor({ ...filters, view: 'list' }) !== '';
+  useEffect(() => {
+    if (held.current && document.activeElement === document.body) focusRow(held.current);
+  }, [runs]);
+
   return (
-    <Stack className={classes.runs}>
+    <Stack
+      className={classes.runs}
+      onFocus={({ target }) => (held.current = target.dataset.run)}
+      onBlur={() => (held.current = undefined)}
+    >
       <FilterBar filters={filters} onFilter={onFilter} />
       {problem && (
         <Text role="alert" fw={700}>

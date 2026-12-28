@@ -229,6 +229,22 @@ describe('while the page is open', () => {
     expect(await row(/^43/)).toContain('Finished');
   });
 
+  it('keeps focus on a run that moves to another group, and takes none once focus has left it', async () => {
+    open('runs?view=state');
+    const focused = await screen.findByRole('link', { name: /^43/ });
+    const move = async (state: string) => {
+      saved['runs.json'] = { runs: [run('43', { state })] };
+      await nextRead();
+    };
+    focused.focus();
+    await move('finished');
+    const finished = screen.getByRole('region', { name: 'Finished (1)' });
+    expect(document.activeElement).toBe(within(finished).getByRole('link', { name: '43' }));
+    (document.activeElement as HTMLElement).blur();
+    await move('ready');
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('changes an open run, keeping focus where it was', async () => {
     open('runs/42');
     expect((await facts('Status')).Phase).toBe('plan (stage A)');
