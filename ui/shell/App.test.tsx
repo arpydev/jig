@@ -27,7 +27,7 @@ describe('layout', () => {
     open('/p/sample-app/');
     const user = userEvent.setup();
     const reached: string[] = [];
-    for (let step = 0; step < 6; step += 1) {
+    for (let step = 0; step < 7; step += 1) {
       await user.tab();
       reached.push(document.activeElement!.textContent!);
     }
@@ -35,6 +35,7 @@ describe('layout', () => {
       'Skip to content',
       'Sessions',
       'Components',
+      'Roadmap',
       'Theme: light',
       'Hide session list',
       'Hide details',

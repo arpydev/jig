@@ -3,6 +3,7 @@ import './global.css';
 import { MantineProvider, Text } from '@mantine/core';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Allowance } from './Allowance';
+import { RoadmapPage } from '../roadmap/RoadmapPage';
 import { ComponentsPage } from './ComponentsPage';
 import { PanelToggle } from './PanelToggle';
 import { SessionTree } from './SessionTree';
@@ -20,8 +21,10 @@ const decoded = (text: string) => {
 
 const address = () => {
   const [, , project = '', page = ''] = location.pathname.split('/');
-  return { project: decoded(project), page: page === 'components' ? page : '' };
+  return { project: decoded(project), page: page === 'components' || page === 'roadmap' ? page : '' } as const;
 };
+
+const PAGES = { '': 'Sessions', components: 'Components', roadmap: 'Roadmap' } as const;
 
 function Layout() {
   const [{ project, page }, setAddress] = useState(address);
@@ -39,7 +42,7 @@ function Layout() {
     return () => removeEventListener('popstate', onPop);
   }, []);
   useEffect(() => {
-    document.title = `${page ? 'Components' : 'Sessions'} · ${project} · jig`;
+    document.title = `${PAGES[page]} · ${project} · jig`;
   }, [page, project]);
   useEffect(() => {
     if (navigated.current) heading.current?.focus();
@@ -82,8 +85,9 @@ function Layout() {
           jig / {project}
         </Text>
         <nav aria-label="Pages" className={classes.nav}>
-          {link('', 'Sessions')}
-          {link('components', 'Components')}
+          {link('', PAGES[''])}
+          {link('components', PAGES.components)}
+          {link('roadmap', PAGES.roadmap)}
         </nav>
         <ThemeSwitch />
         {!page && toggle('list', 'session list')}
@@ -98,9 +102,11 @@ function Layout() {
         )}
         <main id="content" className={classes.main}>
           <h1 ref={heading} tabIndex={-1} className={classes.heading}>
-            {page ? 'Components' : `${project} sessions`}
+            {page === 'components' ? PAGES.components : `${project} ${page || 'sessions'}`}
           </h1>
-          {page ? <ComponentsPage /> : <Text c="dimmed">Choose a session to read it.</Text>}
+          {page === '' && <Text c="dimmed">Choose a session to read it.</Text>}
+          {page === 'components' && <ComponentsPage />}
+          {page === 'roadmap' && <RoadmapPage source={`${base}roadmap.json`} />}
         </main>
         {!page && (
           <aside id="details" className={`${classes.side} ${classes.details}`} aria-label="Session details" hidden={!shown.details}>

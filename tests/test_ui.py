@@ -127,6 +127,7 @@ class Server(unittest.TestCase):
         for case, headers in refused.items():
             with self.subTest(case):
                 self.assertEqual(self.get(self.project, **headers)[0], 403)
+        self.assertEqual(self.get(f"{self.project}roadmap.json")[0], 403, "the data without a key")
         self.assertEqual(self.get(f"{self.project}?code={self.code}")[0], 403, "used code")
         self.assertEqual(self.get(self.project, method="POST", Cookie=cookie)[0], 405)
         own = f"http://127.0.0.1:{self.port}"
