@@ -61,7 +61,7 @@ class RunRepo(Commands, unittest.TestCase):
         return p
 
     def drive(self, *args):
-        return subprocess.run([sys.executable, DRIVE, *args, "--repo", self.root], capture_output=True, text=True, env=self.env)
+        return subprocess.run([sys.executable, DRIVE, *jig_binary.with_facts(args), "--repo", self.root], capture_output=True, text=True, env=self.env)
 
     def ok(self, *args):
         r = self.drive(*args)
@@ -326,7 +326,7 @@ Skill: implement-spec
         with open(os.path.join(self.runs, "s1.log.lock"), "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             starter = subprocess.Popen([sys.executable, DRIVE, "start", "s1", "--tickets", self.tickets,
-                                        "--base", "main", "--repo", self.root],
+                                        "--base", "main", *jig_binary.FACTS, "--repo", self.root],
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ENV)
             deadline = time.time() + 30
             while not os.path.exists(os.path.join(self.runs, "s1-state.json")) and time.time() < deadline:
@@ -373,7 +373,7 @@ class RetroLeversTest(RunRepo):
         self.assertIn("--accept-base-failure", self.drive("start", "s1", "--tickets", self.tickets,
                                                           "--base", "main").stderr)
         overrides = os.path.join(self.root, "overrides.jsonl")
-        r = subprocess.run([sys.executable, DRIVE, "start", "s1", "--tickets", self.tickets, "--base", "main",
+        r = subprocess.run([sys.executable, DRIVE, "start", "s1", *jig_binary.FACTS, "--tickets", self.tickets, "--base", "main",
                             "--accept-base-failure", "flaky lint on main, fixed elsewhere", "--repo", self.root],
                            capture_output=True, text=True, env=dict(ENV, JIG_OVERRIDES_LOG=overrides))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

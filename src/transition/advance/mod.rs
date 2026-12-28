@@ -14,7 +14,7 @@ use asked::{Asked, Move};
 pub use checkpoint::WAITS;
 pub use free::{free, ABOUT as FREE_ABOUT, ARGS as FREE_ARGS};
 use handoff::Handoff;
-use leaving::{uncommitted, Bend};
+use leaving::{note_version, uncommitted, Bend};
 use said::{read_now, Brief};
 use serde_json::{json, Map, Value};
 use std::fs;
@@ -346,6 +346,7 @@ impl Step<'_> {
         state["stage"] = json!(letter);
         if !next.ends {
             self.note_phase(state);
+            note_version(state, phase);
             let read = read_now(phase);
             return format!(
                 "{ticket}: {phase} phase (stage {letter}), same session. Read now: {read}\n"

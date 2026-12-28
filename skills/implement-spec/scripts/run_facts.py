@@ -9,6 +9,7 @@ import jig
 import resolve
 
 KINDS = ("feature", "fix", "refactor", "docs", "chore")
+TITLE_LIMIT = 200
 
 
 def now():
@@ -19,8 +20,9 @@ def problem_with(kind, title):
     """Why the kind or title can't be saved, or None. Either may be absent."""
     if kind is not None and kind not in KINDS:
         return f"'{kind}' is not a kind of task: use one of {', '.join(KINDS)}"
-    if title is not None and (not title.strip() or "\n" in title.strip()):
-        return "the title is one line of text"
+    title_is_bad = title is not None and not (title.strip().isprintable() and 0 < len(title.strip()) <= TITLE_LIMIT)
+    if title_is_bad:
+        return f"the title is one line of text, at most {TITLE_LIMIT} characters"
     return None
 
 
@@ -28,6 +30,13 @@ def refuse(kind, title, fail):
     problem = problem_with(kind, title)
     if problem:
         fail(problem)
+
+
+def require(kind, title, fail):
+    """A spec run has no later gate to ask for them, so it can't start without both."""
+    if kind is None or title is None:
+        fail(f"`start` needs --kind ({', '.join(KINDS)}) and --title, as the developer confirmed them")
+    refuse(kind, title, fail)
 
 
 def describe(state, kind, title):
@@ -60,9 +69,9 @@ def at_stage(run):
 
 
 def after_step(run, step):
-    note_commits(run.state, run.main, run.state["branch"], run.state["base"])
+    at_stage(run)
     if step == "retro":
-        run.state["finishedAt"] = now()
+        run.state.setdefault("finishedAt", now())
 
 
 def note_version(state, repo, phase):
@@ -86,10 +95,15 @@ def default_branch(repo):
 
 def note_commits(state, repo, branch=None, base=None):
     """Where the run's branch left its base, and its last commit. A branch with nothing beyond the base has
-    merged or not begun, so it doesn't replace commits already recorded."""
+    merged or not begun, so it keeps a start already recorded, and a run saved before this gets neither."""
     branch = branch or "HEAD"
     head = git(repo, "rev-parse", "--verify", "--quiet", f"{branch}^{{commit}}")
     point = head and git(repo, "merge-base", base or default_branch(repo), head)
-    if not point or (point == head and state.get("startCommit") != state.get("endCommit")):
+    if not point:
+        return
+    if point == head:
+        if "startCommit" in state or "startedAt" in state:
+            state.setdefault("startCommit", point)
+            state["endCommit"] = head
         return
     state["startCommit"], state["endCommit"] = point, head

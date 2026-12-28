@@ -329,7 +329,7 @@ def cmd_finish(run, session, reasons, repo):
              "close the run anyway, rerun with --accept-unmerged \"<reason>\" (logged):\n- "
              + "\n- ".join(branches))
     state["finished"] = date.today().isoformat()
-    state["finishedAt"] = run_facts.now()
+    state.setdefault("finishedAt", run_facts.now())
     run_facts.note_commits(state, repo, (state.get("owner") or {}).get("branch"))
     run.save(state)
     print(f"{run.spec}: finished; the retro's fixes are merged.")

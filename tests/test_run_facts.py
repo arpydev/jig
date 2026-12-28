@@ -3,6 +3,7 @@ import json
 import os
 import shlex
 import subprocess
+import sys
 import unittest
 from datetime import datetime
 
@@ -102,6 +103,72 @@ class TicketRun(StageBase):
         self.assertGreaterEqual(datetime.fromisoformat(state["finishedAt"]),
                                 datetime.fromisoformat(state["startedAt"]))
 
+    def commits(self):
+        return self.state()["startCommit"], self.state()["endCommit"]
+
+    def at_retro(self):
+        state = self.state()
+        state["phase"] = "retro"
+        with open(os.path.join(self.runs, "7-implement.json"), "w") as f:
+            json.dump(state, f)
+
+    def on_a_new_branch(self):
+        git(self.root, "symbolic-ref", "HEAD", "refs/heads/main")
+        base = commit(self.root, "base")
+        git(self.root, "switch", "-qc", "work")
+        self.ok("start", "7")
+        return base
+
+    def merge_and_finish(self):
+        git(self.root, "switch", "-q", "main")
+        git(self.root, "merge", "-q", "--ff-only", "work")
+        self.at_retro()
+        self.ok("finish", "7")
+
+    def test_a_branch_merged_before_any_later_stage_keeps_its_start(self):
+        base = self.on_a_new_branch()
+        head = commit(self.root, "one")
+        self.merge_and_finish()
+        self.assertEqual(self.commits(), (base, head))
+
+    def test_a_commit_after_the_last_stage_is_the_end_once_merged(self):
+        base = self.on_a_new_branch()
+        commit(self.root, "one")
+        self.ok("start", "7")
+        fix = commit(self.root, "fix")
+        self.merge_and_finish()
+        self.assertEqual(self.commits(), (base, fix))
+
+    def test_an_older_run_already_merged_records_no_commits(self):
+        git(self.root, "symbolic-ref", "HEAD", "refs/heads/main")
+        commit(self.root, "base")
+        self.ok("start", "7")
+        later = ("startedAt", "startCommit", "endCommit")
+        with open(os.path.join(self.runs, "7-implement.json")) as f:
+            old = {k: v for k, v in json.load(f).items() if k not in later}
+        with open(os.path.join(self.runs, "7-implement.json"), "w") as f:
+            json.dump(old, f)
+        self.ok("start", "7")
+        self.assertNotIn("startCommit", self.state())
+
+    def test_finishing_again_keeps_the_first_finish_time(self):
+        self.ok("start", "7")
+        self.at_retro()
+        self.ok("finish", "7")
+        state = self.state()
+        state["finishedAt"] = "2026-01-02T03:04:05+00:00"
+        with open(os.path.join(self.runs, "7-implement.json"), "w") as f:
+            json.dump(state, f)
+        self.ok("finish", "7")
+        self.assertEqual(self.state()["finishedAt"], "2026-01-02T03:04:05+00:00")
+
+    def test_a_title_is_one_short_line(self):
+        self.ok("start", "7")
+        for title in ("x" * 201, "a\rb", "a\u2028b"):
+            self.refused("about", "7", "fix", title)
+        self.assertNotIn("title", self.state())
+        self.ok("about", "7", "fix", "x" * 200)
+
 
 class SpecRun(test_drive.RunRepo):
     def test_a_spec_run_records_its_facts_from_start_to_finish(self):
@@ -122,6 +189,20 @@ class SpecRun(test_drive.RunRepo):
         state = self.state()
         self.assertEqual((state["startCommit"], state["endCommit"]), (base, head))
         self.assertIn("finishedAt", state)
+
+    def test_a_step_done_under_another_version_adds_it(self):
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main", "--kind", "fix", "--title", "Models")
+        self.env = other_version(self.env, os.path.join(self.tmp.name, "newer"), "9.9.9")
+        self.ok("done", "s1", "explore")
+        self.assertEqual(self.state()["jigVersions"][1:], [{"version": "9.9.9", "phase": "tickets"}])
+
+    def test_a_start_without_a_kind_or_a_title_starts_nothing(self):
+        for given in ([], ["--kind", "fix"], ["--title", "Models"]):
+            r = subprocess.run([sys.executable, test_drive.DRIVE, "start", "s1", "--tickets", self.tickets, "--base",
+                                "main", *given, "--repo", self.root], capture_output=True, text=True, env=self.env)
+            self.assertNotEqual(r.returncode, 0, given)
+            self.assertIn("--kind", r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.runs, "s1-state.json")))
 
     def test_a_kind_off_the_list_starts_nothing(self):
         r = self.drive("start", "s1", "--tickets", self.tickets, "--base", "main", "--kind", "spike")

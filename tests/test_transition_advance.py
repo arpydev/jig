@@ -233,6 +233,16 @@ class Rules(Moving):
         self.save(dict(self.state(), phase="grill", stage="A", ended_sessions=[]))
         self.advances("plan", code=0, says="7: plan phase (stage A), same session. Read now: ")
 
+    def test_a_phase_reached_in_the_same_session_records_another_jig_version(self):
+        self.ok("start", "7")
+        self.ok("knowledge", "7", "src/")
+        self.ok("about", "7", "feature", "Greet by name")
+        older = [{"version": "0.0.1", "phase": "grill"}]
+        self.save(dict(self.state(), jigVersions=older))
+        self.advances("plan", code=0, says="7: plan phase")
+        now = {"version": "built from source", "phase": "plan"}
+        self.assertEqual(self.state()["jigVersions"], older + [now])
+
     def test_a_run_saved_before_kinds_leaves_the_grill_without_one(self):
         self.ok("start", "7")
         self.ok("knowledge", "7", "src/")

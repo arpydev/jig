@@ -7,7 +7,7 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
 
   drive.py tickets --check <file>            validate a tickets file (see below)
   drive.py start <spec> --tickets <file> --base <branch> [--branch <name>] [--bootstrap <ticket>]
-                 [--accept-base-failure "<reason>"] [--kind <kind>] [--title "<title>"]
+                 [--accept-base-failure "<reason>"] --kind <kind> --title "<title>"
                                              create the integration branch and its worktree; the
                                              base must pass its checks. On a new repository whose
                                              first ticket creates the check command, --bootstrap
@@ -271,7 +271,7 @@ def check_bootstrap(tickets, tickets_file, boot):
 
 
 def cmd_start(run, tickets_file, base, branch, boot=None, accept=None, kind=None, title=None):
-    run_facts.refuse(kind, title, fail)
+    run_facts.require(kind, title, fail)
     if boot and accept:
         fail("--bootstrap and --accept-base-failure don't go together: bootstrap already skips the base check")
     jig.require(run.repo)

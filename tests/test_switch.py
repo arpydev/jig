@@ -65,7 +65,7 @@ class Claimed(Switch):
         self.as_session("claimer")
         self.claimed("1")
         self.values.update(base=self.tip("main"), tree=self.tip("main^{tree}"))
-        started_with = ("startedAt", "settings", "jigVersions", "startCommit", "endCommit")
+        started_with = ("startedAt", "settings", "jigVersions", "startCommit", "endCommit", "taskKind", "title")
         claimed = {key: value for key, value in self.state().items() if key not in started_with}
         self.assertEqual(claimed, json.loads(self.recorded("claimed/s1-state.json")))
         self.assertEqual(self.saved(self.runs, "s1-agents.md"), self.recorded("claimed/s1-agents.md"))

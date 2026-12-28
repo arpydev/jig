@@ -213,7 +213,8 @@ def transition(action, operation, ticket, rest):
         return UNSUPPORTED
     if operation in ("criteria", "done") and len(rest) == 3 and rest[1:] == identity and not rest[0].startswith("--"):
         return None
-    if operation == "about" and len(rest) == 4 and rest[2:] == identity and not rest[1].startswith("--"):
+    if operation == "about" and len(rest) == 4 and rest[2:] == identity and not any(
+            word.startswith("--") for word in rest[:2]):
         return None
     return UNSUPPORTED
 

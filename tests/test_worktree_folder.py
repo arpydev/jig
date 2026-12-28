@@ -29,7 +29,7 @@ class Folder(test_claim.ClaimRepo):
         """The worktree folders `start`, `worktree` and `claim` make for a run, called from cwd."""
         tickets = self.write(f".claude/workflow-runs/{run}.json", json.dumps(TICKETS))
         self.call(sys.executable, test_drive.DRIVE, "start", run, "--tickets", tickets, "--base", "main",
-                  cwd=cwd, home=home)
+                  *test_drive.jig_binary.FACTS, cwd=cwd, home=home)
         self.call(test_drive.BINARY, "claim", run, "docs/1", cwd=cwd, home=home)
         self.call(test_claim.BINARY, "claim", run, "docs/2", cwd=cwd, home=home)
         with open(os.path.join(self.runs, f"{run}-state.json")) as f:

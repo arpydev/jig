@@ -37,7 +37,7 @@ class Installed(test_switch.Switch):
                               stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
     def drive(self, *args):
-        return self.script("implement-spec", "drive.py", *args)
+        return self.script("implement-spec", "drive.py", *jig_binary.with_facts(args))
 
     def stage(self, *args):
         return self.script("implement", "stage.py", *args, "--session", "s")

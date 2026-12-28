@@ -245,6 +245,10 @@ class CodexGuard(GuardBase):
                                          "owner": {"host": "codex", "worktree": str(self.repo)}}))
 
         phase("build")
+        about = f"python3 {stage} about example"
+        self.assertEqual(self.call(f"{about} fix 'Greet by name' {session}"), {})
+        for flagged in (f"{about} --take 'Greet by name' {session}", f"{about} fix --take {session}"):
+            self.assertIn("Claude", self.denied(flagged), flagged)
         grade.write_text("**Current autonomy level: 2.**")
         for removed in (f"advance example deploy {session} --to codex", f"check example {session}",
                         f"stay example {session}"):
