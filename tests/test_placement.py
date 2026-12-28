@@ -53,7 +53,7 @@ class JigReachesTheRule(Project):
                 self.assertEqual(entries_linked_from(CORE, "CODING_STANDARDS.md"), [RULE])
 
     def test_a_retro_reaches_the_same_rule_from_its_step_additions(self):
-        self.copy(".claude/workflow.json", "CODING_STANDARDS.md", DECISIONS)
+        self.copy(".claude/workflow.json", "CODING_STANDARDS.md", "docs/agents/release-page.md", DECISIONS)
         reached = [e for f in self.retro_files() for e in entries_linked_from(self.root, f)]
         self.assertEqual(reached, [RULE])
 

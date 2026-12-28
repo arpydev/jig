@@ -21,7 +21,8 @@
   "verifySkill": "verify-jig",
   "steps": {
     "retro": [
-      "CODING_STANDARDS.md"
+      "CODING_STANDARDS.md",
+      "docs/agents/release-page.md"
     ]
   }
 }
