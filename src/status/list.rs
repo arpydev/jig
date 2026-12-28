@@ -1,5 +1,6 @@
-use super::{state, Status, SCHEMA_VERSION};
+use super::{sessions, state, Status, SCHEMA_VERSION};
 use crate::cli::{Command, Failure, Outcome};
+use crate::events::Log;
 use crate::gate::waiting_phase;
 use crate::repo::Settings;
 use crate::runs::{self, Kind, Listed};
@@ -25,6 +26,7 @@ fn entry(project: &str, listed: &Listed) -> Value {
         "progress": null,
         "owner": null,
         "checkpoint": null,
+        "sessions": null,
         "started": null,
         "finished": null,
         "problem": null,
@@ -67,6 +69,8 @@ fn fill(out: &mut Value, cwd: &Path, runs: &Path, listed: &Listed) -> Result<(),
         state = state::of(listed.kind, &saved, !out["checkpoint"].is_null());
     }
     out["state"] = json!(state);
+    let log = Log::open(runs, &listed.name);
+    out["sessions"] = sessions::counts(&log, listed.kind, &saved, state)?;
     Ok(())
 }
 
@@ -78,10 +82,7 @@ fn shown(project: &str, cwd: &Path, runs: &Path, listed: &Listed) -> Value {
     out
 }
 
-fn run(cwd: &Path, args: &[String]) -> Outcome {
-    if !args.is_empty() {
-        return Err(Failure::Usage);
-    }
+pub fn listing(cwd: &Path) -> Result<Value, String> {
     let settings = Settings::load(cwd)?;
     let folder = settings.runs()?;
     let project = settings.main.file_name().unwrap_or_default();
@@ -91,6 +92,12 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
         .iter()
         .map(|l| shown(&project, cwd, &folder, l))
         .collect();
-    let out = json!({"schemaVersion": SCHEMA_VERSION, "runs": listed});
-    Ok(format!("{out:#}\n"))
+    Ok(json!({"schemaVersion": SCHEMA_VERSION, "runs": listed}))
+}
+
+fn run(cwd: &Path, args: &[String]) -> Outcome {
+    if !args.is_empty() {
+        return Err(Failure::Usage);
+    }
+    Ok(format!("{:#}\n", listing(cwd)?))
 }

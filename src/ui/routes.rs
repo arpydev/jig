@@ -1,4 +1,4 @@
-use super::roadmap;
+use super::{roadmap, runs};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
@@ -17,6 +17,8 @@ const ROUTES: &[Route] = &[
     ("components", Site::shell),
     ("roadmap", Site::shell),
     ("roadmap.json", Site::roadmap),
+    ("runs", Site::shell),
+    ("runs.json", Site::runs),
 ];
 
 const TYPES: &[(&str, &str)] = &[
@@ -116,6 +118,18 @@ impl Site {
         roadmap::read("gh".as_ref(), &self.checkout)
     }
 
+    fn runs(&self) -> Reply {
+        runs::list(&self.checkout)
+    }
+
+    fn run_page(&self, address: &str) -> Reply {
+        match address.split_once('/') {
+            None if !address.is_empty() => self.shell(),
+            Some((run, "status.json")) => runs::one(&self.checkout, &decoded(run)),
+            _ => missing(),
+        }
+    }
+
     pub fn home(&self) -> String {
         format!("/p/{}/", encoded(&self.project))
     }
@@ -152,6 +166,9 @@ impl Site {
                 escaped(&self.project)
             );
             return Reply::html(404, &body);
+        }
+        if let Some(address) = page.strip_prefix("runs/") {
+            return self.run_page(address);
         }
         ROUTES
             .iter()

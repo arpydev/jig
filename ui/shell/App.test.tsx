@@ -27,13 +27,14 @@ describe('layout', () => {
     open('/p/sample-app/');
     const user = userEvent.setup();
     const reached: string[] = [];
-    for (let step = 0; step < 7; step += 1) {
+    for (let step = 0; step < 8; step += 1) {
       await user.tab();
       reached.push(document.activeElement!.textContent!);
     }
     expect(reached).toEqual([
       'Skip to content',
       'Sessions',
+      'Runs',
       'Components',
       'Roadmap',
       'Theme: light',

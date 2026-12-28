@@ -1,10 +1,12 @@
 import '@mantine/core/styles.css';
 import './global.css';
 import { MantineProvider, Text } from '@mantine/core';
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Allowance } from './Allowance';
+import { RunsPage } from '../runs/RunsPage';
 import { RoadmapPage } from '../roadmap/RoadmapPage';
 import { ComponentsPage } from './ComponentsPage';
+import { PageLink } from './PageLink';
 import { PanelToggle } from './PanelToggle';
 import { SessionTree } from './SessionTree';
 import { cssVariables, theme } from './theme';
@@ -19,16 +21,20 @@ const decoded = (text: string) => {
   }
 };
 
+const PAGES = { '': 'Sessions', runs: 'Runs', components: 'Components', roadmap: 'Roadmap' } as const;
+
+const isPage = (name: string): name is keyof typeof PAGES => Object.hasOwn(PAGES, name);
+
 const address = () => {
-  const [, , project = '', page = ''] = location.pathname.split('/');
-  return { project: decoded(project), page: page === 'components' || page === 'roadmap' ? page : '' } as const;
+  const [, , project = '', page = '', run = ''] = location.pathname.split('/');
+  const known = isPage(page) ? page : '';
+  return { project: decoded(project), page: known, run: known === 'runs' ? decoded(run) : '' };
 };
 
-const PAGES = { '': 'Sessions', components: 'Components', roadmap: 'Roadmap' } as const;
-
 function Layout() {
-  const [{ project, page }, setAddress] = useState(address);
+  const [{ project, page, run }, setAddress] = useState(address);
   const [shown, setShown] = useState({ list: true, details: true });
+  const content = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const navigated = useRef(false);
   const base = `/p/${encodeURIComponent(project)}/`;
@@ -42,28 +48,30 @@ function Layout() {
     return () => removeEventListener('popstate', onPop);
   }, []);
   useEffect(() => {
-    document.title = `${PAGES[page]} · ${project} · jig`;
-  }, [page, project]);
+    document.title = `${run ? `Run ${run}` : PAGES[page]} · ${project} · jig`;
+  }, [page, project, run]);
   useEffect(() => {
-    if (navigated.current) heading.current?.focus();
-  }, [page]);
+    const placed = content.current?.contains(document.activeElement);
+    if (navigated.current && !placed) heading.current?.focus();
+  }, [page, run]);
 
-  const link = (to: string, name: string) => (
-    <a
+  const go = (to: string) => {
+    history.pushState(null, '', base + to);
+    navigated.current = true;
+    setAddress(address());
+  };
+
+  const link = (to: keyof typeof PAGES) => (
+    <PageLink
       className={classes.link}
       href={base + to}
-      aria-current={page === to ? 'page' : undefined}
-      onClick={(event: MouseEvent) => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
-        event.preventDefault();
-        if (page === to) return;
-        history.pushState(null, '', base + to);
-        navigated.current = true;
-        setAddress(address());
+      aria-current={page === to ? (run ? 'true' : 'page') : undefined}
+      onOpen={() => {
+        if (page !== to || run) go(to);
       }}
     >
-      {name}
-    </a>
+      {PAGES[to]}
+    </PageLink>
   );
 
   const toggle = (panel: 'list' | 'details', name: string) => (
@@ -85,9 +93,10 @@ function Layout() {
           jig / {project}
         </Text>
         <nav aria-label="Pages" className={classes.nav}>
-          {link('', PAGES[''])}
-          {link('components', PAGES.components)}
-          {link('roadmap', PAGES.roadmap)}
+          {link('')}
+          {link('runs')}
+          {link('components')}
+          {link('roadmap')}
         </nav>
         <ThemeSwitch />
         {!page && toggle('list', 'session list')}
@@ -100,10 +109,11 @@ function Layout() {
             <Allowance />
           </section>
         )}
-        <main id="content" className={classes.main}>
+        <main ref={content} id="content" className={classes.main}>
           <h1 ref={heading} tabIndex={-1} className={classes.heading}>
-            {page === 'components' ? PAGES.components : `${project} ${page || 'sessions'}`}
+            {run ? `Run ${run}` : page === 'components' ? PAGES.components : `${project} ${page || 'sessions'}`}
           </h1>
+          {page === 'runs' && <RunsPage base={base} run={run} onGo={go} />}
           {page === '' && <Text c="dimmed">Choose a session to read it.</Text>}
           {page === 'components' && <ComponentsPage />}
           {page === 'roadmap' && <RoadmapPage source={`${base}roadmap.json`} />}

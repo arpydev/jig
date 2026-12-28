@@ -1,5 +1,6 @@
 mod autonomy;
 mod list;
+mod sessions;
 mod spec;
 mod state;
 mod ticket;
@@ -8,7 +9,7 @@ use crate::cli::{Command, Failure, Outcome};
 use crate::repo::Settings;
 use crate::runs::{self, Kind};
 use crate::schedule;
-pub use list::COMMAND as RUNS;
+pub use list::{listing, COMMAND as RUNS};
 use serde_json::{Map, Value};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
