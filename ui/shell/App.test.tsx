@@ -140,6 +140,12 @@ describe('component page', () => {
       expect(screen.getAllByText(name, { selector: 'span' }).length).toBeGreaterThan(0);
   });
 
+  it('shows an allowance that is current, missing and out of date', () => {
+    open('/p/sample-app/components');
+    for (const reading of [/resets in 2h 10m/, /5-hour: not available/, /reset time passed, so this is old/])
+      expect(screen.getAllByText(reading).length).toBeGreaterThan(0);
+  });
+
   it('shows the layout controls in each state, and an empty and a long session tree', () => {
     open('/p/sample-app/components');
     for (const name of ['Current page', 'Another page', 'Skip to content'])

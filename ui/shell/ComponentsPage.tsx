@@ -98,6 +98,7 @@ export function ComponentsPage() {
         <Group align="flex-start" grow>
           <Allowance fiveHour={{ used: 42, resetsIn: 7800 }} weekly={{ used: 93, resetsIn: 187_200 }} />
           <Allowance />
+          <Allowance fiveHour={{ used: 61, resetsIn: 0 }} weekly={{ used: 12, resetsIn: 0 }} />
         </Group>
       </Section>
       <Section name="Session tree">
