@@ -7,11 +7,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 
 CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FOLDER = os.path.join(CORE, "target", "debug")
 BINARY = os.path.join(FOLDER, "jig")
+LOGS = tempfile.TemporaryDirectory()
 
 
 def setUpModule():
@@ -47,6 +49,7 @@ def guard(hooks, name, env=None):
         return [sys.executable, "-I", os.path.join(hooks, name)], env
     built()
     env = dict(os.environ if env is None else env, JIG_BIN_DIR=FOLDER)
+    env.setdefault("JIG_OVERRIDES_LOG", os.path.join(LOGS.name, "overrides.jsonl"))
     return ["sh", os.path.join(hooks, "jig-guard.sh"), LAUNCHED[name]], env
 
 

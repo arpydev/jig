@@ -38,7 +38,8 @@ BINARY = os.path.join(CORE, "target", "release", "jig")
 
 def base_env(home):
     env = {k: v for k, v in os.environ.items() if k not in ("JIG_SESSION_ID", "CLAUDE_CODE_SESSION_ID")}
-    env.update(CLAUDE_HOME=home, JIG_BIN_DIR=os.path.dirname(BINARY))
+    env.update(CLAUDE_HOME=home, JIG_BIN_DIR=os.path.dirname(BINARY),
+               JIG_OVERRIDES_LOG=os.path.join(os.path.dirname(home), "overrides.jsonl"))
     return env
 
 

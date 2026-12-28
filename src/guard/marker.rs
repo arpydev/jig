@@ -47,7 +47,7 @@ fn spend(session: &str, guard: &str) -> Result<Option<Value>, Fault> {
     Ok(spent)
 }
 
-fn overrides_log() -> PathBuf {
+pub(super) fn overrides_log() -> PathBuf {
     let set = std::env::var_os("JIG_OVERRIDES_LOG").filter(|path| !path.is_empty());
     set.map_or_else(
         || {
