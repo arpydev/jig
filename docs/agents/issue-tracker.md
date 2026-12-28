@@ -34,7 +34,7 @@ GitHub shares one number space across issues and PRs, so a bare `#42` may be eit
 
 Create a GitHub issue. Work found along the way, in a run or in any other session, first has to pass the retro skill's rule for raising a ticket (`skills/retro/SKILL.md`, "The retro").
 
-Give a new issue a release milestone, 2.5 unless it blocks an earlier release. Then put every issue you added, merged or closed on the maintainer's roadmap page (their claude.ai artifact titled "Jig release plan"), counts included, in the same session.
+Give a new issue a release milestone, 2.5 unless it blocks an earlier release.
 
 ## When a skill says "fetch the relevant ticket"
 
