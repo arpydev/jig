@@ -222,6 +222,7 @@ The upgrade from v1.9.0 and the `drive.py` and `stage.py` commands that only cal
 - The skills call `jig` directly. A second name for a command has to be kept in step with it and tested.
 - Accepted loss: with the opt-in Codex guards on, Codex can't end a stage.
 - Two working rules, agreed on 24 December: at most 10 deliberate breaks a ticket, and a follow-up is dropped unless it stopped or broke real work or came up twice.
+- Tightened on 28 December, when 68 open tickets were cut to 43: coming up twice no longer earns a new ticket. The rule is in the retro skill.
 
 ### A pack check reports, and Jig decides (#76)
 
