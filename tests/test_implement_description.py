@@ -27,6 +27,10 @@ class PublishDescription(Tickets):
         told = self.says("7")
         self.assertIn("jig triage 7", told)
         self.assertNotIn("gh pr create", told)
+        triage.write_text("| S1 | left | |\n")
+        told = self.says("7")
+        self.assertIn("Why column", told)
+        self.assertNotIn("gh pr create", told)
 
     def test_an_open_pr_needs_its_description_updated_before_retro(self):
         self.run_as_told(self.ready_to_go_out())

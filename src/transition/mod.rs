@@ -18,7 +18,7 @@ pub use ended::COMMAND as ENDED;
 pub use merge::COMMAND as MERGE;
 pub use report::COMMAND as REPORT;
 pub use triage::{answers as triage_answers, COMMAND as TRIAGE};
-pub(crate) use triage::{body_contains, disclosures};
+pub(crate) use triage::{body_contains, require as review_disclosures};
 
 use crate::repo::helper;
 use crate::runs::in_run_name;

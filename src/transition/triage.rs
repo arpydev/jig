@@ -232,10 +232,6 @@ fn body_file(ticket: &str) -> String {
 
 pub(crate) use body::contains as body_contains;
 
-pub(crate) fn disclosures(runs: &Path, ticket: &str) -> Result<Option<Vec<String>>, String> {
-    draft_disclosures(runs, ticket, check(runs, ticket)?.1.lines)
-}
-
 pub fn require(runs: &Path, ticket: &str, state: &Value) -> Result<Option<Vec<String>>, String> {
     let (_, checked) = check(runs, ticket)?;
     let open = outstanding(&checked.problems, &state["left"]);
