@@ -14,8 +14,9 @@ In Codex, run `python3 -I <Jig checkout>/scripts/codex_guard.py gate <checkpoint
 ## Start
 
 1. Fetch the ticket once, the way `settings.py get tracker.tickets` says, and state its title. If the reference is ambiguous, ask. Work the developer describes without a ticket skips the fetch; name the run after it in a few words.
-2. Call the Skill tool with `retro` and start its friction log for the run `<ticket>`.
-3. Track the phases below as the task list, so the developer sees where things stand.
+2. Pick the effort, unless the ticket already has a run: a run is always full. Read the ticket and the code it touches, then follow [references/effort.md](references/effort.md) to propose **low**, **medium** or **full** with a one-line reason. Low and medium run from that file instead of the rest of this skill. Full carries on below once the developer agrees.
+3. Call the Skill tool with `retro` and start its friction log for the run `<ticket>`.
+4. Track the phases below as the task list, so the developer sees where things stand.
 
 ## Phases
 
@@ -29,7 +30,7 @@ Each phase starts with `settings.py steps <phase>`: read each file it prints and
 | deploy | Deploy as the step additions say, to the developer's own environment. Any other environment is `gate outward` first. | | Say what you will deploy and where before deploying; `gate outward` outside the developer's own environment |
 | verify | Prove each acceptance criterion in the developer's own environment. | [references/verify.md](references/verify.md) | `gate layer`: evidence per acceptance criterion reported, with what wasn't tested |
 | review | Fresh review, then the checks before the PR. | [references/review.md](references/review.md) | Always waits: the developer picks which findings to fix now; opening the PR is `gate outward` |
-| retro | Runs last, after sign-off: `jig advance <ticket> retro` refuses until the branch has an open PR and, when the project sets `signedOff`, the ticket is signed off. Finish the `retro` skill's steps for the run, then `S finish <ticket>`, which refuses while a retro branch this run created in the core or a pack is unmerged. Each refusal names its reason flag; use one only when the developer says so. | | Always waits: each proposed change shown; apply only approved ones |
+| retro | Runs last, after sign-off: `jig advance <ticket> retro` refuses until the branch has an open PR and, when the project sets `signedOff`, the ticket is signed off. Finish the `retro` skill's steps for the run, add its row to the effort record ([references/effort.md](references/effort.md), Tuning), then `S finish <ticket>`, which refuses while a retro branch this run created in the core or a pack is unmerged. Each refusal names its reason flag; use one only when the developer says so. | | Always waits: each proposed change shown; apply only approved ones |
 
 A phase with no step additions and nothing to do (deploy in a repo with nothing to deploy) is skipped with one line saying so.
 
