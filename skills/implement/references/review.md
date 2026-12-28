@@ -12,6 +12,8 @@ Call the Skill tool with `review-change`: the fixed point is the branch base, th
 
 Before a fix that needs a module or behaviour the plan didn't list, say so, and record a new decision in the decision log: agreeing to a finding isn't agreeing to how it is fixed. Fix only what the developer agrees to, then run the project's full checks with `python3 ~/.claude/skills/setup-workflow/scripts/checks.py`: it runs the `checks` setting (the variants CI runs rather than the fixers) and records the tree, which git-guard needs before it allows a push.
 
+After the fixes, prove again, as [verify.md](verify.md) says, each criterion they touch: passing checks miss what only a real run shows, and no command records which commit verify proved.
+
 A fix that changes how input, errors or resources are handled gets a fresh correctness review of the fix alone before the PR, and a hostile probe at volume (hundreds of requests, not two): re-breaking a guard shows the fix works, not what it broke, and one such fix let keyless requests hang a server.
 
 ## Before the PR
