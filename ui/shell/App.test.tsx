@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
@@ -23,15 +23,29 @@ describe('layout', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('sample-app sessions');
   });
 
-  it('is walked by keyboard from the skip link to the theme switch', async () => {
+  it('is walked by keyboard from the skip link through every header control', async () => {
     open('/p/sample-app/');
     const user = userEvent.setup();
     const reached: string[] = [];
-    for (let step = 0; step < 4; step += 1) {
+    for (let step = 0; step < 6; step += 1) {
       await user.tab();
       reached.push(document.activeElement!.textContent!);
     }
-    expect(reached).toEqual(['Skip to content', 'Sessions', 'Components', 'Theme: light']);
+    expect(reached).toEqual([
+      'Skip to content',
+      'Sessions',
+      'Components',
+      'Theme: light',
+      'Hide session list',
+      'Hide details',
+    ]);
+  });
+
+  it('adds no history entry for the page already open', async () => {
+    open('/p/sample-app/');
+    const before = history.length;
+    await userEvent.setup().click(screen.getByRole('link', { name: 'Sessions' }));
+    expect(history.length).toBe(before);
   });
 
   it('moves focus to the new heading and changes the address on navigation', async () => {
@@ -111,6 +125,7 @@ describe('sessions page', () => {
     expect(screen.getByRole('region', { name: 'Session list' })).toBeTruthy();
     expect(screen.getByRole('main')).toBeTruthy();
     expect(screen.getByRole('complementary', { name: 'Session details' })).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Session list' })).getByText('No sessions yet.')).toBeTruthy();
   });
 });
 
@@ -138,6 +153,15 @@ describe('component page', () => {
     open('/p/sample-app/components');
     for (const name of [...RUN_STATES.map((state) => state.name), ...TASK_KINDS])
       expect(screen.getAllByText(name, { selector: 'span' }).length).toBeGreaterThan(0);
+  });
+
+  it('colours each badge with its own state or kind', () => {
+    open('/p/sample-app/components');
+    const badge = (section: string, name: string) =>
+      within(screen.getByRole('region', { name: section })).getByText(name).closest<HTMLElement>('.mantine-Badge-root')!
+        .outerHTML;
+    for (const { id, name } of RUN_STATES) expect(badge('Run states', name)).toContain(`var(--jig-state-${id})`);
+    for (const kind of TASK_KINDS) expect(badge('Task kinds', kind)).toContain(`var(--jig-kind-${kind})`);
   });
 
   it('shows an allowance that is current, missing and out of date', () => {

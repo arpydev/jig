@@ -3,6 +3,7 @@ import http.client
 import os
 import re
 import resource
+import select
 import signal
 import socket
 import subprocess
@@ -78,6 +79,34 @@ class Server(unittest.TestCase):
             self.assertEqual(f.read(), self.link)
         with self.assertRaises(ConnectionRefusedError):
             socket.create_connection(("127.0.0.2", self.port), timeout=5)
+
+    def restart(self, **env):
+        self.stop()
+        self.process = subprocess.Popen([BINARY, "ui"], cwd=self.repo, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE, text=True, env={**self.env, **env})
+        self.addCleanup(self.process.stderr.close)
+        return re.search(r"http://\S+", self.process.stdout.readline()).group()
+
+    def test_it_says_when_no_browser_opens(self):
+        for browser in ("/no/such/browser", "/bin/false"):
+            with self.subTest(browser):
+                self.restart(BROWSER=browser)
+                self.assertTrue(select.select([self.process.stderr], [], [], 10)[0], "nothing was said")
+                self.assertIn("open the link above", self.process.stderr.readline())
+
+    def test_an_empty_browser_setting_means_the_system_one(self):
+        folder = os.path.dirname(self.opened)
+        system = os.path.join(folder, "open" if sys.platform == "darwin" else "xdg-open")
+        os.rename(self.env["BROWSER"], system)
+        if os.path.exists(self.opened):
+            os.remove(self.opened)
+        link = self.restart(BROWSER="", PATH=f"{folder}:/usr/bin:/bin")
+        for _ in range(500):
+            if os.path.exists(self.opened):
+                break
+            time.sleep(0.01)
+        with open(self.opened) as f:
+            self.assertEqual(f.read(), link)
 
     def test_the_port_closes_when_the_command_stops(self):
         socket.create_connection(("127.0.0.1", self.port), timeout=5).close()

@@ -1,5 +1,5 @@
 export const RUN_STATES = [
-  { id: 'session', name: 'In session', mark: '●' },
+  { id: 'in-session', name: 'In session', mark: '●' },
   { id: 'waiting', name: 'Waiting', mark: '◆' },
   { id: 'ready', name: 'Ready', mark: '▶' },
   { id: 'finished', name: 'Finished', mark: '✓' },

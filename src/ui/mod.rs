@@ -70,13 +70,16 @@ fn path(url: &str) -> &str {
 }
 
 fn open(link: &str) {
-    let program = std::env::var_os("BROWSER").unwrap_or_else(|| {
-        if cfg!(target_os = "macos") {
-            "open".into()
-        } else {
-            "xdg-open".into()
-        }
-    });
+    let program = std::env::var_os("BROWSER")
+        .filter(|program| !program.is_empty())
+        .unwrap_or_else(|| {
+            if cfg!(target_os = "macos") {
+                "open".into()
+            } else {
+                "xdg-open".into()
+            }
+        });
+    let failed = || eprintln!("Couldn't open a browser: open the link above yourself.");
     let opened = std::process::Command::new(program)
         .arg(link)
         .stdin(Stdio::null())
@@ -84,7 +87,14 @@ fn open(link: &str) {
         .stderr(Stdio::null())
         .process_group(0)
         .spawn();
-    if let Ok(mut child) = opened {
-        std::thread::spawn(move || child.wait());
+    match opened {
+        Ok(mut child) => {
+            std::thread::spawn(move || {
+                if !child.wait().is_ok_and(|status| status.success()) {
+                    failed();
+                }
+            });
+        }
+        Err(_) => failed(),
     }
 }

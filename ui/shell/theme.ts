@@ -29,7 +29,7 @@ export const palette: Record<'light' | 'dark', Palette> = {
     onAccent: '#ffffff',
     error: '#b3261e',
     states: {
-      session: { ink: '#0b57d0', fill: '#e3edff' },
+      'in-session': { ink: '#0b57d0', fill: '#e3edff' },
       waiting: { ink: '#8a4b00', fill: '#ffefd2' },
       ready: { ink: '#146c2e', fill: '#dcf4e1' },
       finished: { ink: '#4a5160', fill: '#e8eaee' },
@@ -49,7 +49,7 @@ export const palette: Record<'light' | 'dark', Palette> = {
     onAccent: '#151a22',
     error: '#ffb4ab',
     states: {
-      session: { ink: '#a8c7ff', fill: '#12315f' },
+      'in-session': { ink: '#a8c7ff', fill: '#12315f' },
       waiting: { ink: '#ffc876', fill: '#4a2c05' },
       ready: { ink: '#8fdc9f', fill: '#0f3d1d' },
       finished: { ink: '#c3c8d2', fill: '#2e333d' },

@@ -46,7 +46,7 @@ The server is hand-written on `std`, with `httparse` reading the request head, c
 
 ### A one-time code opens the page (#187)
 
-`jig ui` listens on this machine only, on a free port, and opens a link with a code. The page swaps it for a cookie that scripts can't read and other sites can't send, and the code stops working. Each start makes a new key. Requests from another host name or origin, or that the browser marks as from another page, are refused, and no address takes a file path. Cookies ignore ports, so the browser also sends the key's cookie to any other server on this machine; that is accepted while the page only reads.
+`jig ui` listens on this machine only, on a free port, and opens a link with a code. The page swaps it for a cookie that scripts can't read and other sites can't send, and the code stops working. Each start makes a new key. Requests from another host name or origin, or that the browser marks as from another page, are refused, and no address takes a file path. Cookies ignore ports, so the browser also sends the key's cookie to any other server on this machine; that is accepted while the page only reads. The link, code included, is passed to the browser as an argument, so another user of this machine can read it in the process list and use it first, and the developer then gets a refusal. That is accepted on the same terms, and both are looked at again when the page can act (#197).
 
 **Why:** any web page the developer visits can send requests to a port on their machine, so being local isn't enough.
 

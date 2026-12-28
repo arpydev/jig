@@ -12,7 +12,7 @@ const samples: Session[] = [
   {
     id: 'parent',
     title: 'Add export to the report page',
-    state: 'session',
+    state: 'in-session',
     kind: 'feature',
     tokens: 182_400,
     seconds: 4320,

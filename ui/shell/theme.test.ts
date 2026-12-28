@@ -1,6 +1,7 @@
+import { DEFAULT_THEME } from '@mantine/core';
 import { describe, expect, it } from 'vitest';
 import { RUN_STATES, TASK_KINDS } from './labels';
-import { palette, type Palette } from './theme';
+import { cssVariables, palette, type Palette } from './theme';
 
 const channel = (hex: string) => {
   const value = parseInt(hex, 16) / 255;
@@ -35,4 +36,29 @@ describe.each(['light', 'dark'] as const)('%s palette', (scheme) => {
     const p = palette[scheme];
     expect([p.body, p.panel].filter((surface) => contrast(p.fieldLine, surface) < 3)).toEqual([]);
   });
+
+  it('gives each run state and each task kind a colour of its own', () => {
+    const p = palette[scheme];
+    expect(new Set(RUN_STATES.map(({ id }) => p.states[id].ink)).size).toBe(RUN_STATES.length);
+    expect(new Set(TASK_KINDS.map((kind) => p.kinds[kind])).size).toBe(TASK_KINDS.length);
+  });
+
+  it("draws Mantine's text, surfaces and errors from the tested palette", () => {
+    const p = palette[scheme];
+    expect(cssVariables(DEFAULT_THEME)[scheme]).toMatchObject({
+      '--mantine-color-body': p.panel,
+      '--mantine-color-text': p.text,
+      '--mantine-color-dimmed': p.muted,
+      '--mantine-color-placeholder': p.muted,
+      '--mantine-color-default': p.panel,
+      '--mantine-color-default-hover': p.selected,
+      '--mantine-color-default-color': p.text,
+      '--mantine-color-anchor': p.accent,
+      '--mantine-color-error': p.error,
+    });
+  });
+});
+
+it('names the run states as `jig runs` does', () => {
+  expect(RUN_STATES.map(({ id }) => id)).toEqual(['in-session', 'waiting', 'ready', 'finished', 'unknown']);
 });

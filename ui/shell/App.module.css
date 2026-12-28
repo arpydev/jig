@@ -72,6 +72,12 @@
   }
 }
 
+.heading,
+.project {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
 .heading {
   font-size: var(--mantine-font-size-lg);
   margin: 0 0 var(--mantine-spacing-md);

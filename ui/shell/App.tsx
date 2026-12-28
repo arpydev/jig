@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Allowance } from './Allowance';
 import { ComponentsPage } from './ComponentsPage';
 import { PanelToggle } from './PanelToggle';
+import { SessionTree } from './SessionTree';
 import { cssVariables, theme } from './theme';
 import { ThemeSwitch } from './ThemeSwitch';
 import classes from './App.module.css';
@@ -52,6 +53,7 @@ function Layout() {
       onClick={(event: MouseEvent) => {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
         event.preventDefault();
+        if (page === to) return;
         history.pushState(null, '', base + to);
         navigated.current = true;
         setAddress(address());
@@ -76,7 +78,7 @@ function Layout() {
         Skip to content
       </a>
       <header className={classes.header}>
-        <Text span ff="monospace" fw={700}>
+        <Text span ff="monospace" fw={700} className={classes.project}>
           jig / {project}
         </Text>
         <nav aria-label="Pages" className={classes.nav}>
@@ -90,9 +92,7 @@ function Layout() {
       <div className={page ? undefined : classes.panes}>
         {!page && (
           <section id="list" className={`${classes.side} ${classes.list}`} aria-label="Session list" hidden={!shown.list}>
-            <Text c="dimmed" mb="lg">
-              No runs to show yet.
-            </Text>
+            <SessionTree sessions={[]} onSelect={() => {}} />
             <Allowance />
           </section>
         )}
