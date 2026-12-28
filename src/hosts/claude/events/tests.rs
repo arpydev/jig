@@ -6,7 +6,7 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-fn row(kind: &str, uuid: &str, content: &Value) -> Value {
+pub(super) fn row(kind: &str, uuid: &str, content: &Value) -> Value {
     json!({"type": kind, "uuid": uuid, "timestamp": "2026-12-27T10:00:00Z",
         "message": {"id": format!("m-{uuid}"), "content": content}})
 }
@@ -23,13 +23,13 @@ fn write(path: &Path, rows: &[Value]) {
     fs::write(path, text).unwrap();
 }
 
-fn projects(rows: &[Value]) -> PathBuf {
+pub(super) fn projects(rows: &[Value]) -> PathBuf {
     let projects = scratch("transcripts");
     write(&projects.join("p/s1.jsonl"), rows);
     projects
 }
 
-fn subagent(projects: &Path, id: &str, meta: &Value, rows: &[Value]) {
+pub(super) fn subagent(projects: &Path, id: &str, meta: &Value, rows: &[Value]) {
     let folder = projects.join("p/s1/subagents");
     write(&folder.join(format!("agent-{id}.jsonl")), rows);
     fs::write(
@@ -48,7 +48,7 @@ pub(super) fn catch_up(projects: &Path, log: &Log, session: &str) -> Vec<Value> 
     log.events().unwrap()
 }
 
-fn saved(projects: &Path) -> Vec<Value> {
+pub(super) fn saved(projects: &Path) -> Vec<Value> {
     catch_up(projects, &Log::open(&scratch("events"), "7"), "s1")
 }
 

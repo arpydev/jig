@@ -11,7 +11,11 @@ pub struct Member {
 fn member(session: String, text: &str) -> Member {
     let read = |line: &str| serde_json::from_str::<Value>(line).ok();
     let first = text.lines().find_map(read).unwrap_or_default();
-    let last = text.lines().rev().find_map(read).unwrap_or_default();
+    let rows = text.lines().rev().filter_map(read);
+    let last = rows
+        .into_iter()
+        .find(|row| row["event"] != "started")
+        .unwrap_or_default();
     Member {
         session,
         parent: first["parentSession"].as_str().map(str::to_string),

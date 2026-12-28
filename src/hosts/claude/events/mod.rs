@@ -1,3 +1,6 @@
+mod facts;
+#[cfg(test)]
+mod facts_tests;
 #[cfg(test)]
 mod fixture_tests;
 #[cfg(test)]
@@ -27,12 +30,19 @@ struct Row<'a> {
     value: &'a Value,
     id: &'a str,
     time: &'a str,
+    side: bool,
 }
 
 impl Row<'_> {
     fn event(&self, id: String, body: Body) -> Event {
         let time = self.time.to_string();
-        Event { id, time, body }
+        let facts = facts::of_message(self.value, self.side, &body);
+        Event {
+            id,
+            time,
+            body,
+            facts,
+        }
     }
 
     fn part(&self, at: usize, body: Body) -> Event {
@@ -40,10 +50,19 @@ impl Row<'_> {
     }
 }
 
+fn bare(id: String, time: String, body: Body) -> Event {
+    let facts = serde_json::Map::new();
+    Event {
+        id,
+        time,
+        body,
+        facts,
+    }
+}
+
 fn gap(id: String, time: &str, reason: &str) -> Event {
     let time = time.to_string();
-    let body = Body::Gap(reason.to_string());
-    Event { id, time, body }
+    bare(id, time, Body::Gap(reason.to_string()))
 }
 
 fn said(row: &Row, at: usize, text: &str) -> Option<Event> {
@@ -75,7 +94,14 @@ fn called(row: &Row, block: &Value) -> Option<Event> {
         _ => detail,
     };
     let id = call.clone();
-    Some(row.event(id, Body::Action { call, kind, detail }))
+    let change = facts::change(block);
+    let body = Body::Action {
+        call,
+        kind,
+        detail,
+        change,
+    };
+    Some(row.event(id, body))
 }
 
 fn result_text(content: &Value) -> String {
@@ -95,7 +121,14 @@ fn answered(row: &Row, block: &Value) -> Option<Event> {
     let id = format!("{call}:result");
     let failed = block["is_error"] == true;
     let text = result_text(&block["content"]);
-    Some(row.event(id, Body::Result { call, failed, text }))
+    let line = facts::line(row.value);
+    let body = Body::Result {
+        call,
+        failed,
+        text,
+        line,
+    };
+    Some(row.event(id, body))
 }
 
 fn of_block(row: &Row, at: usize, block: &Value) -> Option<Event> {
@@ -138,6 +171,9 @@ fn of_row(row: &Row) -> Option<Vec<Event>> {
         return Some(queued(row));
     }
     let content = &row.value["message"]["content"];
+    if let Some(text) = facts::peer_text(row.value) {
+        return Some(said(row, 0, text).into_iter().collect());
+    }
     if let Some(text) = content.as_str() {
         return Some(said(row, 0, text).into_iter().collect());
     }
@@ -156,7 +192,8 @@ fn sent_while_working(value: &Value) -> bool {
 fn kept(value: &Value, side: bool) -> bool {
     let speaks =
         matches!(value["type"].as_str(), Some("user" | "assistant")) || sent_while_working(value);
-    let apps_own = value["isMeta"] == true
+    let peer = value["type"] == "user" && value["origin"]["kind"] == "peer";
+    let apps_own = value["isMeta"] == true && !peer
         || value["isCompactSummary"] == true
         || value["origin"]["kind"] == "task-notification";
     speaks && !apps_own && (side || value["isSidechain"] != true)
@@ -178,6 +215,19 @@ impl Reading<'_> {
         self.events.push(gap(id, &self.time, "a row can't be read"));
     }
 
+    fn started(&mut self, value: &Value) {
+        let Some(by) = facts::starter(value, self.session) else {
+            return;
+        };
+        let id = format!("started:{}:{by}", self.session);
+        let time = match self.time.as_str() {
+            "" => guard::now(),
+            time => time.to_string(),
+        };
+        self.events
+            .push(bare(id, time, Body::Started(by.to_string())));
+    }
+
     fn line(&mut self, line: &[u8], at: u64) {
         let Ok(value) = serde_json::from_slice::<Value>(line) else {
             return self.unread(at);
@@ -188,6 +238,9 @@ impl Reading<'_> {
         if let Some(time) = value["timestamp"].as_str() {
             self.time = time.to_string();
         }
+        if value["type"] == "derived-from" && !self.side {
+            return self.started(&value);
+        }
         if !kept(&value, self.side) {
             return;
         }
@@ -195,6 +248,7 @@ impl Reading<'_> {
             value: &value,
             id,
             time: &self.time,
+            side: self.side,
         });
         match row.and_then(|row| of_row(&row)) {
             Some(events) => self.events.extend(events),
