@@ -47,6 +47,9 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
                                              the plan; on a match, write the PR's diagram section.
                                              Both draw an HTML page beside the graph; "Show the
                                              developer: <page>" means it is due to them
+                                             For --kind rust-modules give `plan <changes.json>` and a
+                                             bare `proof`: it reads the graphs from the ticket's
+                                             worktree (--base <ref> for a stacked branch)
   drive.py join <spec>                       sign this session into the run, which `jig status`, `next` and
                                              `brief` don't: they only read
 
@@ -85,6 +88,7 @@ import log as run_log  # noqa: E402
 import red_command  # noqa: E402
 import resolve  # noqa: E402
 import agents_file  # noqa: E402
+import diagram_step  # noqa: E402
 import run_facts  # noqa: E402
 import stage_stats  # noqa: E402
 import ticket_file  # noqa: E402
@@ -92,9 +96,6 @@ from log import log_lock  # noqa: E402
 
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
 LEDGER = os.path.join(SKILLS, "grade-run", "scripts", "ledger.py")
-DIAGRAM = os.path.join(SKILLS, "diagram", "scripts")
-CODE_KINDS = ("python-cli", "call-tree")
-PR_BODY = os.path.join(os.path.dirname(HERE), "references", "pr-body.md")
 STEPS = ("explore", "tickets", "review", "e2e", "grade", "pr", "cleanup", "retro")
 TAIL = 40
 FRICTION_STEPS = ("tickets", "review")
@@ -411,124 +412,6 @@ def run_checks(run, cwd, where):
     return ran["code"] == 0, log, ran["tail"].splitlines(), ran["code"]
 
 
-def node(script, *args):
-    spec = importlib.util.spec_from_file_location("settings", SETTINGS)
-    settings = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(settings)
-    return subprocess.run([settings.node_command(), os.path.join(DIAGRAM, script), *args],
-                          capture_output=True, text=True)
-
-
-def diagram_files(run, tid):
-    prefix = f"{tid}-" if tid else ""
-    return tuple(run.file(f"{prefix}{name}") for name in ("plan.json", "proof.json", "pr.md"))
-
-
-def merge_graphs(before, after, out):
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    r = node("merge.mjs", before, after, out)
-    if r.returncode:
-        fail(r.stderr.strip(), 2)
-
-
-def compare_graphs(plan, proof):
-    r = node("compare.mjs", plan, proof)
-    lines = r.stdout.strip().splitlines()
-    if r.returncode not in (0, 1) or (r.returncode and not lines):
-        fail(f"can't compare the diagrams: {r.stderr.strip()}", 2)
-    return lines
-
-
-def draw_page(graph, due):
-    """Draw the graph as an HTML page beside it; return the line naming it. `due`: the developer must see it."""
-    page = re.sub(r"\.json$", ".html", graph)
-    r = node("render.mjs", graph, page)
-    if r.returncode:
-        return (f"can't draw the diagram page: {r.stderr.strip()}\nShow the developer its Mermaid instead: "
-                f"`node {os.path.join(DIAGRAM, 'mermaid.mjs')} {graph}`")
-    return f"Show the developer: {page}" if due else f"diagram page: {page}"
-
-
-def read_graph(path):
-    with open(path) as f:
-        return json.load(f)
-
-
-def write_pr_section(run, tid, kind, proof, pr):
-    label = (f"#{tid}" if tid.isdigit() else tid) if tid else run.spec
-    result = f"{label}: proof matches plan ({kind})"
-    r = node("mermaid.mjs", proof)
-    if r.returncode:
-        fail(r.stderr.strip(), 2)
-    with open(PR_BODY) as f:
-        section = f.read().replace("{result}", result).replace("{mermaid}", r.stdout.strip())
-    with open(pr, "w") as f:
-        f.write(section)
-    return f"{result}\nPR body section: {pr}"
-
-
-def adopt_plan_labels(plan, proof):
-    labels = {n["id"]: n["label"] for n in read_graph(plan)["nodes"] if "label" in n}
-    graph = read_graph(proof)
-    for n in graph["nodes"]:
-        if n["id"] in labels:
-            n["label"] = labels[n["id"]]
-    return graph
-
-
-def write_adopted_labels(plan, proof):
-    if read_graph(proof).get("kind") in CODE_KINDS:
-        graph = adopt_plan_labels(plan, proof)
-        with open(proof, "w") as f:
-            json.dump(graph, f, indent=2)
-
-
-def cmd_diagram(run, which, first, second, tid, kind):
-    t = None
-    if tid:
-        run.load()
-        t = run.ticket(tid)
-    plan, proof, pr = diagram_files(run, tid)
-    if which == "plan":
-        merge_graphs(first, second, plan)
-        if os.path.exists(pr):
-            os.remove(pr)
-        print(f"plan diagram graph: {plan}\n{draw_page(plan, True)}")
-        if os.path.exists(proof):
-            write_adopted_labels(plan, proof)
-            lines = compare_graphs(plan, proof)
-            if lines:
-                print("The existing proof diagram doesn't match this plan:\n  " + "\n  ".join(lines))
-            else:
-                print("The existing proof diagram matches this plan.\n"
-                      + write_pr_section(run, tid, read_graph(proof).get("kind", "diagram"), proof, pr))
-                if t and t["status"] == "issues":
-                    t["replannedAfter"] = t["report"]
-                    run.save()
-                    print(f"If the diagram was the ISSUES report's only issue, merge on this plan with "
-                          f"`~/.jig/bin/jig merge {run.spec} {tid} --replanned`; otherwise start a fix agent.")
-        return
-    if not kind:
-        fail("a proof needs --kind <kind>, for the PR's result line")
-    if not os.path.exists(plan):
-        fail(f"no plan diagram for this {'ticket' if tid else 'run'}: write one with `drive.py diagram {run.spec} plan`")
-    merge_graphs(first, second, proof)
-    graph = {**(adopt_plan_labels(plan, proof) if kind in CODE_KINDS else read_graph(proof)), "kind": kind}
-    with open(proof, "w") as f:
-        json.dump(graph, f, indent=2)
-    lines = compare_graphs(plan, proof)
-    if lines:
-        if os.path.exists(pr):
-            os.remove(pr)
-        print("Proof diagram does NOT match the plan diagram:\n  " + "\n  ".join(lines))
-        print(draw_page(proof, True))
-        print("This stops the ticket like a failing test, at every autonomy level: fix the code, or agree a new "
-              f"plan diagram with the developer and run `drive.py diagram {run.spec} plan` again.")
-        sys.exit(1)
-    print(write_pr_section(run, tid, kind, proof, pr))
-    print(draw_page(proof, False))
-
-
 def gate(run, checkpoint, what):
     r = subprocess.run([sys.executable, LEDGER, "gate", checkpoint, "--repo", run.repo], capture_output=True, text=True)
     if r.returncode:
@@ -630,14 +513,6 @@ def merged_into(run, branch, base):
     return not cherry.returncode and cherry.stdout.startswith("-")
 
 
-def diagram_parser(sub):
-    c = sub.add_parser("diagram")
-    c.add_argument("spec")
-    c.add_argument("which", choices=["plan", "proof"])
-    for name in ("first", "second", "--ticket", "--kind"):
-        c.add_argument(name)
-
-
 def main(argv):
     session, argv = resolve.take_session(argv)
     repo = "."
@@ -685,7 +560,7 @@ def main(argv):
     c.add_argument("spec")
     c.add_argument("kind")
     c.add_argument("text")
-    diagram_parser(sub)
+    diagram_step.diagram_parser(sub)
     for name in ("done", "skip"):
         c = sub.add_parser(name)
         c.add_argument("spec")
@@ -760,7 +635,7 @@ def dispatch(run, args):
     elif args.cmd == "cleanup":
         cmd_cleanup(run, args.branches)
     elif args.cmd == "diagram":
-        cmd_diagram(run, args.which, args.first, args.second, args.ticket, args.kind)
+        diagram_step.cmd_diagram(run, args)
 
 
 if __name__ == "__main__":

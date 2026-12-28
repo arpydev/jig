@@ -715,7 +715,7 @@ class DiagramTest(RunRepo):
             with open(os.path.join(CORE, *path)) as f:
                 return re.search(pattern, f.read()).group(1)
         js = kinds(("skills", "diagram", "scripts", "compare.mjs"), r"CODE_KINDS = \[(.*?)\]")
-        py = kinds(("skills", "implement-spec", "scripts", "drive.py"), r"CODE_KINDS = \((.*?)\)")
+        py = kinds(("skills", "implement-spec", "scripts", "diagram_step.py"), r"CODE_KINDS = \((.*?)\)")
         self.assertEqual(re.findall(r'"([\w-]+)"', js), re.findall(r'"([\w-]+)"', py))
 
 

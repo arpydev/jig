@@ -1,11 +1,14 @@
 """Tests for how a rust-modules proof is judged and shown: compare.mjs and render.mjs over real plans and proofs."""
 import json
+import os
 import re
 import shutil
 import unittest
 
+from test_code_index import FIXTURES as CODE_FIXTURES
 from test_diagram import needs_node, node
-from test_rust_modules import ADD_STOCK, PlannedRepo
+from test_drive import SETTINGS, RunRepo, git, setUpModule  # noqa: F401
+from test_rust_modules import ADD_STOCK, STOCK, PlannedRepo
 
 DROP_TAG = {"dependencies": {"remove": [["shop::orders", "tag"]]}}
 
@@ -134,6 +137,95 @@ class PageTest(ProofRepo):
         self.built({})
         self.change("proof", unverified="extraction failed: no <tool>", nodes=[], edges=[])
         self.assertIn("Unverified: extraction failed: no &lt;tool&gt;", self.page())
+
+
+class DriveTest(RunRepo):
+    """`drive.py diagram` for the rust-modules kind, in the ticket's worktree or a single ticket's checkout."""
+
+    def setUp(self):
+        needs_node()
+        if not shutil.which("rust-analyzer"):
+            self.skipTest("rust-analyzer is not on PATH")
+        super().setUp()
+        real = os.path.expanduser("~")
+        self.env.update(HOME=os.path.join(self.tmp.name, "home"),
+                        CARGO_HOME=os.environ.get("CARGO_HOME", os.path.join(real, ".cargo")),
+                        RUSTUP_HOME=os.environ.get("RUSTUP_HOME", os.path.join(real, ".rustup")))
+        shutil.copytree(os.path.join(CODE_FIXTURES, "rust-shop"), self.root, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("target"))
+        self.write(".claude/workflow.json", json.dumps(dict(SETTINGS, ast={"rust": "rust-analyzer"})))
+        self.write(".gitignore", ".claude/workflow-runs/\nsetup-ran\ntarget/\n")
+        git("add", "-A", "--", "src", "vendor", "Cargo.toml", "Cargo.lock", ".gitignore", ".claude/workflow.json",
+            cwd=self.root)
+        git("commit", "-qm", "shop", cwd=self.root)
+
+    def build(self, checkout):
+        self.write("src/stock.rs", STOCK, base=checkout)
+        with open(os.path.join(checkout, "src", "lib.rs")) as f:
+            lib = f.read().replace("mod pricing;\n", "mod pricing;\npub mod stock;\n")
+        self.write("src/lib.rs", lib, base=checkout)
+        git("add", "-A", "--", "src", cwd=checkout)
+        git("commit", "-qm", "stock", cwd=checkout)
+
+    def planned(self, run, changes, *args):
+        listed = self.write("changes.json", json.dumps(changes))
+        return self.ok("diagram", run, "plan", listed, "--kind", "rust-modules", *args)
+
+    def proof(self, run, *args):
+        return self.drive("diagram", run, "proof", "--kind", "rust-modules", *args)
+
+    def record(self, name):
+        with open(os.path.join(self.runs, name)) as f:
+            return json.load(f)
+
+    def spec_ticket(self):
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
+        self.jig_ok("claim", "s1", "1")
+        return self.state()["tickets"]["1"]["worktree"]
+
+    def test_a_spec_ticket_plans_and_proves_in_its_worktree_from_the_integration_branch(self):
+        wt = self.spec_ticket()
+        out = self.planned("s1", ADD_STOCK, "--ticket", "1")
+        self.assertIn("Show the developer: ", out)
+        self.assertEqual(self.record("s1-1-plan.json")["base"], "claude/s1")
+        self.build(wt)
+        r = self.proof("s1", "--ticket", "1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("#1: proof matches plan (rust-modules)", r.stdout)
+        self.assertEqual(self.record("s1-1-proof.json")["commit"], git("rev-parse", "HEAD", cwd=wt))
+
+    def test_an_unplanned_change_is_shown_and_stops_the_merge_at_level_2_until_it_is_planned(self):
+        self.write(".claude/workflow-runs/grades.md", "**Current autonomy level: 2.**\n")
+        wt = self.spec_ticket()
+        self.planned("s1", {}, "--ticket", "1")
+        self.build(wt)
+        r = self.proof("s1", "--ticket", "1")
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("extra added module shop::stock", r.stdout)
+        with open(os.path.join(self.runs, "s1-1-proof.html")) as f:
+            self.assertIn("unexpected added module shop::stock", f.read())
+        self.assertFalse(os.path.exists(os.path.join(self.runs, "s1-1-pr.md")))
+        r = self.jig("checks", "s1", "1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("proof diagram doesn't match the plan diagram", r.stderr + r.stdout)
+        out = self.planned("s1", ADD_STOCK, "--ticket", "1")
+        self.assertIn("The existing proof diagram matches this plan.", out)
+        self.assertTrue(os.path.exists(os.path.join(self.runs, "s1-1-pr.md")))
+
+    def test_a_single_ticket_plans_and_proves_in_its_own_checkout(self):
+        git("switch", "-qc", "work", cwd=self.root)
+        self.planned("9", ADD_STOCK, "--base", "main")
+        self.build(self.root)
+        r = self.proof("9")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("9: proof matches plan (rust-modules)", r.stdout)
+
+    def test_a_script_refusal_reaches_the_developer(self):
+        git("switch", "-qc", "work", cwd=self.root)
+        listed = self.write("changes.json", json.dumps({"modules": {"remove": ["shop::nope"]}}))
+        r = self.drive("diagram", "9", "plan", listed, "--kind", "rust-modules", "--base", "main")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("there is no module shop::nope", r.stderr)
 
 
 if __name__ == "__main__":
