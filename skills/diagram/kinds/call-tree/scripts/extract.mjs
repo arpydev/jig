@@ -35,7 +35,7 @@ function createProgram(ts, file) {
   }
   const { config: json } = ts.readConfigFile(config, ts.sys.readFile);
   const { options } = ts.parseJsonConfigFileContent(json, ts.sys, path.dirname(config));
-  return { program: ts.createProgram([file], { ...options, noEmit: true }), root: path.dirname(config) };
+  return { program: ts.createProgram([file], { jsx: ts.JsxEmit.Preserve, ...options, noEmit: true }), root: path.dirname(config) };
 }
 
 /** @param {string} fileName */
@@ -96,12 +96,17 @@ function extract(ts, program, root, entryFile, entryName) {
     return symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
   };
 
+  const isOnlyNamespace = (/** @type {Node} */ node) => {
+    const flags = symbolAt(node)?.flags ?? 0;
+    return Boolean(flags & ts.SymbolFlags.Module) && !(flags & (ts.SymbolFlags.Function | ts.SymbolFlags.Variable | ts.SymbolFlags.Class));
+  };
+
   /** @type {(tag: Node) => Reached | undefined} */
   const packageComponentOf = (tag) => {
     const symbol = symbolAt(tag);
     const decl = symbol?.declarations?.find((d) => isPackage(d.getSourceFile()));
     if (!symbol || !decl) return undefined;
-    if (ts.isPropertyAccessExpression(tag) && !((symbolAt(tag.expression)?.flags ?? 0) & ts.SymbolFlags.Module)) {
+    if (ts.isPropertyAccessExpression(tag) && !isOnlyNamespace(tag.expression)) {
       const owner = packageComponentOf(tag.expression);
       return owner && { decl: owner.decl, name: `${owner.name}.${tag.name.text}` };
     }
@@ -116,7 +121,8 @@ function extract(ts, program, root, entryFile, entryName) {
     for (const own of symbolAt(tag)?.declarations ?? []) {
       const decl = ts.isClassDeclaration(own) ? own.members.find((m) => m.name?.getText() === "render") : own;
       const isMember = ts.isMethodDeclaration(own) || ts.isMethodSignature(own);
-      if (decl && !isMember && bodyOf(decl)) return { decl, name: nameOf(decl) };
+      const canChange = ts.isVariableDeclaration(own) && !(ts.getCombinedNodeFlags(own) & ts.NodeFlags.Const);
+      if (decl && !isMember && !canChange && bodyOf(decl)) return { decl, name: nameOf(decl) };
     }
     return undefined;
   };
