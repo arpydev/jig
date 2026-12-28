@@ -8,7 +8,7 @@ mod merge;
 mod proof;
 mod report;
 mod rules;
-pub(crate) mod triage;
+mod triage;
 
 pub use advance::{for_session as advance_for, HostRules, WAITS};
 pub use advance::{free, FREE_ABOUT, FREE_ARGS};
@@ -18,6 +18,7 @@ pub use ended::COMMAND as ENDED;
 pub use merge::COMMAND as MERGE;
 pub use report::COMMAND as REPORT;
 pub use triage::{answers as triage_answers, COMMAND as TRIAGE};
+pub(crate) use triage::{body_contains, disclosures};
 
 use crate::repo::helper;
 use crate::runs::in_run_name;

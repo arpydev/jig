@@ -14,10 +14,11 @@ MAX_WORDS = 150
 PR_WRITE = re.compile(r"(?:^|[\s;&|(])gh\s+pr\s+(?:create|edit)\b")
 HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n(.*?)\n\s*\1\b", re.S)
 FENCE = re.compile(r"^\s*(```|~~~).*?^\s*\1\s*$", re.S | re.M)
-LEFT = re.compile(r"^- Leaves \**[SC]\d+\**[ \t]*\[(?i:criteri(?:on|a)) \d+"
+LEFT = re.compile(r"- Leaves \**[SC]\d+\**[ \t]*\[(?i:criteri(?:on|a)) \d+"
                   r"(?:(?:[ \t]*,[ \t]*|[ \t]+and[ \t]+)\d+)*\]\**"
-                  r"(?:[ \t]+[^\n]*?)?[ \t]+Reason:[ \t]+[^\s].*$", re.M)
-FOOTER = re.compile(r"^[ \t]*(?:[-*][ \t]+)?[^\w\n]*Generated with [^\n]*\bClaude\b", re.M | re.I)
+                  r"(?:[ \t]+[^\n]*?)?[ \t]+Reason:[ \t]+[^\s].*")
+FINDINGS = re.compile(r"\A<!-- jig: left review findings -->\r?\n(.*?)"
+                      r"^<!-- /jig: left review findings -->[ \t]*\r?$", re.M | re.S)
 
 
 def pr_tokens(text):
@@ -64,15 +65,23 @@ def body(text, cwd):
     return None
 
 
+def prose(content):
+    findings = FINDINGS.match(content)
+    if findings and all(LEFT.fullmatch(line) for line in findings[1].splitlines()):
+        return content[findings.end():]
+    return content
+
+
 def check(text, cwd):
     if not PR_WRITE.search(text):
         return None
     content = body(text, cwd)
     if not content:
         return None
-    if FOOTER.search(FENCE.sub(" ", content)):
+    content = prose(content)
+    if re.search(r"generated with", content, re.I) and "claude" in content.lower():
         return "The PR body carries a 'Generated with Claude' footer. Drop it and send the body again."
-    words = len(LEFT.sub(" ", FENCE.sub(" ", content)).split())
+    words = len(FENCE.sub(" ", content).split())
     if words > MAX_WORDS:
         return (f"The PR body runs {words} words outside code blocks (cap {MAX_WORDS}). Keep what a reviewer needs: "
                 "what changed, how to test, risks. Diagrams in fenced blocks don't count.")

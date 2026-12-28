@@ -1,7 +1,7 @@
 use super::Ticket;
 use crate::policy::asked_about;
 use crate::repo::quote;
-use crate::transition::{git, published_pr, pull_request, triage, PullRequest};
+use crate::transition::{body_contains, disclosures, git, published_pr, pull_request, PullRequest};
 use serde_json::Value;
 use std::path::Path;
 
@@ -24,14 +24,15 @@ fn needs_push(folder: &Path, branch: &str) -> Result<bool, String> {
         .map_err(|_| format!("Branch {branch} on the remote has commits this one doesn't. Push nothing until the developer has looked at them."))
 }
 
-fn after_the_merge(folder: &Path, branch: &str, merged: &PullRequest) -> String {
+fn has_unmerged_commits(folder: &Path, branch: &str, merged: &PullRequest) -> bool {
     let name = format!("refs/heads/{branch}");
-    let gone = git(folder, &["rev-parse", "--verify", "--quiet", &name]).is_err();
-    let held = ["merge-base", "--is-ancestor", &name, &merged.head];
-    if gone || git(folder, &held).is_ok() {
-        return format!("The pull request for branch {branch} is merged: send nothing again.");
-    }
-    format!("The pull request for branch {branch} is merged, and the branch has commits it lacks. Push nothing and open nothing: tell the developer, who decides what happens to them.")
+    let exists = git(folder, &["rev-parse", "--verify", "--quiet", &name]).is_ok();
+    exists
+        && git(
+            folder,
+            &["merge-base", "--is-ancestor", &name, &merged.head],
+        )
+        .is_err()
 }
 
 impl Ticket<'_> {
@@ -44,16 +45,15 @@ impl Ticket<'_> {
     fn description_update(&self, folder: &Path, branch: &str) -> Result<Option<String>, String> {
         let ticket = &self.run.name;
         let runs = self.run.workflow.settings.runs()?;
-        let lines = triage::disclosures(&runs, ticket)?;
-        if lines.is_empty() {
+        let Some(lines) = disclosures(&runs, ticket)? else {
             return Ok(None);
-        }
+        };
         let pr = published_pr(folder, ticket, Some(branch))?
-            .filter(|pr| pr.state == "OPEN")
-            .ok_or("couldn't confirm the open pull request description")?;
-        Ok((!triage::body_contains(&pr.body, &lines))
+            .filter(|pr| matches!(pr.state.as_str(), "OPEN" | "MERGED"))
+            .ok_or("couldn't confirm the pull request description")?;
+        Ok((!body_contains(&pr.body, &lines))
             .then(|| format!(
-                "preserve any edits from the open PR in the saved body, run `jig triage {ticket}`, and then run `gh pr edit {} --body-file {}`",
+                "preserve any edits from the PR in the saved body, run `jig triage {ticket}`, and then run `gh pr edit {} --body-file {}`",
                 pr.number, self.pr_body()
             )))
     }
@@ -62,7 +62,15 @@ impl Ticket<'_> {
         let found = pull_request(folder, self.run.name, Some(branch));
         let found = found.map_err(|why| unread("pull request", &why))?;
         if let Some(merged) = found.as_ref().filter(|found| found.is(&["MERGED"])) {
-            return Err(after_the_merge(folder, branch, merged));
+            if has_unmerged_commits(folder, branch, merged) {
+                return Err(format!("The pull request for branch {branch} is merged, and the branch has commits it lacks. Push nothing and open nothing: tell the developer, who decides what happens to them."));
+            }
+            return match self.description_update(folder, branch)? {
+                Some(update) => Ok(vec![update]),
+                None => Err(format!(
+                    "The pull request for branch {branch} is merged: send nothing again."
+                )),
+            };
         }
         let mut left = Vec::new();
         if needs_push(folder, branch)? {

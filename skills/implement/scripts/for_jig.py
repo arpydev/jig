@@ -3,6 +3,7 @@
 
   for_jig.py pr <ticket> [<branch>]                      the state and last commit of the pull request for the run's work,
                                                          or nothing; exits 1 when it couldn't be read
+  for_jig.py pr-details <ticket> [<branch>]              the same lookup, with the PR number and description as JSON
   for_jig.py gate <ticket> <checkpoint> <what>           drive.py's gate: go or wait, and a decision-log line on go
   for_jig.py bend <rule> <reason> <what> <session> [--once]  log a reason flag's use; --once skips an entry already there
   for_jig.py stats <state file> <session>                save the session's stats in the run's state
@@ -60,11 +61,19 @@ def gh(repo, *args):
     return "" if r.returncode else r.stdout.strip()
 
 
+def pr_record(line, details):
+    if details:
+        record = json.loads(line)
+        return record["state"], record
+    state, *rest = line.split()
+    return state, (state, rest[0] if rest else "")
+
+
 def pull_request(repo, ticket, branch=None, *, details=False):
     """(state, last commit) of the pull request for a branch, by default the current one, or None. When that isn't
     open or merged, an open or merged one that holds the branch's last commit (the work moved to another branch), or
     that closes the run's GitHub issue (the checkout is back on main after the merge). Unread when gh couldn't answer
-    and nothing open or merged was found."""
+    and nothing open or merged was found. With details, return the GitHub record as a dictionary instead."""
     unread = []
     fields = ("--json", "state,headRefOid,number,body", "-q", "@json") if details else STATE
 
@@ -87,22 +96,15 @@ def pull_request(repo, ticket, branch=None, *, details=False):
         each = ["--json", fields[1], "-q", f".[] | {fields[3]}"]
         return read("pr", "list", "--state", "all", "--search", head, *each) if head else []
 
-    def record(line):
-        if details:
-            return json.loads(line)
-        state, *rest = line.split()
-        return state, rest[0] if rest else ""
-
     own = read("pr", "view", *([branch] if branch else []), *fields)
     for look in (lambda: own, holding, closing):
         for line in look():
-            pr = record(line)
-            state = pr["state"] if details else pr[0]
+            state, pr = pr_record(line, details)
             if state in ("OPEN", "MERGED"):
                 return pr
     if unread:
         raise unread[0]
-    return record(own[0]) if own else None
+    return pr_record(own[0], details)[1] if own else None
 
 
 def main(argv):

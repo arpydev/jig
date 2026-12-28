@@ -14,7 +14,7 @@ SENDS_OUT = (
     "git -C $(git rev-parse --show-toplevel) push", "git -C '/a;b/7' push", "git \\\n  push", "make && git push -u origin x",
     "python3 -c 'import subprocess; subprocess.run([\"git\", \"push\"])'",
     "gh pr create", "gh pr create --fill", "bash -c 'gh pr create'", "/usr/bin/gh pr create", "gh -R a/b pr create",
-    "gh pr new --fill",
+    "gh pr new --fill", "gh pr edit 1 --body-file body.md",
 )
 OPEN_SESSION_RUNS = {"git push", "gh pr create", "gh pr create --fill"}
 

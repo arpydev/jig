@@ -84,7 +84,7 @@ impl Step<'_> {
             let no_pr = self.pull_request()?;
             bends.extend(self.signed_off()?);
             let lines = triage::require(self.runs, ticket, state)?;
-            if no_pr.is_none() && !lines.is_empty() {
+            if let Some(lines) = lines.filter(|_| no_pr.is_none()) {
                 self.check_pr_description(&lines)?;
             }
             bends.extend(no_pr);
@@ -125,7 +125,7 @@ impl Step<'_> {
             return Ok(());
         }
         let number = pr.number;
-        Err(format!("PR #{number} is missing left findings. With the developer's approval, update its description from the triaged body before starting the retro."))
+        Err(format!("PR #{number} has an out-of-date findings section. With the developer's approval, update its description from the triaged body before starting the retro."))
     }
 
     fn signed_off(&self) -> Result<Option<Bend>, String> {

@@ -1,4 +1,4 @@
-use super::alone::{carries_on, words};
+use super::alone::{carries_on, edits_pr_body, words};
 use super::{Call, Denial};
 use crate::repo::realpath;
 use regex::Regex;
@@ -6,10 +6,11 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-const SENDS_OUT: [&[&str]; 3] = [
+const SENDS_OUT: [&[&str]; 4] = [
     &["git", "push"],
     &["gh", "pr", "create"],
     &["gh", "pr", "new"],
+    &["gh", "pr", "edit"],
 ];
 
 pub fn push_denial(command: &str) -> Option<Denial> {
@@ -19,7 +20,7 @@ pub fn push_denial(command: &str) -> Option<Denial> {
     let sends = |words: &&[&str]| words.iter().all(|word| said.contains(word));
     SENDS_OUT.iter().any(sends).then(|| Denial {
         rule: None,
-        reason: "this stage runs in the background, where nobody can say yes to a push or a pull request, so a command that mentions `git` and `push`, or `gh pr create`, is refused however it is written. Finish the stage without it: the session the ticket was started in makes the push and the pull request after the developer's yes. If this command does neither, write it without those words, such as a commit message in a file (`git commit -F <file>`).".to_string(),
+        reason: "this stage runs in the background, where nobody can say yes to a push or a pull request, so a command that mentions `git` and `push`, or `gh pr create` or `gh pr edit`, is refused however it is written. Finish the stage without it: the session the ticket was started in makes the push and the pull request after the developer's yes. If this command does neither, write it without those words, such as a commit message in a file (`git commit -F <file>`).".to_string(),
     })
 }
 
@@ -78,7 +79,7 @@ fn over(runs: &Path, ticket: &str, state: &Value) -> Denial {
     Denial {
         rule: Some("stage-over"),
         reason: format!(
-            "this session's stage is over ({ticket} moves to the {phase} phase in a fresh session). Only the handoff is left: write {}, run `~/.jig/bin/jig advance {ticket} --check`, then offer the fresh session with the brief it prints. `jig implement {ticket}` carries the run on from here; it, `jig advance`, `jig triage`, `git push` and `gh pr create` are allowed too, each as a command on its own with those words unquoted. If the developer says to stay in this session, run `stage.py stay {ticket}`; never run it on your own.",
+            "this session's stage is over ({ticket} moves to the {phase} phase in a fresh session). Only the handoff is left: write {}, run `~/.jig/bin/jig advance {ticket} --check`, then offer the fresh session with the brief it prints. `jig implement {ticket}` carries the run on from here; it, `jig advance`, `jig triage`, `git push` and `gh pr create` are allowed too, plus `gh pr edit` using this run’s saved body, each as a command on its own with those words unquoted. If the developer says to stay in this session, run `stage.py stay {ticket}`; never run it on your own.",
             handoff.display()
         ),
     }
@@ -116,7 +117,13 @@ fn hands_over(call: &Call, runs: &Path, ticket: &str) -> bool {
     call.offers_session
         || call.command.contains("implement/scripts/stage.py")
         || opens_own(call, runs, ticket)
-        || words(&call.command).is_some_and(|words| carries_on(&words))
+        || words(&call.command).is_some_and(|words| {
+            carries_on(&words)
+                || edits_pr_body(
+                    &words,
+                    &realpath(&runs.join(format!("{ticket}-pr-body.md"))),
+                )
+        })
 }
 
 #[cfg(test)]
@@ -219,7 +226,12 @@ mod tests {
 
     #[test]
     fn a_push_or_a_pull_request_is_known_by_its_words() {
-        for command in ["git -C x push", "echo git; echo push", "gh pr new"] {
+        for command in [
+            "git -C x push",
+            "echo git; echo push",
+            "gh pr new",
+            "gh pr edit 1 --body-file body.md",
+        ] {
             assert!(push_denial(command).is_some(), "{command}");
         }
         for command in ["git pushed", "git_push", "gh pr view"] {

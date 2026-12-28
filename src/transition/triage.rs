@@ -85,12 +85,17 @@ fn rows_of<'a>(triage: &'a str, id: &str) -> Vec<Row<'a>> {
 }
 
 fn leaves(finding: &Finding, why: &str) -> String {
-    let first = finding.text.lines().next().unwrap_or_default();
+    let mut details = finding.text.lines();
+    let first = details.next().unwrap_or_default();
     let unmarked = first
         .strip_prefix("- ")
         .or_else(|| first.strip_prefix("* "));
-    let first = unmarked.unwrap_or(first);
-    format!("- Leaves {first} Reason: {why}").replace('<', "&lt;")
+    let summary = std::iter::once(unmarked.unwrap_or(first))
+        .chain(details.map(str::trim))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let reason = why::without_comments(why);
+    why::escape_html(&format!("- Leaves {summary} Reason: {}", reason.trim()))
 }
 
 #[derive(Default)]
@@ -227,11 +232,13 @@ fn body_file(ticket: &str) -> String {
 
 pub(crate) use body::contains as body_contains;
 
-pub fn disclosures(runs: &Path, ticket: &str) -> Result<Vec<String>, String> {
-    Ok(check(runs, ticket)?.1.lines)
+pub(crate) fn disclosures(runs: &Path, ticket: &str) -> Result<Option<Vec<String>>, String> {
+    let lines = check(runs, ticket)?.1.lines;
+    let has_draft = runs.join(body_file(ticket)).is_file();
+    Ok((has_draft || !lines.is_empty()).then_some(lines))
 }
 
-pub fn require(runs: &Path, ticket: &str, state: &Value) -> Result<Vec<String>, String> {
+pub fn require(runs: &Path, ticket: &str, state: &Value) -> Result<Option<Vec<String>>, String> {
     let (_, checked) = check(runs, ticket)?;
     let open = outstanding(&checked.problems, &state["left"]);
     if !open.is_empty() {
@@ -240,17 +247,18 @@ pub fn require(runs: &Path, ticket: &str, state: &Value) -> Result<Vec<String>, 
             listed(&open)
         ));
     }
-    if checked.lines.is_empty() {
-        return Ok(checked.lines);
-    }
     let file = body_file(ticket);
-    let text = saved(&runs.join(&file))?.unwrap_or_default();
+    let path = runs.join(&file);
+    if checked.lines.is_empty() && !path.is_file() {
+        return Ok(None);
+    }
+    let text = saved(&path)?.unwrap_or_default();
     if !body_contains(&text, &checked.lines) {
         return Err(format!(
             "{file} doesn't list every left finding that breaks a criterion. Run `~/.jig/bin/jig triage {ticket}` to add the lines."
         ));
     }
-    Ok(checked.lines)
+    Ok(Some(checked.lines))
 }
 
 fn take_words(ticket: &str, state: &mut Value, problems: &[Problem]) -> Result<(), String> {
