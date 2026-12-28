@@ -87,6 +87,8 @@ impl Ticket<'_> {
         if found.is_some_and(|found| found.is(&["OPEN"])) {
             left.extend(self.description_update(folder, branch)?);
         } else {
+            let runs = self.run.workflow.settings.runs()?;
+            disclosures(&runs, self.run.name)?;
             left.push(format!(
                 "`gh pr create --head {} --title '<title>' --body-file {}`",
                 quote(branch),

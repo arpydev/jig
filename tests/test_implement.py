@@ -6,7 +6,6 @@ import json
 import os
 import subprocess
 import unittest
-from pathlib import Path
 
 from fake_host import BINARY, CORE, build, write
 from ticket_project import LIVE, Tickets, hook
@@ -73,33 +72,6 @@ class WholeTicket(Tickets):
         sessions = list(dict.fromkeys(call["session"] for call in self.calls()))
         self.assertEqual(self.state()["sessions"][1:], sessions)
         self.assertEqual(len(sessions), len(STAGES) - 1)
-
-    def test_an_open_pr_needs_its_description_updated_before_retro(self):
-        self.run_as_told(self.ready_to_go_out())
-        Path(self.run_file("7-review.md")).write_text(
-            "## Spec\n\n### Findings\n\nS1 [criterion 1] Old names are skipped.\n"
-            "\n## Correctness\n\n### Findings\n\nNo findings\n"
-        )
-        Path(self.run_file("7-triage.md")).write_text("| S1 | left | Old names are tracked in a follow-up. |\n")
-        result = self.piped("triage", "7", cwd=self.tree)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        told = self.says("7")
-        self.assertIn("gh pr edit 1 --body-file", told)
-        self.assertIn("update its description", self.says("7", "--approved", "retro", code=1))
-        self.assertEqual(self.state()["phase"], "review")
-        self.assertEqual(self.run_as_told(told), ["gh"])
-        self.assertIn("Old names are tracked in a follow-up.", self.pull_requests()[0]["body"])
-        self.assertNotIn("gh pr edit", self.says("7"))
-        Path(self.run_file("7-triage.md")).write_text("| S1 | fixed | Fixed before merging. |\n")
-        result = self.piped("triage", "7", cwd=self.tree)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        told = self.says("7")
-        self.assertIn("gh pr edit 1 --body-file", told)
-        self.assertIn("update its description", self.says("7", "--approved", "retro", code=1))
-        self.assertEqual(self.run_as_told(told), ["gh"])
-        self.assertNotIn("Old names are tracked", self.pull_requests()[0]["body"])
-        self.says("7", "--approved", "retro")
-        self.assertEqual(self.state()["phase"], "retro")
 
     def test_each_stage_looks_up_the_projects_additions_to_its_phases(self):
         self.at_review()

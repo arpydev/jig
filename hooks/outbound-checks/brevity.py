@@ -15,7 +15,7 @@ PR_WRITE = re.compile(r"(?:^|[\s;&|(])gh\s+pr\s+(?:create|edit)\b")
 HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n(.*?)\n\s*\1\b", re.S)
 FENCE = re.compile(r"^\s*(```|~~~).*?^\s*\1\s*$", re.S | re.M)
 LEFT = re.compile(r"- Leaves \**[SC]\d+\**[ \t]*\[(?i:criteri(?:on|a)) \d+"
-                  r"(?:(?:[ \t]*,[ \t]*|[ \t]+and[ \t]+)\d+)*\]\**"
+                  r"(?:(?:[ \t]*,[ \t]*|[ \t]+(?i:and)[ \t]+)\d+)*\]\**"
                   r"(?:[ \t]+[^\n]*?)?[ \t]+Reason:[ \t]+[^\s].*")
 FINDINGS = re.compile(r"\A<!-- jig: left review findings -->\r?\n(.*?)"
                       r"^<!-- /jig: left review findings -->[ \t]*\r?$", re.M | re.S)

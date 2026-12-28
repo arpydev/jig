@@ -233,9 +233,7 @@ fn body_file(ticket: &str) -> String {
 pub(crate) use body::contains as body_contains;
 
 pub(crate) fn disclosures(runs: &Path, ticket: &str) -> Result<Option<Vec<String>>, String> {
-    let lines = check(runs, ticket)?.1.lines;
-    let has_draft = runs.join(body_file(ticket)).is_file();
-    Ok((has_draft || !lines.is_empty()).then_some(lines))
+    draft_disclosures(runs, ticket, check(runs, ticket)?.1.lines)
 }
 
 pub fn require(runs: &Path, ticket: &str, state: &Value) -> Result<Option<Vec<String>>, String> {
@@ -247,18 +245,26 @@ pub fn require(runs: &Path, ticket: &str, state: &Value) -> Result<Option<Vec<St
             listed(&open)
         ));
     }
+    draft_disclosures(runs, ticket, checked.lines)
+}
+
+fn draft_disclosures(
+    runs: &Path,
+    ticket: &str,
+    lines: Vec<String>,
+) -> Result<Option<Vec<String>>, String> {
     let file = body_file(ticket);
     let path = runs.join(&file);
-    if checked.lines.is_empty() && !path.is_file() {
+    if lines.is_empty() && !path.is_file() {
         return Ok(None);
     }
     let text = saved(&path)?.unwrap_or_default();
-    if !body_contains(&text, &checked.lines) {
+    if !body_contains(&text, &lines) {
         return Err(format!(
             "{file} doesn't list every left finding that breaks a criterion. Run `~/.jig/bin/jig triage {ticket}` to add the lines."
         ));
     }
-    Ok(Some(checked.lines))
+    Ok(Some(lines))
 }
 
 fn take_words(ticket: &str, state: &mut Value, problems: &[Problem]) -> Result<(), String> {
