@@ -1,4 +1,6 @@
+use super::roadmap;
 use std::fmt::Write as _;
+use std::path::PathBuf;
 
 mod page {
     include!(concat!(env!("OUT_DIR"), "/page.rs"));
@@ -10,7 +12,12 @@ const BUILD: &str = "The page isn't built into this jig. In Jig's checkout, run 
 type Files = &'static [(&'static str, &'static [u8])];
 type Route = (&'static str, fn(&Site) -> Reply);
 
-const ROUTES: &[Route] = &[("", Site::shell), ("components", Site::shell)];
+const ROUTES: &[Route] = &[
+    ("", Site::shell),
+    ("components", Site::shell),
+    ("roadmap", Site::shell),
+    ("roadmap.json", Site::roadmap),
+];
 
 const TYPES: &[(&str, &str)] = &[
     (".html", "text/html; charset=utf-8"),
@@ -33,6 +40,10 @@ impl Reply {
             headers: vec![("Content-Type", kind.to_string())],
             body,
         }
+    }
+
+    pub fn json(body: Vec<u8>) -> Reply {
+        Reply::new(200, "application/json", body)
     }
 
     pub fn text(status: u16, body: String) -> Reply {
@@ -87,15 +98,22 @@ fn escaped(text: &str) -> String {
 
 pub struct Site {
     project: String,
+    checkout: PathBuf,
     files: Files,
 }
 
 impl Site {
-    pub fn new(project: String) -> Site {
+    pub fn new(checkout: PathBuf) -> Site {
+        let name = checkout.file_name().unwrap_or_default();
         Site {
-            project,
+            project: name.to_string_lossy().into(),
+            checkout,
             files: page::FILES,
         }
+    }
+
+    fn roadmap(&self) -> Reply {
+        roadmap::read("gh".as_ref(), &self.checkout)
     }
 
     pub fn home(&self) -> String {
@@ -176,6 +194,7 @@ mod tests {
     fn site(files: Files) -> Site {
         Site {
             project: "shop".to_string(),
+            checkout: PathBuf::new(),
             files,
         }
     }

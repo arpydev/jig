@@ -1,4 +1,5 @@
 mod checks;
+mod roadmap;
 mod routes;
 mod server;
 
@@ -26,12 +27,7 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
     }
     let main = repo::main_checkout(cwd)
         .ok_or_else(|| format!("not a git repository: {}", cwd.display()))?;
-    let site = Site::new(
-        main.file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into(),
-    );
+    let site = Site::new(main);
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("can't listen: {e}"))?;
     let port = listener
         .local_addr()

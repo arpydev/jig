@@ -62,6 +62,12 @@ Tests render the page in jsdom and check it with axe. jsdom can't measure contra
 
 **Why:** browser tests had slowed the developer's work before.
 
+### The roadmap is read from GitHub on every load (#256)
+
+The Roadmap page replaces a hand-updated release page. `jig ui` passes on one `gh` GraphQL reply and the page works out releases and the next ticket, with no cache or saved copy.
+
+**Why:** a copy that someone has to rewrite goes stale.
+
 ## Scripts over prose
 
 ### Scripts drive the mechanical steps
