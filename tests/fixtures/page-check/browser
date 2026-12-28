@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""A stand-in for Chrome: loads the check and the page it frames, then prints or draws what STAND_IN says it found."""
+import html
+import json
+import os
+import sys
+import time
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urljoin, urlsplit
+from urllib.request import HTTPCookieProcessor, build_opener, urlopen
+
+url = sys.argv[-1]
+given = dict(arg.split("=", 1) for arg in sys.argv[1:-1] if "=" in arg)
+asked = {name: value for name, (value,) in parse_qs(urlsplit(url).query).items()}
+found = json.loads(os.environ.get("STAND_IN", "{}"))
+browser = build_opener(HTTPCookieProcessor())
+
+
+def load(address):
+    with browser.open(urljoin(url, address)) as reply:
+        return reply.read().decode()
+
+
+def refused(address):
+    try:
+        urlopen(urljoin(url, address)).close()
+    except HTTPError as error:
+        return error.code == 403
+    return False
+
+
+assert "<iframe" in load(url)
+assert 'id="root"' in load(asked["page"]) and "axe" in load("/axe.js")
+assert refused(asked["page"]) and refused("/page-check?page=/&theme=dark&width=1&height=1")
+if missing := found.pop("loads", None):
+    try:
+        load(missing)
+    except HTTPError:
+        pass
+if "waits" in found:
+    with open(found["waits"], "w"):
+        time.sleep(60)
+if "--screenshot" in given:
+    with open(given["--screenshot"], "w") as f:
+        f.write(given["--window-size"])
+else:
+    home = asked["page"].rsplit("/", 1)[0]
+    result = {"theme": asked["theme"], "height": 1234, "violations": [], "pages": [f"{home}/", f"{home}/roadmap"]}
+    print(f'<html><pre id="result">{html.escape(json.dumps({**result, **found}))}</pre></html>')
