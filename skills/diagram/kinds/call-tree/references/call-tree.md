@@ -16,6 +16,8 @@ node ~/.claude/skills/diagram/kinds/call-tree/scripts/extract.mjs <file.ts> --fu
 
 - **Nodes**: each function reached, with the id `<file>#<name>` and the name as its label, in a group per file.
 - **Packages**: a call into `node_modules` is a leaf in a group named after the package, and is not followed.
+- **React components**: a component rendered as a tag (`<Row />`), under a condition or not, is a node like a called function and is followed to what it renders and calls. A class component is followed through its `render` method. A package's component is a leaf, named as the package exports it (`Card.Section`). Its node carries `"component": true`.
+- **Components left out**: one passed in as a prop, one picked while the page runs (`const Picked = open ? A : B`), one passed as a value and not as a tag (a router's `component: Page`), and one the code wraps or builds with a call (`memo`, `forwardRef`, `lazy`, a context's `Provider`), keeps in an object or exports as an unnamed arrow function. To see inside one, extract from it with `--function` where it has a function of its own. A package's components are also missing when its types aren't installed.
 - **Left out**: the language's built-ins (`console.log`, `Array.map`), and calls the compiler can't resolve to a function with a body, such as a callback passed in as a parameter.
 - **Recursion**: each function is followed once, so a cycle draws one edge each way and a function calling itself draws a loop edge.
 
@@ -24,3 +26,5 @@ Exit 2 means the file, the arguments or the function name don't hold together. W
 ## Check a change
 
 Extract from the same function before and after the change, then run the skill's `compare.mjs` on the two files: each call added or removed shows as one `extra` or `missing` edge.
+
+For a page, start from the component that changes and name every component the plan adds, a package's included: at the proof checkpoint an unplanned helper function passes, but an unplanned component fails.

@@ -65,7 +65,7 @@ function compare(plan, proof, code) {
     for (const [, before, item] of pairs) {
       if (!item) continue;
       if (!before) {
-        const helper = kind === "node" || (kind === "edge" && "from" in item && !(planned.has(item.from) && planned.has(item.to)));
+        const helper = (kind === "node" && !("component" in item && item.component)) || (kind === "edge" && "from" in item && !(planned.has(item.from) && planned.has(item.to)));
         if (code && helper) continue;
         lines.push(`extra ${describe(proof, kind, item)}`);
         continue;

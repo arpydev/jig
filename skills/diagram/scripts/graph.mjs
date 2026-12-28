@@ -10,12 +10,12 @@ export const COLOURS = {
 
 /** @typedef {keyof typeof COLOURS} Mark */
 /** @typedef {{ id: string, label: string, mark: Mark }} Group */
-/** @typedef {{ id: string, label: string, group?: string, mark: Mark }} Node */
+/** @typedef {{ id: string, label: string, group?: string, component?: boolean, mark: Mark }} Node */
 /** @typedef {{ from: string, to: string, label: string, mark: Mark }} Edge */
 /** @typedef {Group | Node | Edge} Item */
 /** @typedef {{ title: string, groups: Group[], nodes: Node[], edges: Edge[] }} Graph */
 /**
- * @typedef {{ id: string, label?: string, group?: string, mark?: string }} RawShape
+ * @typedef {{ id: string, label?: string, group?: string, component?: boolean, mark?: string }} RawShape
  * @typedef {{ from: string, to: string, label?: string, mark?: string }} RawEdge
  * @typedef {{ title?: string, groups?: RawShape[], nodes?: RawShape[], edges?: RawEdge[] }} RawGraph
  */
