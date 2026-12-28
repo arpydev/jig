@@ -80,6 +80,38 @@ class CheckedTest(EdgeRepo):
         self.assertNotIn("unverified", proof)
         self.assertEqual(self.said(), "")
 
+    def test_a_nested_crates_integration_test_is_not_a_change(self):
+        self.planned({})
+        self.make("vendor/tag/tests")
+        self.write("vendor/tag/tests/it.rs", "#[test]\nfn a() {}\n")
+        self.commit()
+        self.prove()
+        self.assertEqual(self.said(), "")
+
+    def test_a_binary_declared_under_the_tests_folder_is_a_change(self):
+        self.planned({})
+        self.make("tests")
+        self.write("tests/tool.rs", "fn main() {}\n")
+        self.edit("Cargo.toml", "[dependencies]", '[[bin]]\nname = "tool"\npath = "tests/tool.rs"\n\n[dependencies]')
+        self.commit()
+        self.prove()
+        self.assertIn("extra added module shop[tests/tool.rs]", self.said())
+
+    def test_a_nested_build_script_does_not_claim_its_packages_files(self):
+        self.make("vendor/tag/kept")
+        self.write("vendor/tag/kept/loose.rs", "fn loose() {}\n")
+        self.write("vendor/tag/build.rs", "fn main() {}\n")
+        self.on_base()
+        self.planned({})
+
+    def test_a_given_base_that_leaves_nothing_to_compare_is_refused(self):
+        self.planned({})
+        self.add_stock()
+        self.commit()
+        r = self.index("proof", self.path("plan"), self.path("proof"), "--base", "HEAD", script=SCRIPT)
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("nothing to compare", r.stderr)
+
     def test_modules_built_only_for_tests_are_left_out_and_others_are_not(self):
         self.planned({})
         lines = ["#[cfg(all(test, unix))]", "mod both;", "#[cfg(any(test))]", "mod only;",

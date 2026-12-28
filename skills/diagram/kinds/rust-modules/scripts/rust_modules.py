@@ -18,7 +18,6 @@ import argparse
 import contextlib
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
@@ -28,13 +27,12 @@ sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "..", "..", "ast", "scripts
 import code_index  # noqa: E402
 import extract_rust  # noqa: E402
 from changes import ACTIONS, crate_of, keys, misfits, named_crates, planned  # noqa: E402
+from targets import targets  # noqa: E402
 
 KIND = "rust-modules"
 PATTERNS = [f":(top,glob)**/{name}" for name in ("*.rs", *code_index.RUST_CONFIGS)]
 SAME = ("tool", "version", "platform", "settings")
 AROUND = 2
-TEST_TARGET = re.compile(r"\[(tests|benches)/")
-BUILD_SCRIPT = "[build.rs]"
 
 
 def fail(message):
@@ -101,6 +99,7 @@ def snapshot(folder, commit, path):
     record = {"commit": commit, "snapshot": found["snapshot"], "analysis": {k: analysis.get(k) for k in SAME},
               "error": analysis["error"],
               "graph": {k: found[k] for k in ("modules", "dependencies", "unresolved", "unreached")}}
+    record["graph"]["tests"], record["graph"]["scripts"] = targets(folder, found["modules"])
     write_json(path, record)
     return record
 
@@ -119,7 +118,7 @@ def current_analysis(root):
 
 
 def all_crates(graph):
-    return sorted({crate_of(m["id"]) for m in graph["modules"] if not TEST_TARGET.search(crate_of(m["id"]))})
+    return sorted({crate_of(m["id"]) for m in graph["modules"]} - set(graph["tests"]))
 
 
 def is_test(cfg):
@@ -146,7 +145,7 @@ def product(graph):
 
     def built(module):
         names = module.split("::")
-        return not TEST_TARGET.search(names[0]) and not any(is_test(cfgs.get("::".join(names[:n]))) for n in range(1, len(names) + 1))
+        return names[0] not in graph["tests"] and not any(is_test(cfgs.get("::".join(names[:n]))) for n in range(1, len(names) + 1))
 
     modules = {m["id"]: m for m in graph["modules"] if built(m["id"])}
     dependencies = {(d["from"], d["to"]): d for d in graph["dependencies"]
@@ -160,7 +159,7 @@ def coverage_gap(graph, crates):
         if crate_of(gap["module"]) in crates:
             return f"{gap['name']} in {gap['file']}:{gap['line']} leads nowhere"
     for root in graph["modules"]:
-        if root["id"] in crates and not root["id"].endswith(BUILD_SCRIPT):
+        if root["id"] in crates and root["id"] not in graph["scripts"]:
             folder = os.path.dirname(root["file"])
             for path in graph["unreached"]:
                 if not folder or path.startswith(f"{folder}/"):
@@ -255,6 +254,8 @@ def proof(root, args):
         fail(f"{args.source} is not a {KIND} plan: plan again")
     head = committed_head(root)
     commit, _ = base_commit(root, args.base or approved["base"])
+    if args.base and commit == head != approved["commit"]:
+        fail(f"--base {args.base} holds all of this branch's work, so there is nothing to compare")
     path = beside(args.out, "proof", "before")
     before = saved_before(path, commit)
     if not before:
