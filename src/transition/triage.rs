@@ -4,6 +4,7 @@ use crate::cli::{Command, Failure, Outcome};
 use crate::guard::typed;
 use crate::repo::Settings;
 use crate::runs::{calling_session, ticket as read_ticket, Locked};
+use regex::Regex;
 use report::Finding;
 use report::Report;
 use serde_json::{json, Value};
@@ -11,12 +12,13 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
+use std::sync::LazyLock;
 use std::time::SystemTime;
 
 pub const COMMAND: Command = Command {
     name: "triage",
     args: "<ticket>",
-    about: "Checks that every finding of a ticket run's saved review is triaged, and takes in the developer's typed words for one that is left.",
+    about: "Checks that every finding of a ticket run's saved review is triaged, lists the left ones that break a criterion in its pull request body, and takes in the developer's typed words for a missing review.",
     run,
 };
 
@@ -24,31 +26,16 @@ const AGAIN: &str = "ask that reviewer to write its report again";
 const NO_REVIEW: &str = "no-review";
 const UNSAVED: &str = "no saved review";
 
+static LISTED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^- Leaves \**[SC]\d+\**\s*\[").unwrap());
+
 pub fn answers(name: &str) -> bool {
-    name == NO_REVIEW || name.starts_with("leave-")
-}
-
-struct Words {
-    key: String,
-    line: String,
-}
-
-impl Words {
-    fn name(&self) -> String {
-        if self.key == NO_REVIEW {
-            return self.key.clone();
-        }
-        format!("leave-{}", self.key.to_lowercase())
-    }
-
-    fn given(&self, left: &Value) -> bool {
-        left[&self.key]["line"] == self.line.as_str()
-    }
+    name == NO_REVIEW
 }
 
 struct Problem {
     says: String,
-    lifted_by: Option<Words>,
+    lifted_by: Option<String>,
 }
 
 impl Problem {
@@ -59,17 +46,16 @@ impl Problem {
         }
     }
 
-    fn needs(says: &str, key: &str, line: String) -> Problem {
-        let words = Words {
-            key: key.to_string(),
-            line,
-        };
-        let name = words.name();
+    fn unless_typed(says: &str, review: String) -> Problem {
         Problem {
-            says: format!("{says}, or the developer types `override {name} <reason>`"),
-            lifted_by: Some(words),
+            says: format!("{says}, or the developer types `override {NO_REVIEW} <reason>`"),
+            lifted_by: Some(review),
         }
     }
+}
+
+fn given(review: &str, left: &Value) -> bool {
+    left[NO_REVIEW]["line"] == review
 }
 
 fn saved(path: &Path) -> Result<Option<String>, String> {
@@ -80,36 +66,69 @@ fn saved(path: &Path) -> Result<Option<String>, String> {
     }
 }
 
-fn outcomes<'a>(triage: &'a str, id: &str) -> Vec<&'a str> {
-    let bare = |cell: &'a str| cell.trim().trim_matches(['*', '`']);
+fn bare(cell: &str) -> &str {
+    cell.trim().trim_matches(['*', '`'])
+}
+
+struct Row<'a> {
+    outcome: &'a str,
+    why: &'a str,
+}
+
+fn rows_of<'a>(triage: &'a str, id: &str) -> Vec<Row<'a>> {
     let rows = triage.lines().filter_map(|line| {
-        let mut cells = line.trim().strip_prefix('|')?.split('|');
+        let mut cells = line.trim().strip_prefix('|')?.splitn(3, '|');
         let named = bare(cells.next()?).eq_ignore_ascii_case(id);
-        named.then(|| bare(cells.next().unwrap_or_default()))
+        let outcome = bare(cells.next().unwrap_or_default());
+        let why = cells.next().unwrap_or_default().trim();
+        let why = why.strip_suffix('|').unwrap_or(why).trim_end();
+        named.then_some(Row { outcome, why })
     });
     rows.collect()
 }
 
-fn finding_problems(finding: &Finding, triage: &str, file: &str) -> Vec<Problem> {
-    let id = &finding.id;
-    let mut problems = Vec::new();
-    let rows = outcomes(triage, id);
-    match rows.len() {
-        0 => problems.push(Problem::plain(format!("{id} has no row in {file}"))),
-        1 => {}
-        count => problems.push(Problem::plain(format!("{id} has {count} rows in {file}"))),
+fn leaves(finding: &Finding, why: &str) -> String {
+    let first = finding.text.lines().next().unwrap_or_default();
+    let unmarked = first
+        .strip_prefix("- ")
+        .or_else(|| first.strip_prefix("* "));
+    let first = unmarked.unwrap_or(first);
+    format!("- Leaves {first} Reason: {why}")
+}
+
+#[derive(Default)]
+struct Checked {
+    problems: Vec<Problem>,
+    left: Vec<String>,
+}
+
+impl Checked {
+    fn finding(&mut self, finding: &Finding, triage: &str, file: &str) {
+        let id = &finding.id;
+        let rows = rows_of(triage, id);
+        let says = match rows.len() {
+            0 => Some(format!("{id} has no row in {file}")),
+            1 => None,
+            count => Some(format!("{id} has {count} rows in {file}")),
+        };
+        self.problems.extend(says.map(Problem::plain));
+        let is = |row: &Row, outcome: &str| row.outcome.eq_ignore_ascii_case(outcome);
+        if rows.iter().any(|row| !is(row, "fixed") && !is(row, "left")) {
+            let says = format!("{id}'s row says neither fixed nor left");
+            self.problems.push(Problem::plain(says));
+        }
+        if !finding.breaks_a_criterion {
+            return;
+        }
+        for row in rows.iter().filter(|row| !is(row, "fixed")) {
+            if matches!(row.why, "" | "-") {
+                let says = format!("{id} is left, and it breaks an acceptance criterion: fix it, or give the reason in its row's Why column");
+                self.problems.push(Problem::plain(says));
+            } else {
+                self.left.push(leaves(finding, row.why));
+            }
+        }
     }
-    let is = |row: &str, outcome: &str| row.eq_ignore_ascii_case(outcome);
-    if rows.iter().any(|row| !is(row, "fixed") && !is(row, "left")) {
-        let says = format!("{id}'s row says neither fixed nor left");
-        problems.push(Problem::plain(says));
-    }
-    let left = rows.iter().any(|row| !is(row, "fixed"));
-    if left && finding.breaks_a_criterion {
-        let says = format!("{id} is left, and it breaks an acceptance criterion: fix it");
-        problems.push(Problem::needs(&says, id, finding.text.clone()));
-    }
-    problems
 }
 
 fn unreviewed(path: &Path, review: Option<&str>, reports: &[Report]) -> Option<Problem> {
@@ -124,7 +143,7 @@ fn unreviewed(path: &Path, review: Option<&str>, reports: &[Report]) -> Option<P
     };
     let what = format!("{says}: save a review that reads");
     let whole = review.unwrap_or(UNSAVED).to_string();
-    (!says.is_empty()).then(|| Problem::needs(&what, NO_REVIEW, whole))
+    (!says.is_empty()).then(|| Problem::unless_typed(&what, whole))
 }
 
 fn changed(path: &Path) -> Option<SystemTime> {
@@ -165,7 +184,7 @@ pub fn retire(runs: &Path, ticket: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn check(runs: &Path, ticket: &str) -> Result<(usize, Vec<Problem>), String> {
+fn check(runs: &Path, ticket: &str) -> Result<(usize, Checked), String> {
     let path = runs.join(format!("{ticket}-review.md"));
     let review = saved(&path)?;
     let text = review.as_deref().unwrap_or_default();
@@ -175,27 +194,28 @@ fn check(runs: &Path, ticket: &str) -> Result<(usize, Vec<Problem>), String> {
     ];
     let file = format!("{ticket}-triage.md");
     let triage = saved(&runs.join(&file))?.unwrap_or_default();
-    let mut problems: Vec<Problem> = unreviewed(&path, review.as_deref(), &reports)
-        .into_iter()
-        .collect();
+    let mut checked = Checked::default();
+    checked
+        .problems
+        .extend(unreviewed(&path, review.as_deref(), &reports));
     for report in &reports {
-        problems.extend(report.broken(text));
-        problems.extend(report.numbering());
+        checked.problems.extend(report.broken(text));
+        checked.problems.extend(report.numbering());
         for finding in &report.findings {
-            problems.extend(finding_problems(finding, &triage, &file));
+            checked.finding(finding, &triage, &file);
         }
     }
     let count = reports.iter().map(|report| report.findings.len()).sum();
     if count > 0 {
-        problems.extend(outdated(&path, &runs.join(&file)));
+        checked.problems.extend(outdated(&path, &runs.join(&file)));
     }
-    Ok((count, problems))
+    Ok((count, checked))
 }
 
 fn outstanding(problems: &[Problem], left: &Value) -> Vec<String> {
     let open = problems.iter().filter(|problem| {
         let lifted = problem.lifted_by.as_ref();
-        !lifted.is_some_and(|words| words.given(left))
+        !lifted.is_some_and(|review| given(review, left))
     });
     open.map(|problem| problem.says.clone()).collect()
 }
@@ -205,8 +225,8 @@ fn listed(problems: &[String]) -> String {
 }
 
 pub fn require(runs: &Path, ticket: &str, state: &Value) -> Result<(), String> {
-    let (_, problems) = check(runs, ticket)?;
-    let open = outstanding(&problems, &state["left"]);
+    let (_, checked) = check(runs, ticket)?;
+    let open = outstanding(&checked.problems, &state["left"]);
     if open.is_empty() {
         return Ok(());
     }
@@ -221,25 +241,49 @@ fn take_words(ticket: &str, state: &mut Value, problems: &[Problem]) -> Result<(
         return Ok(());
     };
     let command = format!("jig triage {ticket}");
-    for words in problems.iter().filter_map(|p| p.lifted_by.as_ref()) {
-        if words.given(&state["left"]) {
+    for review in problems.iter().filter_map(|p| p.lifted_by.as_ref()) {
+        if given(review, &state["left"]) {
             continue;
         }
-        let spent = typed(&session, &words.name(), "triage-leaves-a-finding", &command)
+        let spent = typed(&session, NO_REVIEW, "triage-leaves-a-finding", &command)
             .map_err(|fault| format!("can't take in the typed words: {}", fault.step))?;
         if let Some(reason) = spent {
-            state["left"][&words.key] = json!({"line": words.line, "reason": reason});
+            state["left"][NO_REVIEW] = json!({"line": review, "reason": reason});
         }
     }
     Ok(())
 }
 
-fn passed(ticket: &str, count: usize, problems: &[Problem], state: &Value) -> String {
+fn describe(path: &Path, left: &[String]) -> Result<(), String> {
+    let before = saved(path)?;
+    let lines = before.as_deref().unwrap_or_default().lines();
+    let mut body: Vec<&str> = lines.filter(|line| !LISTED.is_match(line)).collect();
+    body.extend(left.iter().map(String::as_str));
+    let mut after = body.join("\n");
+    if !after.is_empty() {
+        after.push('\n');
+    }
+    if after == before.unwrap_or_default() {
+        return Ok(());
+    }
+    fs::write(path, after).map_err(|e| format!("can't write {}: {e}", path.display()))
+}
+
+fn passed(ticket: &str, count: usize, checked: &Checked, state: &Value) -> String {
     let mut said = format!("{ticket}: triage passes, {count} findings.\n");
-    for words in problems.iter().filter_map(|p| p.lifted_by.as_ref()) {
-        let key = &words.key;
-        let reason = state["left"][key]["reason"].as_str().unwrap_or_default();
-        let _ = writeln!(said, "Left on the developer's words: {key} ({reason})");
+    if checked.problems.iter().any(|p| p.lifted_by.is_some()) {
+        let reason = state["left"][NO_REVIEW]["reason"].as_str();
+        let reason = reason.unwrap_or_default();
+        let _ = writeln!(
+            said,
+            "Left on the developer's words: {NO_REVIEW} ({reason})"
+        );
+    }
+    if !checked.left.is_empty() {
+        let _ = writeln!(said, "Listed in {ticket}-pr-body.md:");
+        for line in &checked.left {
+            let _ = writeln!(said, "{line}");
+        }
     }
     said
 }
@@ -251,15 +295,16 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
     let runs = Settings::load(cwd)?.runs()?;
     read_ticket(&runs, ticket)?;
     let mut held = Locked::ticket(&runs, ticket)?;
-    let (count, problems) = check(&runs, ticket)?;
+    let (count, checked) = check(&runs, ticket)?;
     let before = held.state["left"].clone();
-    take_words(ticket, &mut held.state, &problems)?;
+    take_words(ticket, &mut held.state, &checked.problems)?;
     if held.state["left"] != before {
         held.save()?;
     }
-    let open = outstanding(&problems, &held.state["left"]);
-    if open.is_empty() {
-        return Ok(passed(ticket, count, &problems, &held.state));
+    let open = outstanding(&checked.problems, &held.state["left"]);
+    if !open.is_empty() {
+        return Err(listed(&open).into());
     }
-    Err(listed(&open).into())
+    describe(&runs.join(format!("{ticket}-pr-body.md")), &checked.left)?;
+    Ok(passed(ticket, count, &checked, &held.state))
 }

@@ -2,7 +2,7 @@
 
 ## Fresh review
 
-Call the Skill tool with `review-change`: the fixed point is the branch base, the spec is the ticket, and the run is `<ticket>`. Give it only those; the plan, the conversation and your own view of the risky parts anchor it. Triage its findings as it says, and show the developer the ones you reject, with your reason. Fix a finding that breaks an acceptance criterion, or put a change of the criterion to the developer.
+Call the Skill tool with `review-change`: the fixed point is the branch base, the spec is the ticket, and the run is `<ticket>`. Give it only those; the plan, the conversation and your own view of the risky parts anchor it. Triage its findings as it says, and show the developer the ones you reject, with your reason. Fix a finding that breaks an acceptance criterion by default, or put a change of the criterion to the developer. Leaving one needs no yes, only its reason in the triage row's Why column.
 
 ## Acceptance criteria
 
@@ -14,7 +14,7 @@ Before a fix that needs a module or behaviour the plan didn't list, say so, and 
 
 ## Before the PR
 
-- **Triage check**: run `~/.jig/bin/jig triage <ticket>` and put right what it lists. Only the developer can type the `override` it names.
+- **Triage check**: write the PR body to `<runData>/runs/<ticket>-pr-body.md`, then run `~/.jig/bin/jig triage <ticket>` and put right what it lists. It adds a `- Leaves` line to that file for each left finding that breaks a criterion; send the file as it then stands, and if the PR is already open, `gh pr edit --body-file` it. Only the developer can type the `override` it names.
 - **PR that won't bind**: when `bind_pr` refuses, read CI once with `gh pr view` and tell the developer nothing is watching it; a retry has not helped yet.
 - **Local-only changes**: list any in the working tree (personal endpoints, local config) and keep them out of what is committed.
 - **Stacked branch**: once the base PR's checks are green and it merges, rebase with `git rebase --onto <main> <base> <branch>`. State the command.
