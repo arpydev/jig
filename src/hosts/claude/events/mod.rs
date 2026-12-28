@@ -168,13 +168,13 @@ fn queued(row: &Row) -> Vec<Event> {
 }
 
 fn of_row(row: &Row) -> Option<Vec<Event>> {
+    if let Some(text) = facts::peer_text(row.value) {
+        return Some(said(row, 0, text).into_iter().collect());
+    }
     if row.value["type"] == "attachment" {
         return Some(queued(row));
     }
     let content = &row.value["message"]["content"];
-    if let Some(text) = facts::peer_text(row.value) {
-        return Some(said(row, 0, text).into_iter().collect());
-    }
     if let Some(text) = content.as_str() {
         return Some(said(row, 0, text).into_iter().collect());
     }
@@ -187,7 +187,7 @@ fn sent_while_working(value: &Value) -> bool {
     let queued = &value["attachment"];
     queued["type"] == "queued_command"
         && queued["commandMode"] == "prompt"
-        && queued["isMeta"] != true
+        && (queued["isMeta"] != true || facts::from_peer(value))
 }
 
 fn kept(value: &Value, side: bool) -> bool {

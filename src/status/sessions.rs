@@ -15,7 +15,7 @@ pub struct Node {
 }
 
 fn live(kind: Kind, saved: &Value) -> Vec<&str> {
-    if state::finished_at(saved).is_some() {
+    if state::of(kind, saved, false) == "finished" {
         return Vec::new();
     }
     match kind {
@@ -93,10 +93,20 @@ fn add_subagents(nodes: &mut Vec<Node>, live: &[&str], members: &[Member]) {
     }
 }
 
+fn wait(nodes: &mut [Node]) {
+    let working = nodes.iter_mut().filter(|node| node.state == WORKING);
+    for node in working {
+        node.state = WAITING;
+    }
+}
+
 pub fn tree(log: &Log, kind: Kind, saved: &Value) -> Result<Vec<Node>, String> {
     let members = log.members()?;
     let live = live(kind, saved);
     let mut nodes = joined(saved, &live, &members);
+    if state::of(kind, saved, false) == WAITING {
+        wait(&mut nodes);
+    }
     add_subagents(&mut nodes, &live, &members);
     Ok(nodes)
 }

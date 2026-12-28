@@ -27,6 +27,13 @@ fn answered(text: &str, call: &Value) -> bool {
     rows_holding(text, call).any(|row| row["event"] == "result" && row["call"] == call)
 }
 
+fn asking(text: &str) -> bool {
+    let rows = text.lines().rev().filter_map(read);
+    let mut since_developer_wrote =
+        rows.take_while(|row| !(row["event"] == "message" && row["author"] == "developer"));
+    since_developer_wrote.any(|row| row["kind"] == "question" && !answered(text, &row["call"]))
+}
+
 fn member(session: String, text: &str) -> Member {
     let first = text.lines().find_map(read).unwrap_or_default();
     let rows = text.lines().rev().filter_map(read);
@@ -35,14 +42,12 @@ fn member(session: String, text: &str) -> Member {
         .find(|row| row["event"] != "started")
         .unwrap_or_default();
     let started = rows_holding(text, r#""started""#).find(|row| row["event"] == "started");
-    let asking = rows_holding(text, r#""question""#)
-        .any(|row| row["kind"] == "question" && !answered(text, &row["call"]));
     Member {
         session,
         parent: first["parentSession"].as_str().map(str::to_string),
         started_by: started.and_then(|row| row["by"].as_str().map(str::to_string)),
         ended: matches!(last["event"].as_str(), Some("finished" | "failed")),
-        asking,
+        asking: asking(text),
     }
 }
 

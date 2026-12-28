@@ -1,3 +1,4 @@
+import { MantineProvider } from '@mantine/core';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
@@ -124,6 +125,66 @@ describe('a conversation', () => {
       message.getBoundingClientRect = () => ({ top: tops[message.id] ?? 700 }) as DOMRect;
     document.dispatchEvent(new Event('scroll'));
     await waitFor(() => expect(location.hash).toBe('#m3:0'));
+  });
+
+  it('drops the address above the first message, so a reload starts at the top', async () => {
+    open(`${SESSION}#m3:0`);
+    await conversation();
+    for (const message of document.querySelectorAll('article'))
+      message.getBoundingClientRect = () => ({ top: 700 }) as DOMRect;
+    document.dispatchEvent(new Event('scroll'));
+    await waitFor(() => expect(location.hash).toBe(''));
+  });
+
+  it('keeps the address it opened while the page cannot bring that message to the top', async () => {
+    const tops: Record<string, number> = { 'm2:0': 20, 'm3:0': 400 };
+    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect');
+    rect.mockImplementation(function (this: Element) {
+      return { top: tops[this.id] ?? 700 } as DOMRect;
+    });
+    open(`${SESSION}#m3:0`);
+    await conversation();
+    await waitFor(() => expect(jumped).toEqual(['m3:0']));
+    document.dispatchEvent(new Event('scroll'));
+    await new Promise((done) => setTimeout(done, 300));
+    expect(location.hash).toBe('#m3:0');
+    tops['m3:0'] = 500;
+    document.dispatchEvent(new Event('scroll'));
+    await waitFor(() => expect(location.hash).toBe('#m2:0'));
+    rect.mockRestore();
+  });
+
+  it('takes focus to its heading when opened, and stops following scrolls when left', async () => {
+    const shown = open();
+    await conversation();
+    await waitFor(() => expect(document.activeElement!.textContent).toBe('Conversation of s1'));
+    shown.unmount();
+    history.replaceState(null, '', '#kept');
+    document.dispatchEvent(new Event('scroll'));
+    await new Promise((done) => setTimeout(done, 300));
+    expect(location.hash).toBe('#kept');
+  });
+
+  it('says a result was shortened, and why a session failed', async () => {
+    open();
+    expect((await opened(/Command: cat page\.html/)).textContent).toContain('Result, shortened');
+    expect((await conversation()).textContent).toContain('Failed: the app stopped');
+  });
+
+  it('shows a file link as its file and line, and links only to the web', () => {
+    const text = '[login](auth.rs:12) [app](src/app.rs#L42) [src/a.rs:3](src/a.rs:3) [docs](https://example.com)';
+    const { container } = render(<Markdown text={text} />);
+    expect(container.textContent).toBe('login auth.rs:12 app src/app.rs#L42 src/a.rs:3 docs');
+    expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['https://example.com']);
+  });
+
+  it('says whether each task is done, without an unnamed checkbox', () => {
+    const { container } = render(<Markdown text={'- [x] one\n- [ ] two'} />, { wrapper: MantineProvider });
+    expect(container.querySelector('input')).toBeNull();
+    expect([...container.querySelectorAll('li')].map((item) => item.textContent)).toEqual([
+      '☑Done:  one',
+      '☐Not done:  two',
+    ]);
   });
 
   it('says when its address has no such message, or the session cannot be read', async () => {

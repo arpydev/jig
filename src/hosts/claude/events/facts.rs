@@ -1,17 +1,27 @@
 use crate::events::{Body, Change};
 use serde_json::{Map, Value};
 
+fn origin(value: &Value) -> &Value {
+    let own = &value["origin"];
+    if own.is_object() {
+        own
+    } else {
+        &value["attachment"]["origin"]
+    }
+}
+
+pub fn from_peer(value: &Value) -> bool {
+    origin(value)["kind"] == "peer"
+}
+
 fn typed_by_developer(value: &Value) -> bool {
-    let kind = value["origin"]["kind"]
-        .as_str()
-        .or_else(|| value["attachment"]["origin"]["kind"].as_str());
-    kind == Some("human") && value["hostSaysNotTyped"] != true
+    origin(value)["kind"] == "human" && value["hostSaysNotTyped"] != true
 }
 
 fn author(value: &Value, side: bool) -> Option<&'static str> {
     if value["type"] == "assistant" {
         Some("agent")
-    } else if side || value["origin"]["kind"] == "peer" {
+    } else if side || from_peer(value) {
         Some("session")
     } else {
         typed_by_developer(value).then_some("developer")
@@ -48,12 +58,17 @@ pub fn change(block: &Value) -> Option<Change> {
 }
 
 pub fn line(row: &Value) -> Option<u64> {
-    row["toolUseResult"]["structuredPatch"][0]["newStart"].as_u64()
+    let hunk = &row["toolUseResult"]["structuredPatch"][0];
+    let lines = hunk["lines"].as_array().into_iter().flatten();
+    let context = lines
+        .take_while(|line| line.as_str().is_some_and(|line| line.starts_with(' ')))
+        .count();
+    Some(hunk["newStart"].as_u64()? + context as u64)
 }
 
 pub fn peer_text(value: &Value) -> Option<&str> {
-    (value["origin"]["kind"] == "peer")
-        .then(|| value["origin"]["body"].as_str())
+    from_peer(value)
+        .then(|| origin(value)["body"].as_str())
         .flatten()
 }
 

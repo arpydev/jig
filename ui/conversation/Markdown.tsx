@@ -1,22 +1,42 @@
+import { VisuallyHidden } from '@mantine/core';
 import { isValidElement, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Code } from './Code';
 import classes from './Conversation.module.css';
 
-const Outside = ({ href, children }: { href?: string; children: ReactNode }) =>
-  href ? (
-    <a href={href} target="_blank" rel="noreferrer">
-      {children}
-    </a>
-  ) : (
-    <span>{children}</span>
+const WEB = /^(https?|mailto):/i;
+const RUNS_CODE = /^(javascript|data|vbscript):/i;
+
+function Outside({ href, children }: { href?: string; children: ReactNode }) {
+  if (!href || RUNS_CODE.test(href)) return <span>{children}</span>;
+  if (WEB.test(href))
+    return (
+      <a href={href} target="_blank" rel="noreferrer">
+        {children}
+      </a>
+    );
+  const named = [children].flat().join('') === href;
+  return (
+    <span>
+      {!named && <>{children} </>}
+      <code>{href}</code>
+    </span>
   );
+}
+
+const asWritten = (url: string) => url;
 
 const components: Components = {
   a: ({ href, children }) => <Outside href={href}>{children}</Outside>,
   img: ({ src, alt }) => (
     <Outside href={typeof src === 'string' ? src : undefined}>Image: {alt || 'no description'}</Outside>
+  ),
+  input: ({ checked }) => (
+    <span>
+      <span aria-hidden="true">{checked ? '☑' : '☐'}</span>
+      <VisuallyHidden component="span">{checked ? 'Done: ' : 'Not done: '}</VisuallyHidden>
+    </span>
   ),
   pre: ({ children }) => {
     if (!isValidElement<{ className?: string; children?: ReactNode }>(children)) return <pre>{children}</pre>;
@@ -43,7 +63,7 @@ const underTheAuthor = () => (root: Node) => {
 
 export const Markdown = ({ text }: { text: string }) => (
   <div className={classes.markdown}>
-    <ReactMarkdown remarkPlugins={[remarkGfm, underTheAuthor]} components={components}>
+    <ReactMarkdown remarkPlugins={[remarkGfm, underTheAuthor]} components={components} urlTransform={asWritten}>
       {text}
     </ReactMarkdown>
   </div>

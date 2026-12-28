@@ -47,7 +47,7 @@ export const events: SavedEvent[] = [
   answer('c2', 7, 'exit 1', true),
   command('c3', 8, 'sleep 60'),
   command('c4', 9, 'cat page.html'),
-  answer('c4', 10, HOSTILE),
+  { ...answer('c4', 10, HOSTILE), shortened: true },
   {
     id: 'e1',
     time: at(11),
@@ -60,5 +60,6 @@ export const events: SavedEvent[] = [
   { ...answer('e1', 12, 'updated'), line: 12 },
   { id: 'e2', time: at(13), event: 'action', call: 'e2', kind: 'edit', detail: 'old.rs' },
   { id: 'g1', time: at(14), event: 'gap', reason: "a row can't be read" },
+  { id: 'x1', time: at(15), event: 'failed', reason: 'the app stopped' },
   { id: 'f1', time: at(15), event: 'finished' },
 ];

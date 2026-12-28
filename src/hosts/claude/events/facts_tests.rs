@@ -77,7 +77,8 @@ fn an_edit_saves_its_change_and_its_result_the_line() {
     let write = json!({"file_path": "b.rs", "content": "all new"});
     let done = json!([{"type": "tool_result", "tool_use_id": "c1", "content": "ok"}]);
     let mut result = row("user", "u3", &done);
-    result["toolUseResult"] = json!({"structuredPatch": [{"oldStart": 7, "newStart": 9}]});
+    result["toolUseResult"] = json!({"structuredPatch": [{"oldStart": 7, "newStart": 9,
+        "lines": [" kept", " kept", "-one", "+two", " kept"]}]});
     let unpatched = json!([{"type": "tool_result", "tool_use_id": "c2", "content": "ok"}]);
     let rows = saved(&projects(&[
         tool("u1", "c1", "Edit", &input),
@@ -88,7 +89,7 @@ fn an_edit_saves_its_change_and_its_result_the_line() {
     let changed = json!({"old": "one", "new": "password = \"[removed]\""});
     assert_eq!(rows[0]["change"], changed);
     assert_eq!(rows[1]["change"], json!({"old": "", "new": "all new"}));
-    assert_eq!(rows[2]["line"], 9);
+    assert_eq!(rows[2]["line"], 11);
     assert_eq!(rows[3].get("line"), None);
 }
 
@@ -152,4 +153,28 @@ fn a_starter_read_after_a_session_finished_leaves_it_finished() {
     let log = Log::open(&scratch("events"), "7");
     catch_up(&projects(&[ended, derived]), &log, "s1");
     assert!(log.members().unwrap()[0].ended);
+}
+
+#[test]
+fn a_message_another_session_sends_mid_turn_is_saved() {
+    let sent = json!({"type": "attachment", "uuid": "u1", "timestamp": "2026-12-28T10:00:00Z",
+        "attachment": {"type": "queued_command", "commandMode": "prompt", "isMeta": true,
+            "prompt": "Another session sent: <wrapped>",
+            "origin": {"kind": "peer", "body": "the report"}}});
+    let rows = saved(&projects(&[sent]));
+    assert_eq!(each(&rows, "text"), ["the report"]);
+    assert_eq!(each(&rows, "author"), ["session"]);
+}
+
+#[test]
+fn a_question_the_developer_has_since_written_past_is_no_longer_waiting() {
+    let input = json!({"questions": [{"question": "Which one?"}]});
+    let asked = tool("u1", "c1", "AskUserQuestion", &input);
+    let log = Log::open(&scratch("events"), "7");
+    catch_up(&projects(std::slice::from_ref(&asked)), &log, "s1");
+    assert!(log.members().unwrap()[0].asking);
+    let log = Log::open(&scratch("events"), "7");
+    let after = typed("u2", "never mind, do this", "human");
+    catch_up(&projects(&[asked, after]), &log, "s1");
+    assert!(!log.members().unwrap()[0].asking);
 }

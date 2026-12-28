@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_runs import spec, ticket  # noqa: E402
+from test_runs import STEPS, spec, ticket  # noqa: E402
 from test_status import BINARY, Repo, setUpModule  # noqa: E402, F401
 
 
@@ -54,6 +54,15 @@ class Sessions(Repo):
         self.save("1-state.json", dict(spec("running"), sessions=["s0", "s1"]))
         os.remove(os.path.join(self.runs, "1-implement.json"))
         self.assertEqual(self.counted(), {"1": (2, 0)})
+
+    def test_a_spec_run_with_every_step_over_counts_nothing(self):
+        self.save("1-state.json", spec("merged", done=STEPS))
+        self.deep("1", [], [])
+        self.assertEqual(self.counted(), {"1": (0, 0)})
+
+    def test_a_session_at_a_checkpoint_waits_before_any_event_says_so(self):
+        self.save("1-implement.json", ticket(checkpoint={"phase": "plan", "status": "waiting"}))
+        self.assertEqual(self.counted(), {"1": (0, 1)})
 
     def test_an_event_still_being_written_does_not_hide_the_one_before(self):
         self.save("1-implement.json", ticket())

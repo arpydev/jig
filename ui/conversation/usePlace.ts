@@ -11,10 +11,9 @@ const named = () => {
   }
 };
 
-const reading = () => {
-  const all = [...document.querySelectorAll('article[id]')];
-  return all.filter((each) => each.getBoundingClientRect().top <= NEAR_TOP).at(-1) ?? all[0];
-};
+const top = (element: Element) => element.getBoundingClientRect().top;
+
+const reading = () => [...document.querySelectorAll('article[id]')].filter((each) => top(each) <= NEAR_TOP).at(-1);
 
 export function usePlace(ready: boolean, heading: { current: HTMLElement | null }) {
   const [missing, setMissing] = useState(false);
@@ -28,13 +27,17 @@ export function usePlace(ready: boolean, heading: { current: HTMLElement | null 
       found.scrollIntoView({ behavior: 'auto', block: 'start' });
       found.focus({ preventScroll: true });
     } else heading.current?.focus();
+    let landed = found ? top(found) : undefined;
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const follow = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
+        if (found && top(found) === landed) return;
+        landed = undefined;
         const message = reading();
-        if (message) history.replaceState(history.state, '', `#${message.id}`);
+        const place = message ? `#${message.id}` : location.pathname + location.search;
+        history.replaceState(history.state, '', place);
       }, SETTLE);
     };
     document.addEventListener('scroll', follow, true);

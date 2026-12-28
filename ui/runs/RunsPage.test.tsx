@@ -19,6 +19,7 @@ const serve = (all: Run[] = runs) => {
     'runs/42/sessions.json': { sessions: sessionList },
     'runs/search/status.json': specStatus,
     'runs/search/sessions.json': { sessions: [] },
+    'runs/42/sessions/helper.json': { session: 'helper', events: [] },
     'runs/cut/status.json': '/runs/cut-implement.json is not valid JSON',
   };
   const fetched = vi.fn(async (url: string) => {
@@ -245,13 +246,14 @@ describe('sessions on a run page', () => {
     for (const part of ['Phase', 'Host', 'Model', 'Worktree', 'Context']) expect(empty).toContain(`${part}: not recorded`);
   });
 
-  it('opens a session at its own address, keeping the run and focus, over a reload', async () => {
+  it('opens a session at its own address, keeping the run, with focus on its conversation, over a reload', async () => {
     const { unmount } = open('runs/42');
     const row = await sessionRow('helper');
     await userEvent.setup().click(row);
     expect(location.pathname).toBe(`${HOME}runs/42/sessions/helper`);
     expect(row.getAttribute('aria-current')).toBe('true');
-    expect(document.activeElement).toBe(row);
+    const heading = await screen.findByRole('heading', { name: 'Conversation of helper' });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
     unmount();
     render(<App />);
     expect((await sessionRow('helper')).getAttribute('aria-current')).toBe('true');
