@@ -603,6 +603,7 @@ A run's state holds its Jig versions (each with the phase it began at), task kin
 - `jig advance` records the version too, when a stage moves within one session and no script starts it.
 - A source build reads "built from source", so two source builds don't differ.
 - The commits are where the branch left its base and its last commit, worked out again at each stage because a rebase moves the start.
+- A branch rebased and merged with no stage in between keeps the pair recorded before the rebase. Commits added after that stage are missed, which is better than counting other people's.
 
 **Why:** runs are compared across versions, models and kinds, and most of this can't be added to an old run.
 

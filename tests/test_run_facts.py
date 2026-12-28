@@ -139,6 +139,17 @@ class TicketRun(StageBase):
         self.merge_and_finish()
         self.assertEqual(self.commits(), (base, fix))
 
+    def test_a_branch_rebased_and_merged_after_the_last_stage_keeps_its_own_commits(self):
+        base = self.on_a_new_branch()
+        mine = commit(self.root, "mine")
+        self.ok("start", "7")
+        git(self.root, "switch", "-q", "main")
+        commit(self.root, "others")
+        git(self.root, "switch", "-q", "work")
+        git(self.root, "rebase", "-q", "main")
+        self.merge_and_finish()
+        self.assertEqual(self.commits(), (base, mine))
+
     def test_an_older_run_already_merged_records_no_commits(self):
         git(self.root, "symbolic-ref", "HEAD", "refs/heads/main")
         commit(self.root, "base")
@@ -168,6 +179,12 @@ class TicketRun(StageBase):
             self.refused("about", "7", "fix", title)
         self.assertNotIn("title", self.state())
         self.ok("about", "7", "fix", "x" * 200)
+
+    def test_a_title_with_a_non_breaking_space_or_a_joiner_is_saved_as_given(self):
+        self.ok("start", "7")
+        title = "Fix\u00a0the \U0001f469\u200d\U0001f4bb and \u0645\u06cc\u200c\u0634\u0648\u062f"
+        self.ok("about", "7", "fix", title)
+        self.assertEqual(self.state()["title"], title)
 
 
 class SpecRun(test_drive.RunRepo):

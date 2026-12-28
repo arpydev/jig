@@ -3,6 +3,7 @@ phase it began at), `taskKind`, `title`, `startedAt`, `finishedAt`, `startCommit
 optional: a run saved before them reads as not recorded. Imported; not run on its own.
 """
 import subprocess
+import unicodedata
 from datetime import datetime, timezone
 
 import jig
@@ -16,11 +17,16 @@ def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def is_one_line(text):
+    """Joiners and non-breaking spaces are text; control characters, line breaks and undecoded bytes aren't."""
+    return not any(unicodedata.category(char) in ("Cc", "Cs", "Zl", "Zp") for char in text)
+
+
 def problem_with(kind, title):
     """Why the kind or title can't be saved, or None. Either may be absent."""
     if kind is not None and kind not in KINDS:
         return f"'{kind}' is not a kind of task: use one of {', '.join(KINDS)}"
-    title_is_bad = title is not None and not (title.strip().isprintable() and 0 < len(title.strip()) <= TITLE_LIMIT)
+    title_is_bad = title is not None and not (is_one_line(title.strip()) and 0 < len(title.strip()) <= TITLE_LIMIT)
     if title_is_bad:
         return f"the title is one line of text, at most {TITLE_LIMIT} characters"
     return None
@@ -95,7 +101,8 @@ def default_branch(repo):
 
 def note_commits(state, repo, branch=None, base=None):
     """Where the run's branch left its base, and its last commit. A branch with nothing beyond the base has
-    merged or not begun, so it keeps a start already recorded, and a run saved before this gets neither."""
+    merged or not begun, so it keeps a start already recorded, and a run saved before this gets neither. A rebased
+    branch no longer holds the recorded end, so that pair stays: the new one would take in other people's commits."""
     branch = branch or "HEAD"
     head = git(repo, "rev-parse", "--verify", "--quiet", f"{branch}^{{commit}}")
     point = head and git(repo, "merge-base", base or default_branch(repo), head)
@@ -104,6 +111,8 @@ def note_commits(state, repo, branch=None, base=None):
     if point == head:
         if "startCommit" in state or "startedAt" in state:
             state.setdefault("startCommit", point)
-            state["endCommit"] = head
+            end = state.setdefault("endCommit", head)
+            if git(repo, "merge-base", end, head) == end:
+                state["endCommit"] = head
         return
     state["startCommit"], state["endCommit"] = point, head
