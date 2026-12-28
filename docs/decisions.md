@@ -166,6 +166,7 @@ A run keeps its sessions' messages, tool calls and results in `<run>-events/<ses
 - A message sent while Claude was working is saved. Task notices and messages the app marks as its own are not.
 - Recognisable tokens, keys and passwords are replaced by `[removed]`, and Claude's thinking is left out. Pattern matching misses some secrets.
 - The files sit outside the run's state, which the stage guard reads on every tool call.
+- A turn is `finished` when Claude ends it with text, or with a tool result marked `toolEndsTurn`, which is how a subagent hands back its report (#193). Subagents copied before that have no `finished`.
 - A transcript or row that can't be read is saved as a `gap`, so it is counted rather than missing silently.
 - `--print` reads the events back, and `--follow` carries on as a session works (#192). Following and `--after` take one session, whose file only grows, so one event ID marks the place. Across a run, a session copied late can add events older than the last one printed, so a reader follows each session on its own.
 
