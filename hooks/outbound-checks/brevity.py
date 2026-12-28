@@ -16,7 +16,7 @@ HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n(.*?)\n\s*\1\b", re.S)
 FENCE = re.compile(r"^\s*(```|~~~).*?^\s*\1\s*$", re.S | re.M)
 LEFT = re.compile(r"- Leaves \**[SC]\d+\**\s*\[(?i:criteri(?:on|a)) \d+"
                   r"(?:(?:\s*,\s*|\s+(?i:and)\s+)\d+)*\]\**"
-                  r"(?:[ \t]+[^\n]*?)?[ \t]+Reason:[ \t]+[^\s].*")
+                  r"(?:\s+[^\n]*?)?\s+Reason:\s+[^\s].*")
 FINDINGS = re.compile(r"\A<!-- jig: left review findings -->\r?\n(.*?)"
                       r"^<!-- /jig: left review findings -->[ \t]*\r?$", re.M | re.S)
 
