@@ -5,7 +5,7 @@ Usage (run from the repository, or pass --repo):
   stage.py start   <ticket>          every session, first: create or resume the run, and print the
                                      brief its phase starts from (`jig brief`)
   stage.py knowledge <ticket> <path...>  in the grill: the knowledge map's status for the paths the work touches
-  stage.py about   <ticket> <kind> "<title>"  in the grill: save the kind of task and the run's title
+  stage.py about   <ticket> <kind> '<title>'  in the grill: save the kind of task and the run's title
   stage.py criteria <ticket> <file>  save the acceptance criteria as agreed, replacing the saved ones
   stage.py done    <ticket> "<text>"  add one line to what is done: the layer or criterion, and what passed
   stage.py stay    <ticket>          only when the developer says to stay in this session

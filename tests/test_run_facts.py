@@ -74,7 +74,7 @@ class TicketRun(StageBase):
         with open(path, "w") as f:
             json.dump(old, f)
         self.ok("start", "7")
-        for key in ("startedAt", "settings", "taskKind", "title"):
+        for key in ("startedAt", "settings", "jigVersions", "taskKind", "title"):
             self.assertNotIn(key, self.state())
 
     def test_the_commits_follow_the_branch_through_a_rebase_and_the_finish_is_timed(self):

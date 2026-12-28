@@ -118,6 +118,10 @@ _Avoid_: knowledge bank, learner profile
 One sort of diagram, such as a status flow, a call tree or a dependency graph, defined by the script that reads it out of the code and any rules it is checked against.
 _Avoid_: diagram type, template
 
+**Task kind**
+What sort of work a run does (feature, fix, refactor, docs or chore), proposed by the agent and confirmed by the developer, so runs can be compared.
+_Avoid_: task type, category
+
 **AST tool**
 The parser a project uses to read one language's code as a syntax tree. Chosen by the developer for each language, never bundled by the core.
 _Avoid_: parser plugin

@@ -55,6 +55,7 @@ def describe(state, kind, title):
 def begin(state, main):
     """What only a new run records."""
     state["startedAt"] = now()
+    state["jigVersions"] = []
     path = resolve.settings_file(main)
     settings = resolve.read(path) if path else None
     if settings is not None:
@@ -82,8 +83,8 @@ def after_step(run, step):
 
 def note_version(state, repo, phase):
     version = jig.call(repo, None, "--version").stdout.strip().removeprefix("jig ")
-    versions = state.setdefault("jigVersions", [])
-    if version and (not versions or versions[-1]["version"] != version):
+    versions = state.get("jigVersions")
+    if versions is not None and version and (not versions or versions[-1]["version"] != version):
         versions.append({"version": version, "phase": phase})
 
 

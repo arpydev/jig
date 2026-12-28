@@ -6,7 +6,8 @@ read the result back through agents_of(), which reads the transcript of any sess
 
 The state's optional "stats" holds one entry per session, covering the session and its subagents from its start;
 a later stage end replaces it. An entry has "until", the time of the session's last record when it was read, and
-"agents", each with what timing.py works out for it, its tokens also by `model`.An agent's calls are one string, to keep the state small:
+"agents", each with what timing.py works out for it, its tokens also by `model`. An agent's
+calls are one string, to keep the state small:
 `<index in labels>:<start>:<length>`, with `b` after a background call's length and `:<call id>` for a call that
 marked a step or started a subagent. Times are in milliseconds, a call's start counted from the agent's. Labels
 are tool and script names; no prompt, command or result is saved.
