@@ -13,6 +13,7 @@ mod triage;
 pub use advance::{for_session as advance_for, HostRules, WAITS};
 pub use advance::{free, FREE_ABOUT, FREE_ARGS};
 pub use advance::{run as advance, ABOUT as ADVANCE_ABOUT, ARGS as ADVANCE_ARGS};
+pub use approval::waits_for_yes;
 pub use checks::{git, COMMAND as CHECKS};
 pub use ended::COMMAND as ENDED;
 pub use merge::COMMAND as MERGE;

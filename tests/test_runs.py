@@ -85,11 +85,14 @@ class Listing(Repo):
         given["tickets"]["1"]["approval"] = {"given": True}
         self.save("merge-state.json", spec("pass"))
         self.save("given-state.json", given)
+        given["tickets"]["1"]["approval"]["commit"] = "older"
+        self.save("stale-state.json", given)
         self.save("pr-state.json", spec("merged", done=STEPS[1:5]))
         shown = self.listed()
         self.assertEqual({name: (run["state"], run["checkpoint"]) for name, run in shown.items()},
                          {"merge": ("waiting", {"checkpoint": "merge", "ticket": "1"}),
                           "given": ("in-session", None),
+                          "stale": ("waiting", {"checkpoint": "merge", "ticket": "1"}),
                           "pr": ("waiting", {"checkpoint": "pr-ready"})})
 
     def test_a_finished_spec_run_waits_for_nothing_and_needs_no_ledger(self):

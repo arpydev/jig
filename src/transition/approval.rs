@@ -1,4 +1,4 @@
-use super::{diagram, python};
+use super::{diagram, git, python};
 use crate::runs::Locked;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -11,6 +11,39 @@ pub enum Answer {
     Ask(String),
 }
 
+enum Standing {
+    Given,
+    Level,
+    Unreported,
+}
+
+fn another_commit(ticket: &Value, tip: &str) -> bool {
+    let commit = &ticket["approval"]["commit"];
+    commit.is_string() && commit != tip
+}
+
+fn standing(ticket: &Value, tip: &str, approved: bool) -> Standing {
+    if !another_commit(ticket, tip) && (approved || ticket["approval"]["given"] == true) {
+        return Standing::Given;
+    }
+    let reported = ticket.get("reportedCommit");
+    if ticket["status"] != "conflict" && reported.is_some_and(|commit| commit != tip) {
+        return Standing::Unreported;
+    }
+    Standing::Level
+}
+
+pub fn waits_for_yes(main: &Path, ticket: &Value, level_waits: bool) -> bool {
+    let branch = ticket["branch"].as_str().unwrap_or_default();
+    let name = format!("refs/heads/{branch}^{{commit}}");
+    let tip = git(main, &["rev-parse", "--verify", "--quiet", &name]).unwrap_or_default();
+    match standing(ticket, &tip, false) {
+        Standing::Given => false,
+        Standing::Level => level_waits,
+        Standing::Unreported => true,
+    }
+}
+
 pub struct Approval<'a> {
     pub main: &'a Path,
     pub runs: &'a Path,
@@ -21,17 +54,14 @@ pub struct Approval<'a> {
 
 impl Approval<'_> {
     pub fn answer(&self, held: &mut Locked, tip: &str, approved: bool) -> Result<Answer, String> {
-        let saved = held.state["tickets"][self.id]["approval"].clone();
-        let another_commit = saved["commit"].is_string() && saved["commit"] != tip;
-        if !another_commit && (approved || saved["given"] == true) {
+        let ticket = &held.state["tickets"][self.id];
+        let another_commit = another_commit(ticket, tip);
+        let standing = standing(ticket, tip, approved);
+        if matches!(standing, Standing::Given) {
             self.save(held, tip, true)?;
             return Ok(Answer::Yes(BY_DEVELOPER));
         }
-        let ticket = &held.state["tickets"][self.id];
-        let unreported = ticket["status"] != "conflict"
-            && ticket
-                .get("reportedCommit")
-                .is_some_and(|commit| commit != tip);
+        let unreported = matches!(standing, Standing::Unreported);
         if !unreported && self.gate()? {
             return Ok(Answer::Yes(BY_LEVEL));
         }

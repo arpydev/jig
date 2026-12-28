@@ -28,20 +28,11 @@ pub fn waiting_phase(state: &Value) -> Result<Option<&'static str>, String> {
     }
 }
 
-fn question(state: &Value, approval: &Value) -> Option<String> {
-    let Some(ticket) = approval["ticket"].as_str() else {
-        return Some("the developer's yes to mark the PR ready".to_string());
-    };
-    let given = state["tickets"][ticket]["approval"]["given"] == true;
-    (!given).then(|| format!("the developer's yes to merge ticket {ticket}"))
-}
-
-pub fn unanswered<'a>(
-    state: &'a Value,
-    shown: &'a Value,
-) -> impl Iterator<Item = (&'a Value, String)> {
-    let approvals = shown["approvals"].as_array().into_iter().flatten();
-    approvals.filter_map(move |approval| Some((approval, question(state, approval)?)))
+fn question(approval: &Value) -> String {
+    match approval["ticket"].as_str() {
+        Some(ticket) => format!("the developer's yes to merge ticket {ticket}"),
+        None => "the developer's yes to mark the PR ready".to_string(),
+    }
 }
 
 fn run(cwd: &Path, args: &[String]) -> Outcome {
@@ -56,9 +47,8 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
             .collect(),
         Kind::Spec => {
             let shown = Status::read(cwd, run, true)?.json();
-            unanswered(&state, &shown)
-                .map(|(_, question)| question)
-                .collect()
+            let approvals = shown["approvals"].as_array().into_iter().flatten();
+            approvals.map(question).collect()
         }
     };
     if waits.is_empty() {

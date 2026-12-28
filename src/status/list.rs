@@ -1,6 +1,6 @@
 use super::{state, Status, SCHEMA_VERSION};
 use crate::cli::{Command, Failure, Outcome};
-use crate::gate::{unanswered, waiting_phase};
+use crate::gate::waiting_phase;
 use crate::repo::Settings;
 use crate::runs::{self, Kind, Listed};
 use crate::schedule::{next_step, tickets};
@@ -47,10 +47,9 @@ fn spec(out: &mut Value, saved: &Value) {
     out["owner"] = json!({"host": null, "branch": saved["branch"], "worktree": saved["worktree"]});
 }
 
-fn spec_wait(cwd: &Path, run: &str, saved: &Value) -> Result<Value, String> {
+fn spec_wait(cwd: &Path, run: &str) -> Result<Value, String> {
     let status = Status::read(cwd, run, true)?.json();
-    let first = unanswered(saved, &status).next();
-    Ok(json!(first.map(|(approval, _)| approval)))
+    Ok(status["approvals"][0].clone())
 }
 
 fn fill(out: &mut Value, cwd: &Path, runs: &Path, listed: &Listed) -> Result<(), String> {
@@ -64,7 +63,7 @@ fn fill(out: &mut Value, cwd: &Path, runs: &Path, listed: &Listed) -> Result<(),
     out["finished"] = json!(state::finished_at(&saved));
     let mut state = state::of(listed.kind, &saved, false);
     if matches!(listed.kind, Kind::Spec) && state != "finished" {
-        out["checkpoint"] = spec_wait(cwd, &listed.name, &saved)?;
+        out["checkpoint"] = spec_wait(cwd, &listed.name)?;
         state = state::of(listed.kind, &saved, !out["checkpoint"].is_null());
     }
     out["state"] = json!(state);
