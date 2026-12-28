@@ -170,6 +170,27 @@ class CommitsAfterTheReport(Changes):
         self.says("jig", "merge", "s1", "1")
         self.is_merged(by="autonomy level")
 
+    def test_the_gate_waits_for_the_answer_a_refused_merge_asked_for(self):
+        self.level_1()
+        self.add_a_commit()
+        self.says("jig", "merge", "s1", "1", code=3, err=self.asks(unreported=True, level=1))
+        self.says("jig", "gate", "s1", code=3, out="Waiting: the developer's yes to merge ticket 1.\n")
+
+    def test_the_gate_waits_when_the_yes_was_for_an_older_commit(self):
+        self.passing()
+        self.says("jig", "merge", "s1", "1", code=3, err=self.asks())
+        self.edit_state(lambda s: s["tickets"]["1"]["approval"].update(given=True))
+        self.add_a_commit()
+        self.report()
+        self.says("jig", "gate", "s1", code=3, out="Waiting: the developer's yes to merge ticket 1.\n")
+
+    def test_the_gate_stops_waiting_once_a_new_report_covers_the_commit(self):
+        self.level_1()
+        self.add_a_commit()
+        self.says("jig", "merge", "s1", "1", code=3, err=self.asks(unreported=True, level=1))
+        self.report()
+        self.says("jig", "gate", "s1", out="Nothing waits for the developer in run s1.\n")
+
     def test_a_report_from_before_commits_were_saved_merges_as_it_did(self):
         self.level_1()
         self.add_a_commit()
