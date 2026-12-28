@@ -15,6 +15,7 @@ pub use advance::{free, FREE_ABOUT, FREE_ARGS};
 pub use advance::{run as advance, ABOUT as ADVANCE_ABOUT, ARGS as ADVANCE_ARGS};
 pub use approval::waits_for_yes;
 pub use checks::{git, COMMAND as CHECKS};
+pub(crate) use diagram::Branch;
 pub use ended::COMMAND as ENDED;
 pub use merge::COMMAND as MERGE;
 pub use report::COMMAND as REPORT;
