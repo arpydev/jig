@@ -130,9 +130,13 @@ class Server(unittest.TestCase):
 
     def test_when_it_cannot_accept_a_connection_it_fails_and_says_why(self):
         self.stop()
+        for descriptors in range(64, 68):
+            with self.subTest(descriptors=descriptors):
+                self.run_out_of_descriptors(descriptors)
 
+    def run_out_of_descriptors(self, descriptors):
         def limit():
-            resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+            resource.setrlimit(resource.RLIMIT_NOFILE, (descriptors, descriptors))
 
         process = subprocess.Popen([BINARY, "ui"], cwd=self.repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                    text=True, preexec_fn=limit, env=self.env)

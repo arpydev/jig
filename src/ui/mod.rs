@@ -5,6 +5,7 @@ use crate::cli::{say, Command, Failure, Outcome};
 use crate::repo;
 use checks::Gate;
 use routes::{Reply, Site};
+use std::io::Write as _;
 use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 use std::process::Stdio;
@@ -43,12 +44,20 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
     );
     say(&format!("jig ui: {link}\n{}", site.note()))?;
     open(&link);
+    stop_when_a_server_thread_dies();
     loop {
         let request = server
             .recv()
             .map_err(|e| format!("can't accept a connection: {e}"))?;
         answer(request, &mut gate, &site);
     }
+}
+
+fn stop_when_a_server_thread_dies() {
+    std::panic::set_hook(Box::new(|panic| {
+        let _ = writeln!(std::io::stderr(), "jig: can't accept a connection: {panic}");
+        std::process::exit(1);
+    }));
 }
 
 fn header<'a>(request: &'a Request, name: &'static str) -> Vec<&'a str> {
