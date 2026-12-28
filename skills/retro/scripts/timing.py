@@ -33,9 +33,9 @@ sys.path.insert(0, HERE)
 import lookups  # noqa: E402
 import rollout  # noqa: E402
 import stage_stats  # noqa: E402
+from usage import KINDS, by_model, is_count, read_usage  # noqa: E402
 
 LANES = ("model", "script", "tool", "developer")
-KINDS = ("cache_read", "cache_write", "output")
 
 
 def label_of(name, tool_input, scripts):
@@ -184,31 +184,6 @@ def read_meta(path):
         return None
 
 
-def is_count(value):
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
-def count_of(usage, key):
-    return usage[key] if is_count(usage.get(key)) else 0
-
-
-def read_usage(path):
-    """{message id: usage} for the assistant messages in a transcript, in order. One message can span several
-    lines that repeat its usage, so the last line wins; a line with no id is its own message, in this file only."""
-    out = {}
-    for number, entry in enumerate(rollout.records(path)):
-        message = entry.get("message") if isinstance(entry, dict) else None
-        usage = message.get("usage") if isinstance(message, dict) else None
-        if entry.get("type") != "assistant" or not isinstance(usage, dict):
-            continue
-        read, write = count_of(usage, "cache_read_input_tokens"), count_of(usage, "cache_creation_input_tokens")
-        uncached = count_of(usage, "input_tokens")
-        out[message.get("id") or ("line", path, number)] = {
-            "cache_read": read, "cache_write": write + uncached, "output": count_of(usage, "output_tokens"),
-            "context": read + write + uncached}
-    return out
-
-
 def started(path):
     """When the transcript's own session began: its first entry carrying its own session id, as a fork's copied
     history keeps its parent's id and times, or else its first entry."""
@@ -241,7 +216,7 @@ def tokens_of(transcripts):
         seen.update(messages)
         row = {kind: sum(u[kind] for u in own) for kind in KINDS}
         row.update({"calls": len(own), "first": own[0]["context"] if own else 0,
-                    "peak": max((u["context"] for u in own), default=0), "carried": carried})
+                    "peak": max((u["context"] for u in own), default=0), "carried": carried, "model": by_model(own)})
         rows[transcript] = row
     return [rows[transcript] for transcript in transcripts]
 
@@ -264,7 +239,7 @@ def read_agents(paths, scripts=None, now=None):
                        "calls": calls, "steps": steps, "messages": messages, "main": main, "last": last,
                        "id": rollout.session_of(transcript), "session": rollout.session_of(path)})
     for a, row in zip(agents, tokens_of([t for t, _ in transcripts])):
-        a["tokens"] = row
+        a["model"], a["tokens"] = row.pop("model"), row
     return agents
 
 

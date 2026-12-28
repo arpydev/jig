@@ -591,6 +591,22 @@ Seen on real routes: typing in the desktop app and in a terminal, a session brie
 
 **Why:** an agent, a schedule or another session could otherwise lift a guard that exists to stop it.
 
+### A run records what it ran on and what kind of task it was (#190)
+
+A run's state holds its Jig versions (each with the phase it began at), task kind, title, times, start and end commits and the settings used, and its saved stats hold each agent's tokens by model. All are optional, so an older run reads as not recorded.
+
+- The kinds (feature, fix, refactor, docs, chore) are on trial and listed once, in `run_facts.py`.
+- The agent proposes the kind in the grill and the developer confirms it; a rule would guess.
+- Size isn't saved: the commits and criteria give it.
+- A spec run can't start without a kind and title: it has no gate later to ask for them.
+- A title is one line of at most 200 characters.
+- `jig advance` records the version too, when a stage moves within one session and no script starts it.
+- A source build reads "built from source", so two source builds don't differ.
+- The commits are where the branch left its base and its last commit, worked out again at each stage because a rebase moves the start.
+- A branch rebased and merged with no stage in between keeps the pair recorded before the rebase. Commits added after that stage are missed, which is better than counting other people's. Others' commits still get in if no commit of the run's was recorded before the rebase, or a merged branch is later pulled up to main.
+
+**Why:** runs are compared across versions, models and kinds, and most of this can't be added to an old run.
+
 ## Projects
 
 ### A verification skill per project

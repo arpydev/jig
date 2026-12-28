@@ -76,6 +76,13 @@ impl Step<'_> {
         if state["phase"] == "grill" && phase != "grill" && state["knowledge"].is_null() {
             return Err(format!("can't leave the grill before the knowledge check: run `stage.py knowledge {ticket} <paths the work touches>`"));
         }
+        if state["phase"] == "grill"
+            && phase != "grill"
+            && state["startedAt"].is_string()
+            && state["taskKind"].is_null()
+        {
+            return Err(format!("can't leave the grill without the kind of task: run `stage.py about {ticket} <kind> '<title>'`, with the kind the developer confirmed"));
+        }
         let mut bends = Vec::new();
         if place_of(phase) >= place_of("deploy") {
             bends.extend(self.diagram()?);

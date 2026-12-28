@@ -73,6 +73,9 @@ Each script answers one question on demand. The opening comment of each gives it
 | `skills/implement-spec/scripts/jig.py` | Is there a `jig` program to hand this command to, and is it new enough? Stops with how to install it. Imported by `drive.py` and `stage.py`, not run directly. |
 | `skills/implement-spec/scripts/red_command.py` | Can this red run have failed only because of its tests, and is a changed file code? Imported by `drive.py` and `summary.py`, not run directly. |
 | `skills/implement-spec/scripts/mutate.py` | Does each new test go red when the behaviour it protects is broken? Applies each break, runs the tests, stops whatever they started on a timeout, prints the break table, restores the files. |
+| `skills/implement-spec/scripts/run_facts.py` | What does a run record about itself: Jig version, kind, title, times, commits and settings? Imported by `stage.py` and `drive.py`, not run directly. |
+| `skills/implement-spec/scripts/agents_file.py` | Writes a spec run's list of implementer agents. Imported by `drive.py`, not run directly. |
+| `skills/implement/scripts/retro_branches.py` | Which retro branches must merge before a run can finish? Imported by `stage.py`, not run directly. |
 | `skills/implement/scripts/stage.py` | Which stage is a ticket run in, what was agreed and is done, and may the run close (no unmerged retro branch)? `jig advance` decides whether a stage may end. |
 | `skills/implement/scripts/for_jig.py` | What does `jig advance` need to know, or have logged, that Python owns (the pull request's state, the gate, the overrides log, a session's stats)? Run by `jig`, not directly. |
 | `skills/implement/scripts/worktree.py` | Where does a run build, is its `runData` outside every `.claude/`, and can a new session's worktree adopt the run? Imported by `stage.py`. |
@@ -92,6 +95,7 @@ Each script answers one question on demand. The opening comment of each gives it
 | `skills/retro/scripts/cost.py` | Where did a run's tokens go, by session, subagent and phase, and which phase or session ran too large? |
 | `skills/retro/scripts/stage_stats.py` | What did a session spend, and how long did it take? Saved in the run's state at each stage end, and read back by `timing.py` and `cost.py`. |
 | `skills/retro/scripts/rollout.py` | How is a Codex session read as the same records as a Claude one, so its tokens and timing are counted? |
+| `skills/retro/scripts/usage.py` | How many tokens did a transcript's messages use, and on which models? Imported by `timing.py`, not run directly. |
 | `skills/retro/scripts/overrides.py` | Which guard rules has the developer overridden, and which are overridden often enough to change or cut? |
 | `skills/retro/scripts/trial.py` | Is a code index check due, or has the code index trial ended? |
 | `skills/ast/scripts/ast_tool.py` | Which AST tool does this repository use for a language? |

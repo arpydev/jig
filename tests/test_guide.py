@@ -14,7 +14,7 @@ SETTINGS = os.path.join(CORE, "skills", "setup-workflow", "scripts", "settings.p
 KNOWN_ANCHORS = ["aims", "credits", "the-loop", "adding-a-skill", "install", "check-the-guards", "update",
                  "set-up-a-repository", "step-additions", "the-core-skills-today", "grading-and-autonomy", "packs"]
 ENTRY_POINTS = ["install.sh", "update.sh", "uninstall.sh", "scripts/doctor.py", "settings.py check"]
-UNRELEASED = ["#69"]
+UNRELEASED = ["#190", "#69"]
 LINK = re.compile(r"(?:docs/)?guide\.md#([\w-]+)|/guide/#([\w-]+)")
 SKIP_SUFFIXES = (".lock", ".png", ".ico", ".svg", ".woff2")
 

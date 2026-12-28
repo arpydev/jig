@@ -412,6 +412,7 @@ Nothing moves on without your yes at a checkpoint. A finished stage, a handoff o
 
 Nothing here is in a release, so do not rely on it.
 
+- **Facts saved with each run (#190).** The Jig version, title, start and finish times, start and end commits and the workflow settings used, and each session's and subagent's tokens by model. Claude also proposes the kind of task, you confirm it, and a ticket run can't leave the grill without one, nor a spec run start without one. A run started before this reads as not recorded and carries on.
 - **Opt-in Codex workflow (#69).** The verified subset of Jig from Codex alongside an existing Claude installation, with explicit enforcement limits. See [Hosts](#hosts).
 
 ## Commands

@@ -77,6 +77,7 @@ class SingleTicket(StageBase):
     def test_a_codex_sessions_tokens_and_timing_are_saved_with_its_subagents(self):
         self.ok("start", "7", "--host", "codex", session=MAIN_ID)
         self.ok("knowledge", "7", "src/", session=MAIN_ID)
+        self.ok("about", "7", "feature", "Greet by name", session=MAIN_ID)
         self.ok("advance", "7", "plan", session=MAIN_ID)
         entry = self.stats()[MAIN_ID]
         self.assertEqual(tokens(entry), {"0000a001": (7600, 2400, 190), "0000a002": (100, 400, 40)})

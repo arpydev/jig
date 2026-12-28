@@ -65,7 +65,7 @@ class Project(unittest.TestCase):
                               capture_output=True, text=True, stdin=subprocess.DEVNULL)
 
     def ok(self, script, *args, cwd=None, **env):
-        r = self.run_py(script, *args, cwd=cwd, **env)
+        r = self.run_py(script, *(jig_binary.with_facts(args) if script == DRIVE else args), cwd=cwd, **env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r.stdout
 
@@ -209,7 +209,7 @@ class CommandSettings(Project):
         for command in ((SETTINGS_PY, "path"), (SETTINGS_PY, "get", "checks"), (SETTINGS_PY, "check"),
                         (SETTINGS_PY, "steps", "grill"), (SETTINGS_PY, "model", "merger"),
                         (SETTINGS_PY, "set", "checks", "x"), (CHECKS_PY,), (STAGE, "start", "7", "--session", "s1"),
-                        (DRIVE, "start", "spec", "--tickets", tickets, "--base", "main")):
+                        (DRIVE, "start", "spec", *jig_binary.FACTS, "--tickets", tickets, "--base", "main")):
             for cwd in (self.root, self.linked):
                 with self.subTest(command=command[1:], cwd=cwd):
                     out = self.refused(*command, cwd=cwd)

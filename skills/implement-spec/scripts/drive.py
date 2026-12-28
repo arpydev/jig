@@ -7,7 +7,7 @@ agent is needed. Run from anywhere inside the repository (or pass --repo). <spec
 
   drive.py tickets --check <file>            validate a tickets file (see below)
   drive.py start <spec> --tickets <file> --base <branch> [--branch <name>] [--bootstrap <ticket>]
-                 [--accept-base-failure "<reason>"]
+                 [--accept-base-failure "<reason>"] --kind <kind> --title "<title>"
                                              create the integration branch and its worktree; the
                                              base must pass its checks. On a new repository whose
                                              first ticket creates the check command, --bootstrap
@@ -84,6 +84,8 @@ import jig  # noqa: E402
 import log as run_log  # noqa: E402
 import red_command  # noqa: E402
 import resolve  # noqa: E402
+import agents_file  # noqa: E402
+import run_facts  # noqa: E402
 import stage_stats  # noqa: E402
 import ticket_file  # noqa: E402
 from log import log_lock  # noqa: E402
@@ -169,7 +171,7 @@ class Run:
         with open(tmp, "w") as f:
             json.dump(self.state, f, indent=2)
         os.replace(tmp, self.state_path)
-        self.write_agents()
+        agents_file.write(self)
 
     def ticket(self, tid):
         t = self.state["tickets"].get(str(tid))
@@ -191,24 +193,6 @@ class Run:
             if new:
                 f.write(f"# {self.spec}: decisions made without asking\n\n")
             f.write(f"- {datetime.datetime.now():%Y-%m-%d %H:%M}: {what}. Why: {why}\n")
-
-    def write_agents(self):
-        s = self.state
-        lines = [f"# {self.spec}: implementer agents", "",
-                 f"Written by `drive.py` from `{self.spec}-state.json`. Integration branch `{s['branch']}`, "
-                 f"cut from `{s['base']}` at {s['baseCommit'][:7]}.", "",
-                 f"Orchestrating sessions: {', '.join(s['sessions']) or 'not recorded'}. Transcripts are in "
-                 f"`{resolve.shown_home()}/projects/<project>/<session-id>/subagents/agent-<agent-id>.jsonl`.", "",
-                 "| Ticket | Branch | Agent IDs | Base | Status | Merged |", "|---|---|---|---|---|---|"]
-        for tid, t in s["tickets"].items():
-            lines.append(f"| {tid} {t['title']} | {t.get('branch') or ''} | {', '.join(t['agents'])} | "
-                         f"{(t.get('baseCommit') or '')[:7]} | {t['status']} | {(t.get('merged') or '')[:7]} |")
-        if s["work"]:
-            lines += ["", "Other work (not a ticket):", "", "| Work | Agent ID |", "|---|---|"]
-            lines += [f"| {w['label']} | {w['agent']} |" for w in s["work"]]
-        with open(self.file("agents.md"), "w") as f:
-            f.write("\n".join(lines) + "\n")
-
 
 # ---------- tickets ----------
 
@@ -279,17 +263,22 @@ def start_friction_log(run, sessions):
         run_log.start(path, run.spec, os.path.basename(run.main), ", ".join(sessions), "implement-spec")
 
 
-def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
+def check_bootstrap(tickets, tickets_file, boot):
+    if boot and boot not in tickets:
+        fail(f"--bootstrap {boot}: no such ticket in {tickets_file}")
+    if boot and tickets[boot]["blockedBy"]:
+        fail(f"--bootstrap {boot}: it runs first, so it can't be blocked (by {', '.join(tickets[boot]['blockedBy'])})")
+
+
+def cmd_start(run, tickets_file, base, branch, boot=None, accept=None, kind=None, title=None):
+    run_facts.require(kind, title, fail)
     if boot and accept:
         fail("--bootstrap and --accept-base-failure don't go together: bootstrap already skips the base check")
     jig.require(run.repo)
     if os.path.exists(run.state_path):
         fail(f"run {run.spec} already started; `~/.jig/bin/jig status {run.spec} --spec` shows where it stands")
     tickets = tickets_or_fail(ticket_file.read, tickets_file)
-    if boot and boot not in tickets:
-        fail(f"--bootstrap {boot}: no such ticket in {tickets_file}")
-    if boot and tickets[boot]["blockedBy"]:
-        fail(f"--bootstrap {boot}: it runs first, so it can't be blocked (by {', '.join(tickets[boot]['blockedBy'])})")
+    check_bootstrap(tickets, tickets_file, boot)
     branch = branch or f"claude/{run.spec}"
     base_commit = git("rev-parse", base, cwd=run.main).stdout.strip()
     if git("rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", cwd=run.main, check=False).returncode:
@@ -324,6 +313,7 @@ def cmd_start(run, tickets_file, base, branch, boot=None, accept=None):
                  "tickets": tickets, "work": [], "steps": {k: {"state": "pending"} for k in STEPS},
                  "sessions": [run.session] if run.session else [], "firstMerge": None,
                  "notes": [], "passedTrees": [t for t in [clean_tree(wt)] if t and ok], "bootstrap": boot}
+    run_facts.begin_spec(run, kind, title)
     run.save()
     mark_session(run.session, run.state_path)
     start_friction_log(run, run.state["sessions"])
@@ -339,6 +329,7 @@ def cmd_join(run):
     if not run.session:
         fail("join needs a session id: pass --session <id>")
     run.load()
+    run_facts.at_stage(run)
     run.save()
     print(f"session {run.session} is in run {run.spec}")
 
@@ -555,6 +546,7 @@ def cmd_step(run, step, state, reason):
     if state == "skipped" and not (reason or "").strip():
         fail("a skipped step needs its reason")
     s["steps"][step] = {"state": state, **({"reason": reason} if reason else {})}
+    run_facts.after_step(run, step)
     run.save()
     print(f"{step}: {state}" + (f" ({reason})" if reason else ""))
     if state == "done" and step in FRICTION_STEPS and not friction_rows(run):
@@ -638,6 +630,14 @@ def merged_into(run, branch, base):
     return not cherry.returncode and cherry.stdout.startswith("-")
 
 
+def diagram_parser(sub):
+    c = sub.add_parser("diagram")
+    c.add_argument("spec")
+    c.add_argument("which", choices=["plan", "proof"])
+    for name in ("first", "second", "--ticket", "--kind"):
+        c.add_argument(name)
+
+
 def main(argv):
     session, argv = resolve.take_session(argv)
     repo = "."
@@ -655,6 +655,8 @@ def main(argv):
     c.add_argument("--branch")
     c.add_argument("--bootstrap")
     c.add_argument("--accept-base-failure")
+    c.add_argument("--kind")
+    c.add_argument("--title")
     sub.add_parser("join").add_argument("spec")
     c = sub.add_parser("cleanup")
     c.add_argument("spec")
@@ -683,13 +685,7 @@ def main(argv):
     c.add_argument("spec")
     c.add_argument("kind")
     c.add_argument("text")
-    c = sub.add_parser("diagram")
-    c.add_argument("spec")
-    c.add_argument("which", choices=["plan", "proof"])
-    c.add_argument("first")
-    c.add_argument("second")
-    c.add_argument("--ticket")
-    c.add_argument("--kind")
+    diagram_parser(sub)
     for name in ("done", "skip"):
         c = sub.add_parser(name)
         c.add_argument("spec")
@@ -731,7 +727,8 @@ def holding(run, names):
 
 def dispatch(run, args):
     if args.cmd == "start":
-        cmd_start(run, args.tickets, args.base, args.branch, args.bootstrap, args.accept_base_failure)
+        cmd_start(run, args.tickets, args.base, args.branch, args.bootstrap, args.accept_base_failure,
+                  args.kind, args.title)
     elif args.cmd == "join":
         cmd_join(run)
     elif args.cmd == "started":

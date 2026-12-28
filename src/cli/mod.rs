@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const SKILLS_MAY_NEED: u32 = 10;
-const VERSION: &str = match option_env!("JIG_VERSION") {
+pub const VERSION: &str = match option_env!("JIG_VERSION") {
     Some(version) => version,
     None => "built from source",
 };

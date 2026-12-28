@@ -16,6 +16,14 @@ BINARY = os.path.join(FOLDER, "jig")
 LOGS = tempfile.TemporaryDirectory()
 
 
+FACTS = ("--kind", "feature", "--title", "A run")
+
+
+def with_facts(args):
+    """`drive.py start` needs a kind and a title: a test's start that names none gets these."""
+    return (args[0], *FACTS, *args[1:]) if args[:1] == ("start",) else args
+
+
 def setUpModule():
     """Build BINARY while other test modules use it. Cargo on macOS removes and copies its output on every build, so
     it builds in a folder of its own, and BINARY is replaced in one step, only when it changed."""

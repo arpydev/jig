@@ -163,6 +163,7 @@ class Player:
     def grill(self):
         self.run("gh", "issue", "view", "7")
         self.stage("knowledge", "7", "src")
+        self.stage("about", "7", "feature", "Greet by name")
         write(self.file("criteria.md"), "- AC1: `greet` says the name.\n")
         self.stage("criteria", "7", self.file("criteria.md"))
         return self.move("plan")

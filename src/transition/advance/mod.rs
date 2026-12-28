@@ -1,3 +1,4 @@
+mod arriving;
 mod asked;
 mod checkpoint;
 mod free;
@@ -10,13 +11,14 @@ use crate::policy::stage_over;
 use crate::repo::{helper, Settings};
 use crate::runs::{self, calling_session, place_of, stage_of, Locked};
 use crate::transition::triage;
+use arriving::arrive;
 use asked::{Asked, Move};
 pub use checkpoint::WAITS;
 pub use free::{free, ABOUT as FREE_ABOUT, ARGS as FREE_ARGS};
 use handoff::Handoff;
 use leaving::{uncommitted, Bend};
 use said::{read_now, Brief};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -345,7 +347,7 @@ impl Step<'_> {
         state["phase"] = json!(phase);
         state["stage"] = json!(letter);
         if !next.ends {
-            self.note_phase(state);
+            arrive(state, self.session, phase);
             let read = read_now(phase);
             return format!(
                 "{ticket}: {phase} phase (stage {letter}), same session. Read now: {read}\n"
@@ -370,16 +372,6 @@ impl Step<'_> {
             oversized: self.asked.oversized,
         };
         format!("{moved}\n{}", brief.to_offer())
-    }
-
-    fn note_phase(&self, state: &mut Value) {
-        if !state["phases_of"].is_object() {
-            state["phases_of"] = json!(Map::new());
-        }
-        add_once(
-            list(&mut state["phases_of"], self.session),
-            self.asked.phase,
-        );
     }
 
     fn name_host(&self, state: &mut Value, next: &Next) {

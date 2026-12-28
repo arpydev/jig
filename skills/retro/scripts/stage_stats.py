@@ -6,7 +6,8 @@ read the result back through agents_of(), which reads the transcript of any sess
 
 The state's optional "stats" holds one entry per session, covering the session and its subagents from its start;
 a later stage end replaces it. An entry has "until", the time of the session's last record when it was read, and
-"agents", each with what timing.py works out for it. An agent's calls are one string, to keep the state small:
+"agents", each with what timing.py works out for it, its tokens also by `model`. An agent's
+calls are one string, to keep the state small:
 `<index in labels>:<start>:<length>`, with `b` after a background call's length and `:<call id>` for a call that
 marked a step or started a subagent. Times are in milliseconds, a call's start counted from the agent's. Labels
 are tool and script names; no prompt, command or result is saved.
@@ -116,7 +117,7 @@ def encoded_agent(agent, kept):
         calls.append(f"{labels.index(label)}:{millis(c['start']) - millis(start)}:{length}"
                      + ("b" if c["background"] else "") + (f":{c['id']}" if c["id"] in kept else ""))
     return {"id": agent["id"], "name": agent["name"], "main": agent["main"], "parent": agent["parent"],
-            "tokens": {key: agent["tokens"][key] for key in TOKENS}, "start": millis(start), "labels": labels,
+            "tokens": {key: agent["tokens"][key] for key in TOKENS}, "model": agent["model"], "start": millis(start), "labels": labels,
             "calls": " ".join(calls), "steps": agent["steps"], "messages": [millis(at) for at in agent["messages"] if at]}
 
 
@@ -138,6 +139,7 @@ def decoded(session, entry):
     until = moment(entry["until"])
     agents = [{**{key: a[key] for key in ("id", "name", "main", "parent", "steps")},
                "tokens": {key: a["tokens"][key] for key in TOKENS}, "session": session, "last": until,
+               **({"model": a["model"]} if "model" in a else {}),
                "messages": [moment(at) for at in a["messages"]],
                "calls": [decoded_call(text, a) for text in a["calls"].split()]} for a in entry["agents"]]
     if not agents:
