@@ -164,7 +164,7 @@ class TicketRun(StageBase):
 
     def test_a_title_is_one_short_line(self):
         self.ok("start", "7")
-        for title in ("x" * 201, "a\rb", "a\u2028b"):
+        for title in ("", "   ", "x" * 201, "a\rb", "a\u2028b"):
             self.refused("about", "7", "fix", title)
         self.assertNotIn("title", self.state())
         self.ok("about", "7", "fix", "x" * 200)
@@ -189,6 +189,11 @@ class SpecRun(test_drive.RunRepo):
         state = self.state()
         self.assertEqual((state["startCommit"], state["endCommit"]), (base, head))
         self.assertIn("finishedAt", state)
+        state["finishedAt"] = "2026-01-02T03:04:05+00:00"
+        with open(os.path.join(self.runs, "s1-state.json"), "w") as f:
+            json.dump(state, f)
+        self.ok("done", "s1", "retro")
+        self.assertEqual(self.state()["finishedAt"], "2026-01-02T03:04:05+00:00")
 
     def test_a_step_done_under_another_version_adds_it(self):
         self.ok("start", "s1", "--tickets", self.tickets, "--base", "main", "--kind", "fix", "--title", "Models")
