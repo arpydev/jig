@@ -48,8 +48,11 @@ impl Ticket<'_> {
         &self,
         folder: &Path,
         branch: &str,
-        state: &Value,
+        state: Option<&Value>,
     ) -> Result<Option<String>, String> {
+        let Some(state) = state else {
+            return Ok(None);
+        };
         let ticket = &self.run.name;
         let runs = self.run.workflow.settings.runs()?;
         let Some(lines) = review_disclosures(&runs, ticket, state)? else {
@@ -65,7 +68,12 @@ impl Ticket<'_> {
             )))
     }
 
-    fn to_send(&self, folder: &Path, branch: &str, state: &Value) -> Result<Vec<String>, String> {
+    fn to_send(
+        &self,
+        folder: &Path,
+        branch: &str,
+        state: Option<&Value>,
+    ) -> Result<Vec<String>, String> {
         let found = pull_request(folder, self.run.name, Some(branch));
         let found = found.map_err(|why| unread("pull request", &why))?;
         if let Some(merged) = found.as_ref().filter(|found| found.is(&["MERGED"])) {
@@ -94,8 +102,10 @@ impl Ticket<'_> {
         if found.is_some_and(|found| found.is(&["OPEN"])) {
             left.extend(self.description_update(folder, branch, state)?);
         } else {
-            let runs = self.run.workflow.settings.runs()?;
-            review_disclosures(&runs, self.run.name, state)?;
+            if let Some(state) = state {
+                let runs = self.run.workflow.settings.runs()?;
+                review_disclosures(&runs, self.run.name, state)?;
+            }
             left.push(format!(
                 "`gh pr create --head {} --title '<title>' --body-file {}`",
                 quote(branch),
@@ -105,17 +115,17 @@ impl Ticket<'_> {
         Ok(left)
     }
 
-    pub fn outward(&self, state: &Value) -> String {
+    pub fn outward(&self, state: &Value, reviewed: bool) -> String {
         let Some(branch) = state["owner"]["branch"].as_str() else {
             return "The run has no branch, so there is nothing to push.".to_string();
         };
-        match self.to_send(&self.folder(state), branch, state) {
+        match self.to_send(&self.folder(state), branch, reviewed.then_some(state)) {
             Err(problem) => problem,
             Ok(left) if left.is_empty() => {
                 format!("Branch {branch} is pushed and its pull request is open: send neither again.")
             }
             Ok(left) => format!(
-                "Once no finding is left to fix and the developer says to send the work out, run what is left, each as a command on its own: {}.",
+                "Once triage passes and the developer says to send the work out, run what is left, each as a command on its own: {}.",
                 left.join(", then ")
             ),
         }

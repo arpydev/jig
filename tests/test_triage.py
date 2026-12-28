@@ -270,7 +270,7 @@ class WordCap(unittest.TestCase):
 
     def test_lines_for_left_findings_do_not_count(self):
         words = " ".join(["word"] * 40)
-        left = "\n".join(f"- Leaves **C{i} [Criteria 3 AND 5]** {words} Reason: later" for i in range(5))
+        left = "\n".join(f"- Leaves **C{i} [Criteria 3\u00a0AND\u00a05]** {words} Reason: later" for i in range(5))
         self.assertEqual(self.sent(findings(left) + "Adds a thing."), "ask")
         self.assertEqual(self.sent(f"Adds a thing.\n{left}"), "deny")
         self.assertEqual(self.sent(f"- Leaves S3 [bucket] {(words + " ") * 5}"), "deny")

@@ -36,7 +36,7 @@ impl Ticket<'_> {
             How::Background => self.alone(),
         };
         let out = if phase == "review" && how != How::Background {
-            format!("\n{}", self.outward(state))
+            format!("\n{}", self.outward(state, false))
         } else {
             String::new()
         };
@@ -111,7 +111,7 @@ impl Ticket<'_> {
         let (jig, name, phase) = (jig(), self.run.name, phase_of(state));
         let needs = match waiting_phase(state)? {
             Some(next) => format!("The {next} phase waits for the developer's yes: on it, run `{jig} implement {name} --approved {next}`."),
-            None if phase == "review" => format!("{}\nWhen the pull request is open and the developer says to start the retro, run `{jig} implement {name} --approved retro`.", self.outward(state)),
+            None if phase == "review" => format!("{}\nWhen the pull request is open and the developer says to start the retro, run `{jig} implement {name} --approved retro`.", self.outward(state, true)),
             None => "The stage waits for the developer's answer.".to_string(),
         };
         let refused = if AUTO.contains(&phase) {
