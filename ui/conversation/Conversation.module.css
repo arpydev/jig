@@ -38,6 +38,14 @@
   overflow-wrap: anywhere;
 }
 
+.markdown h4 {
+  font-size: 1.15rem;
+}
+
+.markdown :is(h5, h6) {
+  font-size: 1rem;
+}
+
 .markdown a {
   color: var(--jig-accent);
 }

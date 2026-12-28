@@ -26,9 +26,24 @@ const components: Components = {
   },
 };
 
+type Node = { type: string; depth?: number; children?: Node[] };
+
+const underTheAuthor = () => (root: Node) => {
+  const above: number[] = [];
+  const place = (node: Node) => {
+    if (node.type === 'heading') {
+      while (above.length && above[above.length - 1] >= node.depth!) above.pop();
+      above.push(node.depth!);
+      node.depth = Math.min(3 + above.length, 6);
+    }
+    node.children?.forEach(place);
+  };
+  place(root);
+};
+
 export const Markdown = ({ text }: { text: string }) => (
   <div className={classes.markdown}>
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+    <ReactMarkdown remarkPlugins={[remarkGfm, underTheAuthor]} components={components}>
       {text}
     </ReactMarkdown>
   </div>

@@ -4,6 +4,7 @@ import axe from 'axe-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../shell/App';
 import { ticketStatus } from '../runs/sample';
+import { Markdown } from './Markdown';
 import { events } from './sample';
 
 const HOME = '/p/sample-app/';
@@ -51,13 +52,18 @@ describe('a conversation', () => {
   it('shows messages as Markdown with their author, and highlights code', async () => {
     open();
     const shown = await conversation();
-    expect(within(shown).getByRole('heading', { name: 'Plan' })).toBeTruthy();
+    expect(within(shown).getByRole('heading', { name: 'Plan', level: 4 })).toBeTruthy();
     expect(within(shown).getByRole('table')).toBeTruthy();
     expect(shown.textContent).toContain('Developer');
     expect(shown.textContent).toContain('Another session');
     expect(shown.textContent).toContain('Author not recorded');
     await waitFor(() => expect(shown.querySelector('pre span[style*="--shiki"]')).toBeTruthy());
     expect(shown.textContent).toContain('[image not saved]');
+  });
+
+  it('puts a message\'s headings under its author, without skipping a level', () => {
+    render(<Markdown text={'### First\n\n# Top\n\n### Under\n\n#### Deeper\n\n##### Deepest\n\n> ## Quoted'} />);
+    expect(screen.getAllByRole('heading').map((heading) => heading.tagName)).toEqual(['H4', 'H4', 'H5', 'H6', 'H6', 'H5']);
   });
 
   it('keeps a tool call closed, with its result inside', async () => {
