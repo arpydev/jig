@@ -58,7 +58,7 @@ The session list, the conversation and the details sit side by side. Each parent
 
 ### The page is tested with Vitest, not a browser (#187)
 
-Tests render the page in jsdom and check it with axe. jsdom can't measure contrast or layout, so contrast is tested from the colours, and narrow and wide sizes are checked by eye.
+Tests render the page in jsdom and check it with axe. jsdom can't measure contrast or layout, so contrast is tested from the colours. `scripts/page_check.py` runs axe in a real browser and takes narrow and wide screenshots; it is run by hand when a page changes, and is not one of the checks (#233).
 
 **Why:** browser tests had slowed the developer's work before.
 
