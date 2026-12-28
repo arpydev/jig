@@ -44,7 +44,8 @@ class Listing(Repo):
         self.assertEqual(shown["1"], {
             "project": "repo", "run": "1", "kind": "ticket", "title": "One", "state": "in-session",
             "phase": "build", "progress": None, "owner": {"host": "claude", "branch": "b", "worktree": "/w"},
-            "checkpoint": None, "started": "2026-12-01T10:00:00Z", "finished": None, "problem": None})
+            "checkpoint": None, "sessions": {"working": 1, "waiting": 0},
+            "started": "2026-12-01T10:00:00Z", "finished": None, "problem": None})
         self.assertEqual(shown["over"]["phase"], "tickets")
         self.assertEqual(shown["2"]["checkpoint"], {"phase": "plan"})
         self.assertEqual(shown["3"]["finished"], "2026-12-02")
@@ -52,7 +53,8 @@ class Listing(Repo):
             "project": "repo", "run": "active", "kind": "spec", "title": None, "state": "in-session",
             "phase": "tickets", "progress": {"merged": 0, "tickets": 1},
             "owner": {"host": None, "branch": "int", "worktree": "/i"},
-            "checkpoint": None, "started": None, "finished": None, "problem": None})
+            "checkpoint": None, "sessions": {"working": 1, "waiting": 0},
+            "started": None, "finished": None, "problem": None})
 
     def test_each_run_has_the_one_state_its_saved_file_supports(self):
         waiting = {"phase": "plan", "status": "waiting"}

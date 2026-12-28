@@ -110,6 +110,9 @@ fn of_block(row: &Row, at: usize, block: &Value) -> Option<Event> {
 }
 
 fn ended(row: &Row) -> Option<Event> {
+    if row.value["toolEndsTurn"] == true {
+        return Some(row.event(format!("{}:finished", row.id), Body::Finished));
+    }
     let message = &row.value["message"];
     let blocks = message["content"].as_array()?;
     let spoke = blocks.iter().any(|block| block["type"] == "text");

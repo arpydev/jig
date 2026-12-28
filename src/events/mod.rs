@@ -1,5 +1,6 @@
 mod command;
 mod copy;
+mod family;
 mod log;
 mod print;
 mod secrets;
@@ -10,7 +11,7 @@ use crate::guard;
 use crate::launch::Action;
 pub use command::{command, ABOUT, ARGS};
 pub use copy::copy;
-#[cfg(test)]
+pub use family::Member;
 pub use log::Log;
 use serde_json::{json, Value};
 

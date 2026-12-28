@@ -75,11 +75,11 @@ impl Log {
         }
     }
 
-    fn file(&self, session: &str) -> PathBuf {
+    pub(super) fn file(&self, session: &str) -> PathBuf {
         self.folder.join(format!("{session}.jsonl"))
     }
 
-    fn sessions(&self) -> Result<Vec<String>, String> {
+    pub(super) fn sessions(&self) -> Result<Vec<String>, String> {
         let entries = match fs::read_dir(&self.folder) {
             Ok(entries) => entries,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),

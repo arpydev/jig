@@ -89,6 +89,43 @@ fn thinking_reminders_and_the_apps_own_rows_are_left_out() {
 }
 
 #[test]
+fn a_subagent_is_finished_once_its_report_is_delivered_and_works_again_when_resumed() {
+    let report = json!([{"type": "tool_use", "id": "c2", "name": "SubagentHandback",
+        "input": {"message": "all done"}}]);
+    let answer =
+        |call: &str| json!([{"type": "tool_result", "tool_use_id": call, "content": "ok"}]);
+    let mut delivered = row("user", "a4", &answer("c2"));
+    delivered["toolEndsTurn"] = json!(true);
+    let mut rows = vec![
+        call("a1", "c1"),
+        row("user", "a2", &answer("c1")),
+        row("assistant", "a3", &report),
+        delivered,
+    ];
+    let projects = projects(&[call("u1", "t1")]);
+    let log = Log::open(&scratch("events"), "7");
+    let meta = json!({"toolUseId": "t1", "spawnDepth": 1});
+    let mut ended = || {
+        subagent(&projects, "x", &meta, &rows);
+        catch_up(&projects, &log, "s1");
+        rows.push(row("user", "a5", &json!("one more thing")));
+        let members = log.members().unwrap();
+        members
+            .iter()
+            .find(|m| m.session == "agent-x")
+            .unwrap()
+            .ended
+    };
+    assert!(ended());
+    assert!(!ended());
+    let saved = log.of_session("agent-x").unwrap().unwrap();
+    assert_eq!(
+        each(&saved, "event"),
+        ["action", "result", "action", "result", "finished", "message"]
+    );
+}
+
+#[test]
 fn an_error_from_the_service_is_saved_as_failed() {
     let mut error = row(
         "assistant",

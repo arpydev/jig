@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["shell", "roadmap", "vite.config.ts"]
+  "include": ["shell", "roadmap", "runs", "vite.config.ts"]
 }

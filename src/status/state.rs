@@ -72,15 +72,22 @@ fn reopened(state: &Value) -> bool {
         .is_some_and(|all| all.values().any(later))
 }
 
-pub fn live(state: &Value) -> bool {
+pub fn live_sessions(state: &Value) -> Vec<&str> {
     let sessions = state["sessions"].as_array().map_or(&[][..], Vec::as_slice);
     let reopened = reopened(state);
-    sessions.iter().enumerate().any(|(at, session)| {
+    let is_live = |(at, session): &(usize, &Value)| {
         let last = at + 1 == sessions.len();
         let ran = &state["phases_of"][session.as_str().unwrap_or_default()];
         let joined = ran.as_array().map_or(last, |names| {
             names.contains(&state["phase"]) && (last || !reopened)
         });
         lists(state, "stay", session) || joined && !lists(state, "ended_sessions", session)
-    })
+    };
+    let live = sessions.iter().enumerate().filter(is_live);
+    live.map(|(_, session)| session.as_str().unwrap_or_default())
+        .collect()
+}
+
+pub fn live(state: &Value) -> bool {
+    !live_sessions(state).is_empty()
 }

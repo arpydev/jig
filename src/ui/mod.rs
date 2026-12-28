@@ -1,6 +1,7 @@
 mod checks;
 mod roadmap;
 mod routes;
+mod runs;
 mod server;
 
 use crate::cli::{say, Command, Failure, Outcome};

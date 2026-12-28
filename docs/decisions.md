@@ -68,6 +68,14 @@ The Roadmap page replaces a hand-updated release page. `jig ui` passes on one `g
 
 **Why:** a copy that someone has to rewrite goes stale.
 
+### The page reads runs as the commands do (#193)
+
+The Runs page gets what `jig runs` and `jig status --json` print, from the same code, and reads it again every two seconds. Nothing is cached or started. Filters live in the page's address.
+
+`jig runs` counts each run's sessions as `working` or `waiting`. A run's live session waits when the run waits for the developer's yes, and works otherwise. A subagent under it, at any depth, works until its saved events end with `finished` or `failed`. Events are copied at stage end, so subagents of a stage in progress can be missing, and the page says so. A run whose state is unknown has no count.
+
+**Why:** the page and the terminal can't disagree when they share the code. Reading the host's transcripts on every refresh would be current, but slower, and would tie the page to one host's files.
+
 ## Scripts over prose
 
 ### Scripts drive the mechanical steps
@@ -158,6 +166,7 @@ A run keeps its sessions' messages, tool calls and results in `<run>-events/<ses
 - A message sent while Claude was working is saved. Task notices and messages the app marks as its own are not.
 - Recognisable tokens, keys and passwords are replaced by `[removed]`, and Claude's thinking is left out. Pattern matching misses some secrets.
 - The files sit outside the run's state, which the stage guard reads on every tool call.
+- A turn is `finished` when Claude ends it with text, or with a tool result marked `toolEndsTurn`, which is how a subagent hands back its report (#193). Subagents copied before that have no `finished`.
 - A transcript or row that can't be read is saved as a `gap`, so it is counted rather than missing silently.
 - `--print` reads the events back, and `--follow` carries on as a session works (#192). Following and `--after` take one session, whose file only grows, so one event ID marks the place. Across a run, a session copied late can add events older than the last one printed, so a reader follows each session on its own.
 
