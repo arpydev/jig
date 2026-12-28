@@ -81,11 +81,12 @@ impl Step<'_> {
             bends.extend(self.diagram()?);
         }
         if phase == "retro" && state["phase"] != "retro" {
-            let no_pr = self.pull_request()?;
+            let branch = state["owner"]["branch"].as_str();
+            let no_pr = self.pull_request(branch)?;
             bends.extend(self.signed_off()?);
             let lines = triage::require(self.runs, ticket, state)?;
             if let Some(lines) = lines.filter(|_| no_pr.is_none()) {
-                self.check_pr_description(&lines)?;
+                self.check_pr_description(branch, &lines)?;
             }
             bends.extend(no_pr);
         }
@@ -103,9 +104,9 @@ impl Step<'_> {
         })
     }
 
-    fn pull_request(&self) -> Result<Option<Bend>, String> {
+    fn pull_request(&self, branch: Option<&str>) -> Result<Option<Bend>, String> {
         let ticket = &self.asked.ticket;
-        let found = match pull_request(self.cwd, ticket, None) {
+        let found = match pull_request(self.cwd, ticket, branch) {
             Ok(Some(found)) if found.is(&["OPEN", "MERGED"]) => return Ok(None),
             Ok(Some(found)) => found.state,
             Ok(None) => "none found".to_string(),
@@ -117,8 +118,8 @@ impl Step<'_> {
         })
     }
 
-    fn check_pr_description(&self, lines: &[String]) -> Result<(), String> {
-        let pr = published_pr(self.cwd, &self.asked.ticket, None)?
+    fn check_pr_description(&self, branch: Option<&str>, lines: &[String]) -> Result<(), String> {
+        let pr = published_pr(self.cwd, &self.asked.ticket, branch)?
             .filter(|pr| matches!(pr.state.as_str(), "OPEN" | "MERGED"))
             .ok_or("couldn't confirm the pull request description")?;
         if triage::body_contains(&pr.body, lines) {

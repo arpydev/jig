@@ -1,9 +1,12 @@
+import json
+import os
 import resource
 import signal
 import subprocess
 import unittest
 from pathlib import Path
 
+import fake_tracker
 import jig_binary
 import test_triage
 from test_hooks import isolate_pack_denylist
@@ -58,6 +61,26 @@ class Description(test_triage.Triaged):
                 self.assertEqual(saved, findings(line) + body)
         self.assertEqual(test_triage.Retro.advance(self).returncode, 0)
 
+
+    def test_retro_reads_the_runs_pr_from_the_main_checkout(self):
+        self.saved(rows=triage(("S1", "left", "A follow-up is tracked."), ("C1", "fixed")))
+        self.passes()
+        body = Path(self.runs, "7-pr-body.md").read_text()
+        branch = subprocess.check_output(["git", "branch", "--show-current"], cwd=self.root, text=True).strip()
+        state = self.state()
+        state["owner"].update(branch="claude/7", worktree=str(Path(self.root, "gone")))
+        Path(self.runs, "7-implement.json").write_text(json.dumps(state))
+        bindir = Path(self.root, "fake-bin")
+        bindir.mkdir()
+        fake_tracker.install(bindir)
+        tracker = Path(self.root, "tracker.json")
+        fake_tracker.save(tracker, {"prs": [
+            {"head": branch, "state": "OPEN", "oid": "def", "body": "- Unrelated PR."},
+            {"head": "claude/7", "state": "MERGED", "oid": "abc", "body": body},
+        ]})
+        self.env.update(FAKE_TRACKER=str(tracker), PATH=str(bindir) + os.pathsep + self.env["PATH"])
+        self.ok("advance", "7", "retro")
+        self.assertEqual(self.state()["phase"], "retro")
 
 
 class Brevity(unittest.TestCase):
