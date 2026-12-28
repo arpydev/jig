@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../shell/App';
 import { RUN_STATES } from '../shell/labels';
 import type { Run } from './runs';
-import { run, runs, specStatus, ticketStatus } from './sample';
+import { run, runs, saved as savedSession, sessionList, specStatus, ticketStatus } from './sample';
 import { EVERY } from './useSaved';
 
 const HOME = '/p/sample-app/';
@@ -16,7 +16,9 @@ const serve = (all: Run[] = runs) => {
   saved = {
     'runs.json': { runs: all },
     'runs/42/status.json': ticketStatus(),
+    'runs/42/sessions.json': { sessions: sessionList },
     'runs/search/status.json': specStatus,
+    'runs/search/sessions.json': { sessions: [] },
     'runs/cut/status.json': '/runs/cut-implement.json is not valid JSON',
   };
   const fetched = vi.fn(async (url: string) => {
@@ -218,6 +220,79 @@ describe('run page', () => {
   });
 });
 
+const sessionRow = (id: string) => screen.findByRole('button', { name: new RegExp(`^${id}\\b`) });
+const inGroup = (name: string) =>
+  within(screen.getByRole('region', { name }))
+    .getAllByRole('button', { name: /Level/ })
+    .map((each) => each.textContent!.split(/[◆●✓]/)[0]);
+
+describe('sessions on a run page', () => {
+  it('groups them by the phase of the session at the top of each tree', async () => {
+    open('runs/42');
+    await sessionRow('grill');
+    expect(inGroup('grill')).toEqual(['grill']);
+    expect(inGroup('build')).toEqual(['build', 'helper', 'explore']);
+    expect(inGroup('Phase not recorded')).toEqual(['stray']);
+  });
+
+  it('shows what was recorded of each, and says what was not', async () => {
+    open('runs/42');
+    const full = (await sessionRow('grill')).textContent;
+    for (const part of ['Finished', 'Phase: grill, plan', 'Host: claude', 'Model: opus', 'Worktree: /work/42'])
+      expect(full).toContain(part);
+    expect(full).toContain('Context: 182k tokens');
+    const empty = (await sessionRow('stray')).textContent;
+    for (const part of ['Phase', 'Host', 'Model', 'Worktree', 'Context']) expect(empty).toContain(`${part}: not recorded`);
+  });
+
+  it('opens a session at its own address, keeping the run and focus, over a reload', async () => {
+    const { unmount } = open('runs/42');
+    const row = await sessionRow('helper');
+    await userEvent.setup().click(row);
+    expect(location.pathname).toBe(`${HOME}runs/42/sessions/helper`);
+    expect(row.getAttribute('aria-current')).toBe('true');
+    expect(document.activeElement).toBe(row);
+    unmount();
+    render(<App />);
+    expect((await sessionRow('helper')).getAttribute('aria-current')).toBe('true');
+    expect(screen.getByRole('heading', { level: 1, name: 'Run 42' })).toBeTruthy();
+  });
+
+  it('opens a closed branch when a session three deep starts waiting, leaving focus where it was', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    open('runs/42');
+    await sessionRow('grill');
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(screen.getByRole('button', { name: /sessions under build/ }));
+    const back = screen.getByRole('link', { name: 'All runs' });
+    back.focus();
+    saved['runs/42/sessions.json'] = {
+      sessions: sessionList.map((each) =>
+        each.session === 'explore' ? savedSession('explore', { parent: 'helper', state: 'waiting' }) : each,
+      ),
+    };
+    await nextRead();
+    expect((await sessionRow('explore')).textContent).toContain('Waiting');
+    expect(document.activeElement).toBe(back);
+  });
+
+  it('has no accessibility violations with a branch closed', async () => {
+    open('runs/42');
+    await sessionRow('grill');
+    await userEvent.setup().click(screen.getByRole('button', { name: /sessions under build/ }));
+    expect(await violations()).toEqual([]);
+  });
+
+  it('says why the sessions cannot be read, and that a run has none', async () => {
+    const { unmount } = open('runs/search');
+    expect(await screen.findByText('No sessions yet.')).toBeTruthy();
+    unmount();
+    delete saved['runs/42/sessions.json'];
+    open('runs/42');
+    expect(await screen.findByText(/The sessions can't be shown\. no such run/)).toBeTruthy();
+  });
+});
+
 describe('while the page is open', () => {
   beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
 
@@ -246,6 +321,7 @@ describe('while the page is open', () => {
   });
 
   it('changes an open run, keeping focus where it was', async () => {
+    saved['runs/42/sessions.json'] = { sessions: [] };
     open('runs/42');
     expect((await facts('Status')).Phase).toBe('plan (stage A)');
     const back = screen.getByRole('link', { name: 'All runs' });
@@ -281,7 +357,7 @@ describe('while the page is open', () => {
     await vi.advanceTimersByTimeAsync(3 * EVERY);
     expect(fetched.mock.calls.length).toBe(asked);
     const addresses = new Set(fetched.mock.calls.map((call) => call.join()));
-    expect(addresses).toEqual(new Set([`${HOME}runs.json`, `${HOME}runs/42/status.json`]));
+    expect(addresses).toEqual(new Set([`${HOME}runs.json`, `${HOME}runs/42/status.json`, `${HOME}runs/42/sessions.json`]));
   });
 });
 

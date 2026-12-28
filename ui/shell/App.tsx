@@ -26,13 +26,14 @@ const PAGES = { '': 'Sessions', runs: 'Runs', components: 'Components', roadmap:
 const isPage = (name: string): name is keyof typeof PAGES => Object.hasOwn(PAGES, name);
 
 const address = () => {
-  const [, , project = '', page = '', run = ''] = location.pathname.split('/');
+  const [, , project = '', page = '', run = '', , session = ''] = location.pathname.split('/');
   const known = isPage(page) ? page : '';
-  return { project: decoded(project), page: known, run: known === 'runs' ? decoded(run) : '' };
+  const runs = known === 'runs';
+  return { project: decoded(project), page: known, run: runs ? decoded(run) : '', session: runs ? decoded(session) : '' };
 };
 
 function Layout() {
-  const [{ project, page, run }, setAddress] = useState(address);
+  const [{ project, page, run, session }, setAddress] = useState(address);
   const [shown, setShown] = useState({ list: true, details: true });
   const content = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -113,7 +114,7 @@ function Layout() {
           <h1 ref={heading} tabIndex={-1} className={classes.heading}>
             {run ? `Run ${run}` : page === 'components' ? PAGES.components : `${project} ${page || 'sessions'}`}
           </h1>
-          {page === 'runs' && <RunsPage base={base} run={run} onGo={go} />}
+          {page === 'runs' && <RunsPage base={base} run={run} session={session} onGo={go} />}
           {page === '' && <Text c="dimmed">Choose a session to read it.</Text>}
           {page === 'components' && <ComponentsPage />}
           {page === 'roadmap' && <RoadmapPage source={`${base}roadmap.json`} />}

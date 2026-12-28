@@ -3,6 +3,7 @@ import { useId, type ReactNode } from 'react';
 import { StateBadge } from '../shell/Badges';
 import { PageLink } from '../shell/PageLink';
 import { DateOf } from './RunList';
+import { RunSessions } from './RunSessions';
 import { KINDS, sessionsOf, stateOf, waitsFor, type Run } from './runs';
 import classes from './Runs.module.css';
 import {
@@ -182,10 +183,16 @@ const Summary = ({ run }: { run: Run }) => (
   </div>
 );
 
-type Props = { source: string; listed?: Run[]; back: { href: string; onOpen: () => void } };
+type Props = {
+  folder: string;
+  listed?: Run[];
+  back: { href: string; onOpen: () => void };
+  selected?: string;
+  onSelect: (session: string) => void;
+};
 
-export function RunPage({ source, listed: found, back }: Props) {
-  const { data, problem } = useSaved<Status>(source);
+export function RunPage({ folder, listed: found, back, selected, onSelect }: Props) {
+  const { data, problem } = useSaved<Status>(`${folder}/status.json`);
   const run = found?.length === 1 ? found[0] : undefined;
   return (
     <Stack className={classes.runs}>
@@ -199,6 +206,7 @@ export function RunPage({ source, listed: found, back }: Props) {
         </div>
       )}
       {!data && !problem && <Text role="status">Reading the run…</Text>}
+      {data && <RunSessions source={`${folder}/sessions.json`} selected={selected} onSelect={onSelect} />}
       {data && <Details status={data} />}
     </Stack>
   );
