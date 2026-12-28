@@ -114,8 +114,10 @@ The other six met it before theirs (#142), all eight now one hook: an ordinary B
 
 A run keeps its sessions' messages, tool calls and results in `<run>-events/<session>.jsonl`, one shared shape whatever the host, readable only by the user.
 
-- Copied at every stage end, and whenever `jig events` reads the run. Nothing is added to tool calls.
-- A tool result is capped at 16,000 characters, keeping the start and the end. A sample of one machine's transcripts kept about 91% of result text at that size and 47% at 4,000. `jig events` prints the share kept, to check the figure.
+- Copied at every stage end and spec run step, and whenever `jig events` reads the run. Nothing is added to tool calls.
+- A tool result is capped at 16,000 characters, keeping the start and the end. A sample of one machine's transcripts kept about 91% of result text at that size and 47% at 4,000. `jig events` prints the share kept, to check the figure. The input of a call that isn't a command or an edit is capped the same way, marked `[shortened]`. Messages and commands are kept whole.
+- A result is saved as the transcript has it, reminders the app added included: cutting at a tag lost real output. A message keeps what was pasted and loses the app's closed reminder blocks.
+- A message sent while Claude was working is saved. Task notices and messages the app marks as its own are not.
 - Recognisable tokens, keys and passwords are replaced by `[removed]`, and Claude's thinking is left out. Pattern matching misses some secrets.
 - The files sit outside the run's state, which the stage guard reads on every tool call.
 - A transcript or row that can't be read is saved as a `gap`, so it is counted rather than missing silently.

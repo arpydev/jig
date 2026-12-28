@@ -1,14 +1,27 @@
 #[cfg(test)]
+mod fixture_tests;
+#[cfg(test)]
 mod tests;
 
 use super::{action, rows};
 use crate::events::{Batch, Body, Event};
 use crate::guard;
 use crate::launch;
+use regex::Regex;
 use serde_json::Value;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+static APP_BLOCKS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        "(?s)<system-reminder>.*?</system-reminder>",
+        "|<launch-selected-element>.*?</launch-selected-element>",
+        "|<preview-annotation-context>.*?</preview-annotation-context>",
+    ))
+    .expect("the pattern is fixed")
+});
 
 struct Row<'a> {
     value: &'a Value,
@@ -34,7 +47,12 @@ fn gap(id: String, time: &str, reason: &str) -> Event {
 }
 
 fn said(row: &Row, at: usize, text: &str) -> Option<Event> {
-    let text = rows::own(text);
+    let typed = row.value["type"] != "assistant";
+    let text = if typed {
+        APP_BLOCKS.replace_all(text, "")
+    } else {
+        text.into()
+    };
     let text = text.trim();
     if text.is_empty() {
         return None;
@@ -52,17 +70,21 @@ fn called(row: &Row, block: &Value) -> Option<Event> {
     let launch::Event::Action(kind, detail) = action(block) else {
         return None;
     };
+    let detail = match kind {
+        launch::Action::Other => format!("{detail} {}", block["input"]),
+        _ => detail,
+    };
     let id = call.clone();
     Some(row.event(id, Body::Action { call, kind, detail }))
 }
 
 fn result_text(content: &Value) -> String {
     if let Some(text) = content.as_str() {
-        return rows::own(text);
+        return text.to_string();
     }
     let items = content.as_array().into_iter().flatten();
     let texts = items.map(|item| match item["text"].as_str() {
-        Some(text) => rows::own(text),
+        Some(text) => text.to_string(),
         None => format!("[{}]", item["type"].as_str().unwrap_or("unknown")),
     });
     texts.collect::<Vec<_>>().join("\n")
@@ -98,7 +120,20 @@ fn ended(row: &Row) -> Option<Event> {
     Some(row.event(id, Body::Finished))
 }
 
+fn queued(row: &Row) -> Vec<Event> {
+    let prompt = &row.value["attachment"]["prompt"];
+    let blocks = prompt.as_array().into_iter().flatten();
+    let texts: Vec<&str> = match prompt.as_str() {
+        Some(text) => vec![text],
+        None => blocks.filter_map(|block| block["text"].as_str()).collect(),
+    };
+    said(row, 0, &texts.join("\n")).into_iter().collect()
+}
+
 fn of_row(row: &Row) -> Option<Vec<Event>> {
+    if row.value["type"] == "attachment" {
+        return Some(queued(row));
+    }
     let content = &row.value["message"]["content"];
     if let Some(text) = content.as_str() {
         return Some(said(row, 0, text).into_iter().collect());
@@ -108,8 +143,16 @@ fn of_row(row: &Row) -> Option<Vec<Event>> {
     Some(events.chain(ended(row)).collect())
 }
 
+fn sent_while_working(value: &Value) -> bool {
+    let queued = &value["attachment"];
+    queued["type"] == "queued_command"
+        && queued["commandMode"] == "prompt"
+        && queued["isMeta"] != true
+}
+
 fn kept(value: &Value, side: bool) -> bool {
-    let speaks = matches!(value["type"].as_str(), Some("user" | "assistant"));
+    let speaks =
+        matches!(value["type"].as_str(), Some("user" | "assistant")) || sent_while_working(value);
     let apps_own = value["isMeta"] == true || value["isCompactSummary"] == true;
     speaks && !apps_own && (side || value["isSidechain"] != true)
 }
@@ -134,6 +177,9 @@ impl Reading<'_> {
         let Ok(value) = serde_json::from_slice::<Value>(line) else {
             return self.unread(at);
         };
+        if !value.is_object() {
+            return self.unread(at);
+        }
         if let Some(time) = value["timestamp"].as_str() {
             self.time = time.to_string();
         }
@@ -208,14 +254,24 @@ fn agents(folder: &Path) -> Vec<Agent> {
     found
 }
 
+fn calls(transcript: &str, tool: &str) -> bool {
+    let rows = transcript
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok());
+    let mut blocks = rows.filter_map(|row| row["message"]["content"].as_array().cloned());
+    blocks.any(|blocks| {
+        let mut blocks = blocks.iter();
+        blocks.any(|block| block["type"] == "tool_use" && block["id"] == tool)
+    })
+}
+
 fn starter<'a>(agent: &Agent, all: &'a [Agent], session: &'a str) -> &'a str {
     let nested = agent.meta["spawnDepth"].as_u64().is_some_and(|d| d > 1);
     let Some(tool) = agent.meta["toolUseId"].as_str().filter(|_| nested) else {
         return session;
     };
-    let call = format!("\"id\":\"{tool}\"");
     let made_it =
-        |other: &&Agent| fs::read_to_string(&other.path).is_ok_and(|text| text.contains(&call));
+        |other: &&Agent| fs::read_to_string(&other.path).is_ok_and(|text| calls(&text, tool));
     all.iter()
         .find(made_it)
         .map_or(session, |other| &other.name)

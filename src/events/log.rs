@@ -1,4 +1,4 @@
-use super::Event;
+use super::{Body, Event};
 use crate::runs::{lock, replace};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -133,9 +133,16 @@ impl Log {
         parent: Option<&str>,
         events: &[Event],
     ) -> Result<String, String> {
+        if events.is_empty() {
+            return Ok(String::new());
+        }
+        let copied = !rows(&self.file(session)).unwrap_or_default().is_empty();
         let saved = self.events()?;
         let mut known: HashSet<&str> = saved.iter().filter_map(|row| row["id"].as_str()).collect();
-        let fresh = events.iter().filter(|event| known.insert(&event.id));
+        let fresh = events
+            .iter()
+            .filter(|event| !(copied && matches!(event.body, Body::Missing(_))))
+            .filter(|event| known.insert(&event.id));
         Ok(fresh
             .map(|event| self.row(session, parent, event).to_string() + "\n")
             .collect())

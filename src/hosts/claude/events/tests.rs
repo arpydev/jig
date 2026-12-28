@@ -39,7 +39,7 @@ fn subagent(projects: &Path, id: &str, meta: &Value, rows: &[Value]) {
     .unwrap();
 }
 
-fn catch_up(projects: &Path, log: &Log, session: &str) -> Vec<Value> {
+pub(super) fn catch_up(projects: &Path, log: &Log, session: &str) -> Vec<Value> {
     for batch in read(projects, session, &|name| log.position(name)) {
         let parent = batch.parent.as_deref();
         log.append(&batch.session, parent, &batch.events, batch.position)
@@ -52,7 +52,7 @@ fn saved(projects: &Path) -> Vec<Value> {
     catch_up(projects, &Log::open(&scratch("events"), "7"), "s1")
 }
 
-fn each<'a>(rows: &'a [Value], key: &str) -> Vec<&'a str> {
+pub(super) fn each<'a>(rows: &'a [Value], key: &str) -> Vec<&'a str> {
     rows.iter().filter_map(|row| row[key].as_str()).collect()
 }
 
@@ -175,4 +175,67 @@ fn a_row_or_block_that_cannot_be_read_is_a_gap_between_the_good_ones() {
         ["action", "gap", "gap", "gap", "action"]
     );
     assert!(rows.iter().all(|row| row["time"] != ""));
+}
+
+#[test]
+fn a_transcript_that_got_shorter_is_read_again_from_the_start() {
+    let projects = projects(&[call("u1", "c1"), call("u2", "c2")]);
+    let log = Log::open(&scratch("events"), "7");
+    catch_up(&projects, &log, "s1");
+    write(&projects.join("p/s1.jsonl"), &[call("u3", "c3")]);
+    let rows = catch_up(&projects, &log, "s1");
+    assert_eq!(each(&rows, "call"), ["c1", "c2", "c3"]);
+}
+
+#[test]
+fn of_several_copies_of_a_transcript_the_largest_is_read() {
+    let projects = projects(&[call("u1", "c1")]);
+    write(
+        &projects.join("q/s1.jsonl"),
+        &[call("u1", "c1"), call("u2", "c2")],
+    );
+    assert_eq!(each(&saved(&projects), "call"), ["c1", "c2"]);
+}
+
+#[test]
+fn a_side_row_is_not_part_of_the_main_session() {
+    let mut side = call("u1", "c1");
+    side["isSidechain"] = json!(true);
+    let rows = saved(&projects(&[side, call("u2", "c2")]));
+    assert_eq!(each(&rows, "call"), ["c2"]);
+}
+
+#[test]
+fn a_message_split_over_rows_finishes_once() {
+    let ended = |uuid: &str| {
+        let text = json!([{"type": "text", "text": "done"}]);
+        let mut row = row("assistant", uuid, &text);
+        row["message"] = json!({"id": "m", "stop_reason": "end_turn", "content": text});
+        row
+    };
+    let rows = saved(&projects(&[ended("u1"), ended("u2")]));
+    assert_eq!(each(&rows, "event"), ["message", "finished", "message"]);
+}
+
+#[test]
+fn a_nested_subagent_finds_its_starter_however_the_row_is_spaced() {
+    let projects = projects(&[call("u1", "t1")]);
+    let folder = projects.join("p/s1/subagents");
+    let meta = |tool: &str, depth: u8| json!({"toolUseId": tool, "spawnDepth": depth});
+    subagent(&projects, "x", &meta("t1", 1), &[]);
+    let spaced = call("a1", "t3").to_string().replace("\"id\":", "\"id\": ");
+    fs::write(folder.join("agent-x.jsonl"), spaced + "\n").unwrap();
+    subagent(&projects, "z", &meta("t3", 2), &[call("c1", "c3")]);
+    let rows = saved(&projects);
+    let nested = rows.iter().find(|row| row["session"] == "agent-z");
+    assert_eq!(nested.unwrap()["parentSession"], "agent-x");
+}
+
+#[test]
+fn a_transcript_removed_after_it_was_copied_is_not_a_gap() {
+    let projects = projects(&[call("u1", "c1")]);
+    let log = Log::open(&scratch("events"), "7");
+    catch_up(&projects, &log, "s1");
+    fs::remove_file(projects.join("p/s1.jsonl")).unwrap();
+    assert_eq!(each(&catch_up(&projects, &log, "s1"), "event"), ["action"]);
 }

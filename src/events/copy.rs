@@ -1,4 +1,4 @@
-use super::{Figures, Log};
+use super::log::{Figures, Log};
 use crate::cli::{Failure, Outcome};
 use crate::launch::{Host, Hosts};
 use crate::repo::Settings;

@@ -7,6 +7,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jig_binary  # noqa: E402
+import test_drive  # noqa: E402
 import test_stage  # noqa: E402
 
 setUpModule = jig_binary.setUpModule
@@ -122,6 +123,14 @@ class StageEnd(Copying):
         r = self.stage("advance", "7", "build")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stderr.count("can't copy the run's events"), 1, r.stderr)
+
+
+class SpecRun(test_drive.RunRepo):
+    def test_a_finished_step_copies_the_run(self):
+        self.env["CLAUDE_CONFIG_DIR"] = self.tmp.name
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main", "--session", "a")
+        self.ok("done", "s1", "tickets", "--session", "a")
+        self.assertTrue(os.listdir(os.path.join(self.runs, "s1-events")))
 
 
 if __name__ == "__main__":

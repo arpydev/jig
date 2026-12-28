@@ -1,3 +1,4 @@
+use super::log::Figures;
 use super::*;
 use crate::launch::Action;
 use crate::repo::testing::scratch;
@@ -143,6 +144,27 @@ fn each_recognised_form_of_secret_is_removed() {
         ("curl -u \"admin:$PASS\" x", "curl -u \"admin:$PASS\" x"),
         ("docker run -u 1000:1000 x", "docker run -u 1000:1000 x"),
         ("a basic understanding", "a basic understanding"),
+        (
+            r#"{\"token\": \"abcdefgh12345\"}"#,
+            r#"{\"token\": \"[removed]\"}"#,
+        ),
+        (
+            "Authorization: Bearer abc123def456",
+            "Authorization: Bearer [removed]",
+        ),
+        (
+            "password=\"correct horse battery\"",
+            "password=\"[removed]\"",
+        ),
+        (
+            "AccountKey=abcdEFGH1234abcdEFGH1234==",
+            "AccountKey=[removed]",
+        ),
+        ("glpat-abcdefghij1234567890", "[removed]"),
+        (
+            "password=\"$DB_PASSWORD here\"",
+            "password=\"$DB_PASSWORD here\"",
+        ),
     ];
     for (said, expected) in forms {
         let row = &saved(&[result("e1", said)])[0];
@@ -183,6 +205,23 @@ fn a_line_cut_off_while_it_was_written_does_not_spoil_the_next_one() {
     file.write_all(b"{\"id\":").unwrap();
     log.append("s1", None, &[result("e2", "b")], 2).unwrap();
     assert_eq!(log.events().unwrap().len(), 2);
+}
+
+#[test]
+fn a_long_input_of_a_call_is_shortened_and_says_so_in_its_detail() {
+    let action = |kind| Body::Action {
+        call: "c".to_string(),
+        kind,
+        detail: "x".repeat(20_000),
+    };
+    let events = [
+        event("e1", action(Action::Other)),
+        event("e2", action(Action::Command)),
+    ];
+    let rows = saved(&events);
+    let other = rows[0]["detail"].as_str().unwrap();
+    assert!(other.len() < 16_100 && other.contains("[shortened]"));
+    assert_eq!(rows[1]["detail"].as_str().unwrap().len(), 20_000);
 }
 
 #[test]

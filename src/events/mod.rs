@@ -7,7 +7,8 @@ mod tests;
 use crate::guard;
 use crate::launch::Action;
 pub use copy::{command, copy, ABOUT, ARGS};
-pub use log::{Figures, Log};
+#[cfg(test)]
+pub use log::Log;
 use serde_json::{json, Value};
 
 const CAP: usize = 16_000;
@@ -26,6 +27,7 @@ pub enum Body {
         text: String,
     },
     Gap(String),
+    Missing(String),
     Finished,
     Failed(String),
 }
@@ -49,7 +51,7 @@ impl Batch {
         let gap = Event {
             id: format!("gap:{session}:missing"),
             time: guard::now(),
-            body: Body::Gap(reason.to_string()),
+            body: Body::Missing(reason.to_string()),
         };
         Batch {
             session: session.to_string(),
@@ -70,13 +72,27 @@ fn capped(text: String) -> (String, usize) {
     (start.chain(end).collect(), length)
 }
 
+fn marked(detail: String) -> String {
+    let (kept, length) = capped(detail);
+    if length <= CAP {
+        return kept;
+    }
+    let start: String = kept.chars().take(CAP / 2).collect();
+    let end: String = kept.chars().skip(CAP / 2).collect();
+    format!("{start}\n[shortened]\n{end}")
+}
+
 fn action(call: &str, kind: Action, detail: &str) -> Value {
+    let detail = secrets::removed(detail);
+    let detail = match kind {
+        Action::Other => marked(detail),
+        _ => detail,
+    };
     let kind = match kind {
         Action::Command => "command",
         Action::Edit => "edit",
         Action::Other => "other",
     };
-    let detail = secrets::removed(detail);
     json!({"event": "action", "call": call, "kind": kind, "detail": detail})
 }
 
@@ -93,7 +109,7 @@ impl Body {
             Body::Message(text) => json!({"event": "message", "text": secrets::removed(text)}),
             Body::Action { call, kind, detail } => action(call, *kind, detail),
             Body::Result { call, failed, text } => result(call, *failed, text),
-            Body::Gap(reason) => json!({"event": "gap", "reason": reason}),
+            Body::Gap(reason) | Body::Missing(reason) => json!({"event": "gap", "reason": reason}),
             Body::Finished => json!({"event": "finished"}),
             Body::Failed(reason) => {
                 json!({"event": "failed", "reason": secrets::removed(reason)})
