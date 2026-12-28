@@ -567,6 +567,16 @@ At every level, each decision made without asking adds a line to the run's decis
 
 **Why:** unattended work stays reviewable, and the grader can tell a chosen skip from a forgotten one.
 
+### Effort is set per ticket and tuned from past ones
+
+A ticket gets low, medium or full effort. Low and medium run in one session on the developer's `adhoc`, with no stages, grade or retro. Every level keeps the plan, the full checks and the developer's yes before a push. The levels live in the `implement` skill's `references/effort.md`, and a one-row record of each ticket is the evidence for moving a sort of work up or down.
+
+- Risk and open decisions set the level, not size: #256 touched 26 files and still suited one session, because its design was settled.
+- Changes to guards, approvals, security or merge rules are always full.
+- `jig` doesn't know the level, so low and medium tickets have no saved stats. Add it there if they become common.
+
+**Why:** #256 took about 8 minutes from go-ahead to commit, while the 12 full runs before it took 61 to 222 minutes each. It also skipped a look at the page, which cost a second pull request, so low and medium keep that step.
+
 ### Diagrams prove the work and then go
 
 When a diagram kind covers a change, Claude draws a plan diagram before building and checks a proof diagram read from the code once it works. A mismatch stops that agent at every autonomy level, like a failing test, until the code is fixed or the developer agrees a new plan diagram. The graph files live in the run's data folder, never in the repository; only the result line and the merged diagram reach the PR.

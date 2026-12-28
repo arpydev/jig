@@ -122,6 +122,10 @@ _Avoid_: diagram type, template
 What sort of work a run does (feature, fix, refactor, docs or chore), proposed by the agent and confirmed by the developer, so runs can be compared.
 _Avoid_: task type, category
 
+**Effort**
+How much of the workflow one ticket gets: low, medium or full. Proposed by the agent, confirmed by the developer, and tuned from the project's effort record.
+_Avoid_: lite, size, tier, autonomy level (how many checkpoints pass without the developer)
+
 **AST tool**
 The parser a project uses to read one language's code as a syntax tree. Chosen by the developer for each language, never bundled by the core.
 _Avoid_: parser plugin

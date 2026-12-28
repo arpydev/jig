@@ -383,6 +383,8 @@ If a command stops instead, it says what is missing and starts nothing: a host i
 
 ### One ticket, start to finish
 
+Hand a ticket to a session with `/implement 12` and Claude first proposes its effort. **Low** and **medium** tickets take one session, from a short plan to a pull request: you type `adhoc` to approve the plan and let that session edit without a run. **Full** is the staged run below. The levels are in `skills/implement/references/effort.md`, and each finished ticket adds a row to `<runData>/effort.md` that helps tune them. `jig implement 12` in a terminal always starts a full run.
+
 `jig implement 12` carries a ticket through its four stages (grill and plan, build, deploy and verify, review and retro). Each stage has a fresh session, and you answer everything where you started.
 
 - **From a terminal**, each stage is a conversation in that terminal. When you approve the move to the next stage, Claude Code closes and the next one opens.
