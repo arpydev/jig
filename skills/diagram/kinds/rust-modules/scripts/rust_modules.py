@@ -18,20 +18,23 @@ import argparse
 import contextlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "..", "ast", "scripts"))
+sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "..", "..", "ast", "scripts")]
 import code_index  # noqa: E402
 import extract_rust  # noqa: E402
+from changes import ACTIONS, crate_of, keys, misfits, named_crates, planned  # noqa: E402
 
 KIND = "rust-modules"
-PATTERNS = [f":(glob)**/{name}" for name in ("*.rs", *code_index.RUST_CONFIGS)]
+PATTERNS = [f":(top,glob)**/{name}" for name in ("*.rs", *code_index.RUST_CONFIGS)]
 SAME = ("tool", "version", "platform", "settings")
-ACTIONS = (("add", "added"), ("remove", "removed"))
 AROUND = 2
+TEST_TARGET = re.compile(r"\[(tests|benches)/")
+BUILD_SCRIPT = "[build.rs]"
 
 
 def fail(message):
@@ -115,12 +118,8 @@ def current_analysis(root):
         return None
 
 
-def crate_of(module):
-    return module.split("::")[0]
-
-
 def all_crates(graph):
-    return sorted({crate_of(m["id"]) for m in graph["modules"]})
+    return sorted({crate_of(m["id"]) for m in graph["modules"] if not TEST_TARGET.search(crate_of(m["id"]))})
 
 
 def is_test(cfg):
@@ -147,7 +146,7 @@ def product(graph):
 
     def built(module):
         names = module.split("::")
-        return not any(is_test(cfgs.get("::".join(names[:n]))) for n in range(1, len(names) + 1))
+        return not TEST_TARGET.search(names[0]) and not any(is_test(cfgs.get("::".join(names[:n]))) for n in range(1, len(names) + 1))
 
     modules = {m["id"]: m for m in graph["modules"] if built(m["id"])}
     dependencies = {(d["from"], d["to"]): d for d in graph["dependencies"]
@@ -161,44 +160,12 @@ def coverage_gap(graph, crates):
         if crate_of(gap["module"]) in crates:
             return f"{gap['name']} in {gap['file']}:{gap['line']} leads nowhere"
     for root in graph["modules"]:
-        if root["id"] in crates:
+        if root["id"] in crates and not root["id"].endswith(BUILD_SCRIPT):
             folder = os.path.dirname(root["file"])
             for path in graph["unreached"]:
                 if not folder or path.startswith(f"{folder}/"):
                     return f"no module of {root['id']} loads {path}"
     return None
-
-
-def planned(listed):
-    """The changes list, with every key present and each dependency a pair."""
-    changes = {kind: {action: listed.get(kind, {}).get(action, []) for action, _ in ACTIONS}
-               for kind in ("modules", "dependencies")}
-    changes["dependencies"] = {a: [list(pair) for pair in pairs] for a, pairs in changes["dependencies"].items()}
-    return changes
-
-
-def named_crates(changes, listed, graph):
-    named = [m for action, _ in ACTIONS for m in changes["modules"][action]]
-    named += [m for action, _ in ACTIONS for pair in changes["dependencies"][action] for m in pair]
-    return sorted({*map(crate_of, named), *listed}) or all_crates(graph)
-
-
-def misfits(changes, graph, crates):
-    """What in the list doesn't fit the code as it is."""
-    modules, dependencies = product(graph)
-    added = set(changes["modules"]["add"])
-    found = [f"crate {c} is not in the code" for c in crates
-             if c not in all_crates(graph) and c not in map(crate_of, added)]
-    found += [f"module {m} already exists" for m in changes["modules"]["add"] if m in modules]
-    found += [f"there is no module {m}" for m in changes["modules"]["remove"] if m not in modules]
-    for a, b in changes["dependencies"]["add"]:
-        if (a, b) in dependencies:
-            found.append(f"dependency {a} -> {b} already exists")
-        found += [f"dependency {a} -> {b}: {end} is neither in the code nor added"
-                  for end in (a, b) if end not in modules and end not in added]
-    found += [f"there is no dependency {a} -> {b}" for a, b in changes["dependencies"]["remove"]
-              if (a, b) not in dependencies]
-    return found
 
 
 def drawn(modules, dependencies):
@@ -212,7 +179,7 @@ def changed(before, after, changes, crates):
     """What differs in `crates`, and each planned change that didn't happen as `unchanged`."""
     marked = []
     for kind, old, new in zip(("modules", "dependencies"), product(before), product(after)):
-        wanted = {tuple(x) if kind == "dependencies" else x for action, _ in ACTIONS for x in changes[kind][action]}
+        wanted = {x for action, _ in ACTIONS for x in keys(changes, kind, action)}
         marks = {}
         for key in {*old, *new, *wanted}:
             if crate_of(key[0] if kind == "dependencies" else key) not in crates:
@@ -242,7 +209,7 @@ def source_lines(root, graph, old, new):
         for site in sites:
             key = record["commit"], site["file"]
             if key not in files:
-                files[key] = git(root, "show", f"{key[0]}:{key[1]}").splitlines()
+                files[key] = git(root, "show", f"{key[0]}:{key[1]}").removesuffix("\n").split("\n")
             first = max(site["line"] - AROUND, 1)
             text = files[key][first - 1:site["line"] + AROUND]
             item["sources"].append({"file": site["file"], "line": site["line"], "commit": record["commit"],
@@ -250,7 +217,10 @@ def source_lines(root, graph, old, new):
 
 
 def plan(root, args):
-    listed = read_json(args.source)
+    try:
+        changes, listed = planned(read_json(args.source))
+    except ValueError as problem:
+        fail(problem)
     committed_head(root)
     commit, ref = base_commit(root, args.base)
     path = beside(args.out, "plan", "before")
@@ -260,26 +230,29 @@ def plan(root, args):
             before = snapshot(folder, commit, path)
     if before["error"]:
         fail(f"can't read the code at {commit[:7]}: {before['error']}")
-    changes = planned(listed)
-    crates = named_crates(changes, listed.get("crates", []), before["graph"])
-    problems = misfits(changes, before["graph"], crates)
+    named = named_crates(changes, listed)
+    crates = named or all_crates(before["graph"])
+    modules, dependencies = product(before["graph"])
+    problems = misfits(changes, modules, dependencies, [c for c in crates if c not in all_crates(before["graph"])])
     gap = coverage_gap(before["graph"], crates)
     if gap:
         problems.append(f"a checked crate can't be fully read: {gap}")
     if problems:
         fail("\n".join(problems))
-    marks = [{(tuple(x) if kind == "dependencies" else x): mark for action, mark in ACTIONS for x in changes[kind][action]}
+    marks = [{x: mark for action, mark in ACTIONS for x in keys(changes, kind, action)}
              for kind in ("modules", "dependencies")]
     graph = drawn(*marks)
     source_lines(root, graph, before, None)
     write_json(args.out, {"kind": KIND, "title": "Rust modules: planned", "base": ref, "commit": commit,
                           "snapshot": before["snapshot"], "analysis": before["analysis"], "crates": crates,
-                          "changes": changes, **graph})
+                          "every": not named, "changes": changes, **graph})
     print(args.out)
 
 
 def proof(root, args):
     approved = read_json(args.source)
+    if approved.get("kind") != KIND:
+        fail(f"{args.source} is not a {KIND} plan: plan again")
     head = committed_head(root)
     commit, _ = base_commit(root, args.base or approved["base"])
     path = beside(args.out, "proof", "before")
@@ -289,10 +262,12 @@ def proof(root, args):
             before = snapshot(folder, commit, path)
     after = snapshot(root, head, beside(args.out, "proof", "after"))
     crates = approved["crates"]
+    if approved.get("every"):
+        crates = sorted({*crates, *all_crates(before["graph"]), *all_crates(after["graph"])})
     error = before["error"] or after["error"]
     if error:
         reason = f"extraction failed: {error}"
-    elif before["analysis"] != after["analysis"]:
+    elif not approved["analysis"] == before["analysis"] == after["analysis"]:
         reason = "the analysis settings differ from the plan's; plan again"
     else:
         reason = coverage_gap(before["graph"], crates) or coverage_gap(after["graph"], crates)

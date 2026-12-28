@@ -1,13 +1,17 @@
 """Tests for the rust-modules diagram kind's plan and proof, over the shop crate in a throwaway repository."""
 import json
 import os
+import sys
 import unittest
 
 from test_code_index import CORE
 from test_code_index_rust import RustRepo
 from test_status_flow import run
 
-SCRIPT = os.path.join(CORE, "skills", "diagram", "kinds", "rust-modules", "scripts", "rust_modules.py")
+SCRIPTS = os.path.join(CORE, "skills", "diagram", "kinds", "rust-modules", "scripts")
+SCRIPT = os.path.join(SCRIPTS, "rust_modules.py")
+sys.path.insert(0, SCRIPTS)
+from rust_modules import PATTERNS  # noqa: E402, F401
 STOCK = "use crate::pricing::VAT;\n\npub fn rate() -> u32 {\n    VAT\n}\n"
 ADD_STOCK = {"modules": {"add": ["shop::stock"]}, "dependencies": {"add": [["shop::stock", "shop::pricing"]]}}
 

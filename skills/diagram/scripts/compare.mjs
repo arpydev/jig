@@ -95,7 +95,10 @@ runCli(async () => {
   const [planPath, proofPath] = process.argv.slice(2);
   if (!planPath || !proofPath) throw new GraphError("usage: compare.mjs <plan.json> <proof.json>");
   const { kind } = factsOf(proofPath);
-  const lines = kind === "rust-modules"
+  const planned = factsOf(planPath).kind;
+  const lines = (planned === "rust-modules") !== (kind === "rust-modules")
+    ? [`different kinds: the plan is ${planned ?? "unmarked"} and the proof is ${kind ?? "unmarked"}`]
+    : kind === "rust-modules"
     ? compareModules(planPath, proofPath)
     : compare(loadGraph(planPath), loadGraph(proofPath), CODE_KINDS.includes(kind));
   for (const line of lines) console.log(line);

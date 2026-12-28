@@ -97,14 +97,15 @@ def rust_modules(run, ticket, command, source, out, base):
     """Run the rust-modules kind in the checkout its change is in: the ticket's worktree, a spec run's
     integration worktree, or else the repository the command was run from."""
     state = run.state or (run.load() if os.path.exists(run.state_path) else None)
-    checkout = run.repo
+    checkout, given = run.repo, base
     if ticket:
         checkout = ticket["worktree"] or fail("claim the ticket first: its diagram is read from its worktree")
         base = base or state["branch"]
     elif state:
         checkout, base = state["worktree"], base or state["base"]
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    extra = ["--base", base] if base and command == "plan" else []
+    named = base if command == "plan" else given
+    extra = ["--base", named] if named else []
     r = subprocess.run([sys.executable, RUST, command, os.path.abspath(source), out, *extra],
                        cwd=checkout, capture_output=True, text=True)
     if r.returncode:

@@ -194,6 +194,33 @@ class DriveTest(RunRepo):
         self.assertIn("#1: proof matches plan (rust-modules)", r.stdout)
         self.assertEqual(self.record("s1-1-proof.json")["commit"], git("rev-parse", "HEAD", cwd=wt))
 
+    def test_a_proof_takes_the_base_it_is_given(self):
+        wt = self.spec_ticket()
+        self.planned("s1", ADD_STOCK, "--ticket", "1")
+        self.build(wt)
+        saved = dict(self.record("s1-1-plan.json"), base="claude/gone")
+        with open(os.path.join(self.runs, "s1-1-plan.json"), "w") as f:
+            json.dump(saved, f)
+        r = self.proof("s1", "--ticket", "1", "--base", "claude/s1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_a_plan_made_again_judges_the_proof_already_there(self):
+        wt = self.spec_ticket()
+        self.planned("s1", ADD_STOCK, "--ticket", "1")
+        self.build(wt)
+        self.proof("s1", "--ticket", "1")
+        self.assertIn("doesn't match this plan", self.planned("s1", {}, "--ticket", "1"))
+
+    def test_a_spec_level_diagram_is_read_from_the_integration_worktree(self):
+        self.ok("start", "s1", "--tickets", self.tickets, "--base", "main")
+        wt = self.state()["worktree"]
+        self.planned("s1", ADD_STOCK)
+        self.assertEqual(self.record("s1-plan.json")["base"], "main")
+        self.build(wt)
+        r = self.proof("s1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.record("s1-proof.json")["commit"], git("rev-parse", "HEAD", cwd=wt))
+
     def test_an_unplanned_change_is_shown_and_stops_the_merge_at_level_2_until_it_is_planned(self):
         self.write(".claude/workflow-runs/grades.md", "**Current autonomy level: 2.**\n")
         wt = self.spec_ticket()

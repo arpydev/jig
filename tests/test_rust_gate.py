@@ -11,6 +11,7 @@ import jig_binary  # noqa: E402
 import test_transition_advance  # noqa: E402
 import test_transition_merge  # noqa: E402
 from test_drive import git  # noqa: E402
+from test_rust_modules import PATTERNS  # noqa: E402
 
 setUpModule = jig_binary.setUpModule
 GAP = "src/lost.rs is loaded by no module"
@@ -20,7 +21,7 @@ NOTHING = {"kind": "rust-modules", "title": "t", "crates": ["shop"], "nodes": []
 def record(runs, graphs, commit, **proof):
     """A plan of no module changes, and a proof of `commit` that found none."""
     os.makedirs(runs, exist_ok=True)
-    proved = {**NOTHING, "commit": commit, "patterns": [":(glob)**/*.rs"], **proof}
+    proved = {**NOTHING, "commit": commit, "patterns": PATTERNS, **proof}
     for name, graph in (("plan", NOTHING), ("proof", proved)):
         with open(os.path.join(runs, f"{graphs}-{name}.json"), "w", encoding="utf-8") as f:
             json.dump(graph, f)
@@ -51,6 +52,16 @@ class SingleTicketTest(test_transition_advance.Moving):
         self.refused(f"the proof diagram is unverified: {GAP}")
         self.moves("7", "verify", "--approved", "--skip-diagram", "a generated file")
         self.assertIn("a generated file", self.read(self.log))
+
+    def test_a_stale_proof_blocks_an_advance_run_from_a_subfolder(self):
+        record(self.runs, "7", self.commit())
+        self.add("late.rs")
+        folder = os.path.join(self.root, "docs")
+        os.makedirs(folder, exist_ok=True)
+        command = jig_binary.as_session(["advance", "7", "verify", "--approved"], "s1")
+        r = subprocess.run(command, cwd=folder, env=self.env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("out of date", r.stderr)
 
     def test_a_rust_change_after_the_proof_asks_for_a_new_one_and_another_file_does_not(self):
         proved = self.commit()

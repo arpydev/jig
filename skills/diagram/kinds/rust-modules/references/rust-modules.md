@@ -1,6 +1,6 @@
 # Rust modules
 
-A change to a checkout's Rust modules and the dependencies between them, leaving out what is only built for tests. It needs the `ast` skill's Rust tools, and the Rust and Cargo files committed.
+A change to a checkout's Rust modules and the dependencies between them, leaving out what is only built for tests, `tests/` and `benches/` targets included. It needs the `ast` skill's Rust tools, and the Rust and Cargo files committed.
 
 The plan is a list of changes, not a graph you extract. Write it to `<runData>/runs/`:
 
@@ -10,7 +10,7 @@ The plan is a list of changes, not a graph you extract. Write it to `<runData>/r
  "crates": []}
 ```
 
-Moving or renaming a module is it and each of its dependencies removed and added. The crates checked are those the list names, plus any in `crates`; a list that names none checks every crate.
+Moving or renaming a module is it and each of its dependencies removed and added. The crates checked are those the list names, plus any in `crates`; a list that names none checks every crate, those added after the plan included.
 
 In a run, `drive.py` makes and compares the graphs:
 
