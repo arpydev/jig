@@ -137,7 +137,8 @@ def relay(host, cookie):
                 status, headers, body = fetch(host, self.path, Cookie=cookie)
                 if status >= 400 and url.path != "/favicon.ico":
                     lost[self.path] = f"{status} {body.decode('utf-8', 'replace').strip()}"
-                self.answer(status, headers["Content-Type"], body)
+                policy = headers["Content-Security-Policy"].replace("frame-ancestors 'none'", "frame-ancestors 'self'")
+                self.answer(status, headers["Content-Type"], body, ("Content-Security-Policy", policy))
 
         def answer(self, status, kind, body, *headers):
             self.send_response(status)

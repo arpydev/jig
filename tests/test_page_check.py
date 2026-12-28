@@ -58,6 +58,15 @@ class WithABrowser(Case):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("components-dark-390.png", os.listdir(self.shots))
 
+    def test_pages_are_shown_under_their_own_policy_with_the_check_allowed_to_frame_them(self):
+        sent = os.path.join(self.repo, "policy")
+        r = self.check(found={"policy": sent})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(sent) as f:
+            policy = f.read()
+        self.assertIn("default-src 'none'; script-src 'self';", policy)
+        self.assertTrue(policy.endswith("frame-ancestors 'self'"), policy)
+
     def test_a_violation_fails_the_check_and_says_where(self):
         r = self.check(found={"violations": ["color-contrast (serious): .muted"]})
         self.assertEqual(r.returncode, 1, r.stderr)

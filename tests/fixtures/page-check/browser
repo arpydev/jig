@@ -37,6 +37,9 @@ if missing := found.pop("loads", None):
         load(missing)
     except HTTPError:
         pass
+if sent := found.pop("policy", None):
+    with browser.open(urljoin(url, asked["page"])) as reply, open(sent, "w") as f:
+        f.write(reply.headers.get("Content-Security-Policy", ""))
 if "waits" in found:
     with open(found["waits"], "w"):
         time.sleep(60)
