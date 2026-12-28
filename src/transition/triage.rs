@@ -27,7 +27,7 @@ const NO_REVIEW: &str = "no-review";
 const UNSAVED: &str = "no saved review";
 
 static LISTED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^- Leaves \**[SC]\d+\**\s*\[").unwrap());
+    LazyLock::new(|| Regex::new(r"^- Leaves \**[SC]\d+\**\s*\[(?i:criteri(?:on|a)) ").unwrap());
 
 pub fn answers(name: &str) -> bool {
     name == NO_REVIEW
@@ -99,11 +99,11 @@ fn leaves(finding: &Finding, why: &str) -> String {
 #[derive(Default)]
 struct Checked {
     problems: Vec<Problem>,
-    left: Vec<String>,
+    lines: Vec<String>,
 }
 
 impl Checked {
-    fn finding(&mut self, finding: &Finding, triage: &str, file: &str) {
+    fn check_rows(&mut self, finding: &Finding, triage: &str, file: &str) {
         let id = &finding.id;
         let rows = rows_of(triage, id);
         let says = match rows.len() {
@@ -121,11 +121,11 @@ impl Checked {
             return;
         }
         for row in rows.iter().filter(|row| !is(row, "fixed")) {
-            if matches!(row.why, "" | "-") {
+            if row.why.chars().any(char::is_alphanumeric) {
+                self.lines.push(leaves(finding, row.why));
+            } else {
                 let says = format!("{id} is left, and it breaks an acceptance criterion: fix it, or give the reason in its row's Why column");
                 self.problems.push(Problem::plain(says));
-            } else {
-                self.left.push(leaves(finding, row.why));
             }
         }
     }
@@ -202,7 +202,7 @@ fn check(runs: &Path, ticket: &str) -> Result<(usize, Checked), String> {
         checked.problems.extend(report.broken(text));
         checked.problems.extend(report.numbering());
         for finding in &report.findings {
-            checked.finding(finding, &triage, &file);
+            checked.check_rows(finding, &triage, &file);
         }
     }
     let count = reports.iter().map(|report| report.findings.len()).sum();
@@ -224,11 +224,27 @@ fn listed(problems: &[String]) -> String {
     format!("triage not done:\n- {}", problems.join("\n- "))
 }
 
+fn body_file(ticket: &str) -> String {
+    format!("{ticket}-pr-body.md")
+}
+
+fn in_body(runs: &Path, ticket: &str, lines: &[String]) -> Result<(), String> {
+    let file = body_file(ticket);
+    let body = saved(&runs.join(&file))?.unwrap_or_default();
+    let has = |line: &String| body.lines().any(|own| own.trim_end() == line.as_str());
+    if lines.iter().all(has) {
+        return Ok(());
+    }
+    Err(format!(
+        "{file} doesn't list every left finding that breaks a criterion. Run `~/.jig/bin/jig triage {ticket}` to add the lines."
+    ))
+}
+
 pub fn require(runs: &Path, ticket: &str, state: &Value) -> Result<(), String> {
     let (_, checked) = check(runs, ticket)?;
     let open = outstanding(&checked.problems, &state["left"]);
     if open.is_empty() {
-        return Ok(());
+        return in_body(runs, ticket, &checked.lines);
     }
     Err(format!(
         "{}\nRun `~/.jig/bin/jig triage {ticket}` once it is put right.",
@@ -254,11 +270,11 @@ fn take_words(ticket: &str, state: &mut Value, problems: &[Problem]) -> Result<(
     Ok(())
 }
 
-fn describe(path: &Path, left: &[String]) -> Result<(), String> {
+fn list_left(path: &Path, lines: &[String]) -> Result<(), String> {
     let before = saved(path)?;
-    let lines = before.as_deref().unwrap_or_default().lines();
-    let mut body: Vec<&str> = lines.filter(|line| !LISTED.is_match(line)).collect();
-    body.extend(left.iter().map(String::as_str));
+    let own = before.as_deref().unwrap_or_default().lines();
+    let mut body: Vec<&str> = own.filter(|line| !LISTED.is_match(line)).collect();
+    body.extend(lines.iter().map(String::as_str));
     let mut after = body.join("\n");
     if !after.is_empty() {
         after.push('\n');
@@ -279,9 +295,9 @@ fn passed(ticket: &str, count: usize, checked: &Checked, state: &Value) -> Strin
             "Left on the developer's words: {NO_REVIEW} ({reason})"
         );
     }
-    if !checked.left.is_empty() {
-        let _ = writeln!(said, "Listed in {ticket}-pr-body.md:");
-        for line in &checked.left {
+    if !checked.lines.is_empty() {
+        let _ = writeln!(said, "Listed in {}:", body_file(ticket));
+        for line in &checked.lines {
             let _ = writeln!(said, "{line}");
         }
     }
@@ -305,6 +321,6 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
     if !open.is_empty() {
         return Err(listed(&open).into());
     }
-    describe(&runs.join(format!("{ticket}-pr-body.md")), &checked.left)?;
+    list_left(&runs.join(body_file(ticket)), &checked.lines)?;
     Ok(passed(ticket, count, &checked, &held.state))
 }

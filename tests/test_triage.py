@@ -9,6 +9,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from typed_rows import type_into  # noqa: E402
 import jig_binary  # noqa: E402
+from test_hooks import bash, isolate_pack_denylist  # noqa: E402
 from test_stage import GOOD_HANDOFF, StageBase  # noqa: E402
 from ticket_project import Tickets  # noqa: E402
 
@@ -216,7 +217,7 @@ class LeftWithAReason(Triaged):
         self.assertEqual(self.logged(), [])
 
     def test_a_left_finding_with_a_criterion_and_no_reason_fails_and_one_with_none_does_not(self):
-        for row in ("| S1 | left | |", "| S1 | left |", "| S1 | left", "| S1 | left | - |"):
+        for row in ("| S1 | left | |", "| S1 | left |", "| S1 | left", "| S1 | left | - |", "| S1 | left | \u2014 |", "| S1 | left | -- |", "| S1 | left | `-` |"):
             with self.subTest(row):
                 self.saved(rows=triage(("C1", "left", "")) + row + "\n")
                 said = self.fails("S1 is left", "Why column")
@@ -229,7 +230,7 @@ class LeftWithAReason(Triaged):
         self.fails("S1's row says neither fixed nor left")
 
     def test_the_body_lists_each_left_finding_once_and_drops_one_since_fixed(self):
-        own = "- Adds x\n- Leaves S3 buckets alone\n\nCloses #7\n"
+        own = "- Adds x\n- Leaves S3 [bucket] public\n\nCloses #7\n"
         self.put("pr-body", own)
         correct = "- **C1 [criterion 3]** The log isn't rotated.\n  It grows."
         first = "- Leaves S1 [criterion 2] A dropped finding passes. Reason: later\n"
@@ -252,6 +253,22 @@ class LeftWithAReason(Triaged):
         self.saved(rows=triage(("S1", "left", "later"), ("C1", "fixed")))
         self.passes()
         self.assertEqual(self.body(), "- Leaves S1 [criterion 2] A dropped finding passes. Reason: later\n")
+
+
+class WordCap(unittest.TestCase):
+    """#229: the outbound guard's cap on a pull request body leaves the lines for left findings out."""
+
+    def setUp(self):
+        isolate_pack_denylist(self)
+
+    def sent(self, body):
+        return bash("outbound-guard.py", f"gh pr create -t x --body '{body}'")
+
+    def test_lines_for_left_findings_do_not_count(self):
+        words = " ".join(["word"] * 40)
+        left = "\n".join(f"- Leaves **C{i} [criterion 3]** {words} Reason: later" for i in range(5))
+        self.assertEqual(self.sent(f"Adds a thing.\n{left}"), "ask")
+        self.assertEqual(self.sent(f"- Leaves S3 [bucket] {(words + " ") * 5}"), "deny")
 
 
 class DevelopersWords(Triaged):
@@ -319,6 +336,26 @@ class Retro(Triaged):
         r = self.advance()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.state()["phase"], "retro")
+
+    def test_the_retro_waits_for_the_body_to_list_each_left_finding(self):
+        self.saved(rows=triage(("S1", "left", "later"), ("C1", "fixed")))
+        r = self.advance()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("7-pr-body.md", r.stderr)
+        self.passes()
+        self.put("pr-body", "- Adds x\n")
+        r = self.advance()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(self.state()["phase"], "review")
+        self.passes()
+        r = self.advance()
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_no_skill_asks_for_the_typed_words_to_leave_a_finding(self):
+        for folder, _, names in os.walk(os.path.join(CORE, "skills")):
+            for name in (n for n in names if n.endswith(".md")):
+                with open(os.path.join(folder, name)) as f:
+                    self.assertNotIn("override leave-", f.read(), os.path.join(folder, name))
 
     def test_a_reopened_run_needs_a_new_review(self):
         self.saved()

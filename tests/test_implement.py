@@ -296,6 +296,8 @@ class Permissions(Tickets):
             self.assertIn("never with --approved", prompt)
             self.assertIn(self.tree, prompt)
             self.assertIn(FRESH, prompt)
+        review = first[-1]
+        self.assertLess(review.index("7-pr-body.md"), review.index("jig triage 7"))
 
 
 class Stops(Tickets):

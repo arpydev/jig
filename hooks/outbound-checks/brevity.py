@@ -3,7 +3,8 @@
 A reviewer reads a short body; a long one gets skimmed and the developer has to cut it by hand.
 Applies to `gh pr create` and `gh pr edit`, reading the body from --body/-b (a heredoc included)
 or --body-file/-F (relative to cwd). Words inside fenced code blocks don't count, so a Mermaid
-diagram or a sample payload is always allowed.
+diagram or a sample payload is always allowed. Nor do the `- Leaves` lines `jig triage` writes for
+left findings, which the body has to keep.
 """
 import os
 import re
@@ -13,6 +14,7 @@ MAX_WORDS = 150
 PR_WRITE = re.compile(r"(?:^|[\s;&|(])gh\s+pr\s+(?:create|edit)\b")
 HEREDOC = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n(.*?)\n\s*\1\b", re.S)
 FENCE = re.compile(r"^\s*(```|~~~).*?^\s*\1\s*$", re.S | re.M)
+LEFT = re.compile(r"^- Leaves \**[SC]\d+\**\s*\[criteri(?:on|a) .*$", re.M | re.I)
 
 
 def pr_tokens(text):
@@ -67,7 +69,7 @@ def check(text, cwd):
         return None
     if re.search(r"generated with", content, re.I) and "claude" in content.lower():
         return "The PR body carries a 'Generated with Claude' footer. Drop it and send the body again."
-    words = len(FENCE.sub(" ", content).split())
+    words = len(LEFT.sub(" ", FENCE.sub(" ", content)).split())
     if words > MAX_WORDS:
         return (f"The PR body runs {words} words outside code blocks (cap {MAX_WORDS}). Keep what a reviewer needs: "
                 "what changed, how to test, risks. Diagrams in fenced blocks don't count.")
