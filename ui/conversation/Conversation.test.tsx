@@ -178,6 +178,14 @@ describe('a conversation', () => {
     expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['https://example.com']);
   });
 
+  it('shows a formatted or unusual file link once, as written, and no footnote addresses', () => {
+    const text = '[`src/a.rs`](src/a.rs)\n\n[**b.rs**](b.rs)\n\n<src/my file.rs>\n\n[x](<café.rs:3>)\n\nsee[^1]\n\n[^1]: note';
+    const { container } = render(<Markdown text={text} />, { wrapper: MantineProvider });
+    const lines = [...container.querySelectorAll('p')].map((line) => line.textContent);
+    expect(lines.slice(0, 4)).toEqual(['src/a.rs', 'b.rs', '<src/my file.rs>', 'x café.rs:3']);
+    expect(container.textContent).not.toContain('user-content');
+  });
+
   it('says whether each task is done, without an unnamed checkbox', () => {
     const { container } = render(<Markdown text={'- [x] one\n- [ ] two'} />, { wrapper: MantineProvider });
     expect(container.querySelector('input')).toBeNull();

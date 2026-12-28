@@ -8,19 +8,34 @@ import classes from './Conversation.module.css';
 const WEB = /^(https?|mailto):/i;
 const RUNS_CODE = /^(javascript|data|vbscript):/i;
 
+const textOf = (node: ReactNode): string => {
+  if (typeof node === 'string') return node;
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  return isValidElement<{ children?: ReactNode }>(node) ? textOf(node.props.children) : '';
+};
+
+const decoded = (url: string) => {
+  try {
+    return decodeURI(url);
+  } catch {
+    return url;
+  }
+};
+
 function Outside({ href, children }: { href?: string; children: ReactNode }) {
-  if (!href || RUNS_CODE.test(href)) return <span>{children}</span>;
+  if (!href || href.startsWith('#') || RUNS_CODE.test(href)) return <span>{children}</span>;
   if (WEB.test(href))
     return (
       <a href={href} target="_blank" rel="noreferrer">
         {children}
       </a>
     );
-  const named = [children].flat().join('') === href;
+  const file = decoded(href);
+  const named = [href, file].includes(textOf(children));
   return (
     <span>
       {!named && <>{children} </>}
-      <code>{href}</code>
+      <code>{file}</code>
     </span>
   );
 }

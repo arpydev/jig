@@ -64,6 +64,12 @@ class Sessions(Repo):
         self.save("1-implement.json", ticket(checkpoint={"phase": "plan", "status": "waiting"}))
         self.assertEqual(self.counted(), {"1": (0, 1)})
 
+    def test_a_spec_run_waiting_for_a_yes_counts_its_session_as_waiting(self):
+        self.set_level(0)
+        self.save("1-state.json", spec("merged", done=STEPS[1:5]))
+        listed = json.loads(self.ok([BINARY, "runs"]))["runs"][0]
+        self.assertEqual((listed["state"], listed["sessions"]), ("waiting", {"working": 0, "waiting": 1}))
+
     def test_an_event_still_being_written_does_not_hide_the_one_before(self):
         self.save("1-implement.json", ticket())
         self.deep("1", ["finished"], ["finished"])

@@ -118,7 +118,10 @@ pub fn counts(log: &Log, kind: Kind, saved: &Value, state: &str) -> Result<Value
     if live(kind, saved).is_empty() {
         return Ok(json!({"working": 0, "waiting": 0}));
     }
-    let nodes = tree(log, kind, saved)?;
+    let mut nodes = tree(log, kind, saved)?;
+    if state == WAITING {
+        wait(&mut nodes);
+    }
     let count = |state| nodes.iter().filter(|node| node.state == state).count();
     Ok(json!({"working": count(WORKING), "waiting": count(WAITING)}))
 }

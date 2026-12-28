@@ -63,7 +63,7 @@ pub fn line(row: &Value) -> Option<u64> {
     let context = lines
         .take_while(|line| line.as_str().is_some_and(|line| line.starts_with(' ')))
         .count();
-    Some(hunk["newStart"].as_u64()? + context as u64)
+    Some(hunk["newStart"].as_u64()?.saturating_add(context as u64))
 }
 
 pub fn peer_text(value: &Value) -> Option<&str> {
