@@ -92,7 +92,7 @@ def skills_root():
 
 def workflow_scripts(roots):
     """{script name: the subcommands its source defines}, and the `jig` program's commands."""
-    found = {"jig": frozenset("status next grill spec tickets implement implement-spec review retro resume gate "
+    found = {"jig": frozenset("status next runs grill spec tickets implement implement-spec review retro resume gate "
                               "launch init doctor check claim report checks merge ended triage advance free brief guard".split())}
     for root in [roots] if isinstance(roots, str) else roots:
         for name, subcommands in _scripts_in(root).items():

@@ -436,6 +436,14 @@ A test fails when a skill names a script, reference file, step file or skill tha
 
 **Why:** a broken path in a skill fails silently at run time; a test catches it before then.
 
+### A run's state is only what its saved file supports (#188)
+
+`jig runs` gives each run one state: `in-session`, `waiting` (for the developer's yes), `ready` (needs a fresh session), `finished` or `unknown`. The five are on trial and worked out in `src/status/state.rs`. A spec run is `waiting` when `jig gate` would say so, worked out from its tickets, steps and autonomy level. It saves nothing that says a session has taken up its review, so it is never `ready`, and reads `unknown` between its tickets and its review unless it waits. It is `finished` without its optional explore step. `in-session` can include a session that died. What a run did not record is `null` in `jig runs` and shows as not recorded in `jig status`.
+
+In `jig runs`, `checkpoint` is `null` or names what waits: `{"phase": …}` for a ticket run, `{"checkpoint": "merge", "ticket": …}` or `{"checkpoint": "pr-ready"}` for a spec run. It names the first only when several wait. `progress` is `{"merged": …, "tickets": …}` for a spec run and `null` for a ticket run.
+
+**Why:** a page that steers runs must not show a guess as a fact.
+
 ## Spec to PR
 
 ### The spec and tickets are the plan

@@ -1,16 +1,25 @@
 mod autonomy;
+mod list;
 mod spec;
+mod state;
 mod ticket;
 
 use crate::cli::{Command, Failure, Outcome};
 use crate::repo::Settings;
 use crate::runs::{self, Kind};
 use crate::schedule;
+pub use list::COMMAND as RUNS;
 use serde_json::{Map, Value};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 pub use ticket::checkpoint_after;
 
 const SCHEMA_VERSION: u32 = 1;
+const FACTS: [(&str, &str); 3] = [
+    ("settings", "Settings used"),
+    ("startCommit", "Start commit"),
+    ("endCommit", "End commit"),
+];
 
 pub const COMMAND: Command = Command {
     name: "status",
@@ -54,11 +63,29 @@ impl Status {
         })
     }
 
+    fn fact(&self, key: &str) -> Value {
+        let saved = |key: &str| self.state.get(key).filter(|value| !value.is_null());
+        let base = || {
+            let applies = key == "startCommit" && matches!(self.kind, Kind::Spec);
+            saved("baseCommit").filter(|_| applies)
+        };
+        let found = saved(key).or_else(base);
+        found.cloned().unwrap_or_else(|| "not recorded".into())
+    }
+
     pub fn text(&self) -> String {
-        match self.kind {
+        let mut out = match self.kind {
             Kind::Spec => spec::text(self),
             Kind::Ticket => ticket::text(self),
+        };
+        for (key, label) in FACTS {
+            let fact = self.fact(key);
+            let shown = fact
+                .as_str()
+                .map_or_else(|| fact.to_string(), str::to_string);
+            let _ = writeln!(out, "{label}: {shown}");
         }
+        out
     }
 
     pub fn json(&self) -> Value {
@@ -72,6 +99,9 @@ impl Status {
         out.insert("autonomyLevel".to_string(), self.level.into());
         if let Value::Object(details) = details {
             out.extend(details);
+        }
+        for (key, _) in FACTS {
+            out.insert(key.to_string(), self.fact(key));
         }
         Value::Object(out)
     }

@@ -36,13 +36,15 @@ class TicketRuns(test_stage.StageBase):
             "phases": [{"id": "grill", "state": "done"}, {"id": "plan", "state": "current"}]
             + [{"id": p, "state": "pending"} for p in ("build", "deploy", "verify", "review", "retro")],
             "approvals": [{"checkpoint": "plan"}], "next": [{"action": "continue", "phase": "plan"}],
+            "settings": "not recorded", "startCommit": "not recorded", "endCommit": "not recorded",
             "records": {"handoff": path + "-handoff.md", "frictionLog": path + ".md"}})
         self.assertEqual(self.show(), (
             "Run 7: plan phase (stage A), no branch recorded yet, autonomy level 0\n"
             "Host: claude\n\nPhases:\n  [done] grill\n  [current] plan\n  [pending] build\n  [pending] deploy\n"
             "  [pending] verify\n  [pending] review\n  [pending] retro\n\n"
             "Next: carry on with the plan phase, which ends at the plan checkpoint, for the developer's approval\n\n"
-            f"Records: {path}-handoff.md, friction log {path}.md\n"))
+            f"Records: {path}-handoff.md, friction log {path}.md\n"
+            "Settings used: not recorded\nStart commit: not recorded\nEnd commit: not recorded\n"))
 
     def test_a_stage_that_is_over_needs_a_fresh_session_for_the_phase_stage_py_names(self):
         self.to_build()

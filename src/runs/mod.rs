@@ -9,6 +9,7 @@ pub use session::{edit_marker, marker_folder};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
+use std::time::SystemTime;
 pub use store::{lock, replace, Locked};
 
 const FORMAT: u64 = 1;
@@ -149,6 +150,41 @@ fn read(runs: &Path, name: &str, kind: Kind) -> Result<Option<Value>, String> {
 
 fn missing(runs: &Path, name: &str) -> String {
     format!("no run {name} in {}", runs.display())
+}
+
+pub struct Listed {
+    pub name: String,
+    pub kind: Kind,
+    changed: SystemTime,
+}
+
+fn listed(file: &fs::DirEntry) -> Option<Listed> {
+    let file_name = file.file_name().into_string().ok()?;
+    [Kind::Spec, Kind::Ticket].into_iter().find_map(|kind| {
+        let name = file_name.strip_suffix(&kind.file(""))?;
+        check_name(name).ok()?;
+        let changed = file.metadata().and_then(|m| m.modified());
+        Some(Listed {
+            name: name.to_string(),
+            kind,
+            changed: changed.unwrap_or(SystemTime::UNIX_EPOCH),
+        })
+    })
+}
+
+pub fn list(runs: &Path) -> Result<Vec<Listed>, String> {
+    let failed = |e| format!("can't read {}: {e}", runs.display());
+    let files = match fs::read_dir(runs) {
+        Ok(files) => files,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(failed(e)),
+    };
+    let mut found = Vec::new();
+    for file in files {
+        found.extend(listed(&file.map_err(failed)?));
+    }
+    found.sort_by(|a, b| b.changed.cmp(&a.changed).then_with(|| a.name.cmp(&b.name)));
+    Ok(found)
 }
 
 pub fn spec(runs: &Path, name: &str) -> Result<Value, String> {

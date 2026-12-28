@@ -78,7 +78,9 @@ class Scheduling(Installed):
             with self.subTest(name):
                 command, run = name.removesuffix(".txt").split("-")
                 flags = ["--spec"] if command == "status" else []
-                self.assertEqual(self.jig_ok(command, run, *flags), self.recorded(f"printed/{name}"))
+                based = "0" * 40
+                new = f"Settings used: not recorded\nStart commit: {based}\nEnd commit: not recorded\n" if flags else ""
+                self.assertEqual(self.jig_ok(command, run, *flags), self.recorded(f"printed/{name}") + new)
 
     def test_next_names_the_step_that_is_really_next(self):
         bench.setup_repo(self.root)

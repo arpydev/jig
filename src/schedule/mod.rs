@@ -114,7 +114,7 @@ pub fn stage_a_over(tickets: &Map<String, Value>) -> bool {
         .all(|(id, t)| ["merged", "blocked"].contains(&status(t)) || stuck.contains(id))
 }
 
-fn next_step(state: &Value, after: &str) -> Option<&'static str> {
+pub fn next_step(state: &Value, after: &str) -> Option<&'static str> {
     let left = STEPS.iter().skip_while(|(k, _)| *k != after).skip(1);
     left.map(|(k, _)| *k)
         .find(|k| state["steps"][*k]["state"].as_str().unwrap_or("pending") == "pending")
