@@ -715,9 +715,8 @@ def main(argv):
 def lock_files(run, cmd):
     """The locks a command holds: the run's, after those of the worktrees it changes, which `jig checks`
     and `jig merge` hold while checks run there. Always in that order, or the two could wait for each other."""
-    places = []
-    if cmd == "cleanup":
-        places = ["integration"] + [re.sub(r"[^A-Za-z0-9._-]", "-", tid) for tid in run.load()["tickets"]]
+    tickets = run.load()["tickets"] if cmd == "cleanup" else []
+    places = ["integration", *(re.sub(r"[^A-Za-z0-9._-]", "-", t) for t in tickets)] if cmd == "cleanup" else []
     return [f"checks-{place}.lock" for place in dict.fromkeys(places)] + ["state.lock"]
 
 
@@ -756,6 +755,7 @@ def dispatch(run, args):
         print(f"logged in {run.file('decisions.md')}")
     elif args.cmd == "done":
         cmd_step(run, args.step, "done", None)
+        jig.copy_events(run.repo, run.session, run.spec)
     elif args.cmd == "skip":
         cmd_step(run, args.step, "skipped", args.reason)
     elif args.cmd == "note":

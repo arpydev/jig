@@ -2,6 +2,7 @@ mod brief;
 mod claim;
 mod cli;
 mod doctor;
+mod events;
 mod gate;
 mod grill;
 mod guard;
@@ -43,6 +44,7 @@ const COMMANDS: &[cli::Command] = &[
     transition::TRIAGE,
     hosts::ADVANCE,
     hosts::FREE,
+    hosts::EVENTS,
     brief::COMMAND,
     hosts::GUARD,
 ];

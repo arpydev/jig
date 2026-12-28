@@ -22,6 +22,10 @@ _Avoid_: issue (a tracker ticket), defect
 The saved answer to each finding of a run's review: `fixed` or `left`. A finding is left unless it was fixed, and one that breaks a criterion can be left only on the developer's own words.
 _Avoid_: verdicts, dismissal
 
+**Saved event**
+One thing a session of a run did, copied from its host's transcript into the run: a `message`, an `action`, its `result`, `finished`, `failed` or a `gap` for what couldn't be read.
+_Avoid_: log entry, trace, stats (the counts a stage end saves)
+
 **Skill overlap**
 Two skills that would trigger on the same request, or that do the same job. Found so that one can be merged into the other or removed.
 _Avoid_: duplicate (a pack skill that reuses a core skill's name)

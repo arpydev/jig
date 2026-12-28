@@ -1,11 +1,14 @@
+mod events;
 mod guard;
 mod reading;
 mod rows;
 
+use crate::events::Batch;
 use crate::launch::{Action, Event, Host, Launch, Mode, Reader};
 use crate::repo::quote;
 use serde_json::{json, Value};
 use std::fs;
+use std::path::PathBuf;
 use std::process::Command;
 
 const UNATTENDED: [&str; 6] = [
@@ -22,6 +25,10 @@ pub const SKILLS: (&str, &str) = ("claude", "needed to run Jig's skills in Claud
 pub struct Claude;
 
 pub use guard::GUARDED;
+
+fn projects() -> PathBuf {
+    super::home("CLAUDE_CONFIG_DIR", ".claude").join("projects")
+}
 
 fn command(launch: &Launch) -> Command {
     let mut command = Command::new("claude");
@@ -121,9 +128,8 @@ impl Host for Claude {
     }
 
     fn sessions(&self, launch: &Launch) -> Result<Vec<String>, String> {
-        let projects = super::home("CLAUDE_CONFIG_DIR", ".claude").join("projects");
         let file = format!("{}.jsonl", launch.id);
-        let saved = fs::read_dir(projects)
+        let saved = fs::read_dir(projects())
             .into_iter()
             .flatten()
             .flatten()
@@ -133,5 +139,9 @@ impl Host for Claude {
 
     fn reader(&self) -> Reader {
         Box::new(read)
+    }
+
+    fn events(&self, session: &str, position: &dyn Fn(&str) -> u64) -> Vec<Batch> {
+        events::read(&projects(), session, position)
     }
 }

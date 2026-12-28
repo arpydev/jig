@@ -1,3 +1,4 @@
+use crate::events::Batch;
 use crate::launch::{Action, Event, Host, Launch, Mode, Reader};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -144,5 +145,10 @@ impl Host for Codex {
     fn reader(&self) -> Reader {
         let mut stream = Stream::default();
         Box::new(move |line| stream.read(line).into_iter().collect())
+    }
+
+    fn events(&self, session: &str, _: &dyn Fn(&str) -> u64) -> Vec<Batch> {
+        let reason = "Codex transcripts aren't read yet";
+        vec![Batch::unreadable(session, None, reason)]
     }
 }

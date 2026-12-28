@@ -46,6 +46,7 @@ pub fn free(rules: &HostRules, cwd: &Path, args: &[String]) -> Outcome {
     drop(held);
     say(&said)?;
     python(cwd, &["stats", &state_file.to_string_lossy(), &session]);
+    (rules.stage_ended)(&runs, ticket);
     Ok(String::new())
 }
 

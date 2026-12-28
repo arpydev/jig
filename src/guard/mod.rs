@@ -10,6 +10,7 @@ mod python;
 mod run;
 mod stage;
 
+pub use log::now;
 pub use marker::typed;
 
 use crate::cli::{Failure, Outcome};

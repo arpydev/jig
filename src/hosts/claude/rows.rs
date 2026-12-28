@@ -106,7 +106,7 @@ fn prompt_of(row: &Value, at: u64) -> Option<Prompt> {
     })
 }
 
-fn added(path: &Path, after: u64) -> std::io::Result<Vec<u8>> {
+pub(super) fn added(path: &Path, after: u64) -> std::io::Result<Vec<u8>> {
     let mut file = File::open(path)?;
     if file.metadata()?.len() < after {
         return Err(std::io::ErrorKind::UnexpectedEof.into());
