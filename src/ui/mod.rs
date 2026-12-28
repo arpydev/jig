@@ -30,6 +30,7 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
             .to_string_lossy()
             .into(),
     );
+    stop_when_a_server_thread_dies();
     let server = Server::http("127.0.0.1:0").map_err(|e| format!("can't listen: {e}"))?;
     let port = server
         .server_addr()
@@ -44,7 +45,6 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
     );
     say(&format!("jig ui: {link}\n{}", site.note()))?;
     open(&link);
-    stop_when_a_server_thread_dies();
     loop {
         let request = server
             .recv()
