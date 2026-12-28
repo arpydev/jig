@@ -136,6 +136,46 @@ export function differences(graph) {
     .map(([kind, item]) => ({ mark: item.mark, text: `${item.mark} ${describe(graph, kind, item)}` }));
 }
 
+export const escape = (/** @type {unknown} */ s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/**
+ * @param {Kind} kind
+ * @param {Item} item
+ */
+export function changeName(kind, item) {
+  return "from" in item ? `dependency ${edgeKey(item)}` : `${kind === "node" ? "module" : kind} ${item.id}`;
+}
+
+/** @typedef {{ word: "missing" | "extra", mark: Mark, kind: Kind, id: string, item: Item }} Finding */
+
+/**
+ * @param {Graph} plan
+ * @param {Graph} proof
+ */
+export function unmet(plan, proof) {
+  /** @type {Finding[]} */
+  const found = [];
+  for (const [kind, key, idOf] of SECTIONS.slice(1)) {
+    for (const [id, before, item] of pair(plan, proof, key, idOf)) {
+      const wanted = before?.mark ?? "unchanged";
+      const got = item?.mark ?? "unchanged";
+      if (wanted === got) continue;
+      if (before && wanted !== "unchanged") found.push({ word: "missing", mark: wanted, kind, id, item: item ?? before });
+      if (item && got !== "unchanged") found.push({ word: "extra", mark: got, kind, id, item });
+    }
+  }
+  return found;
+}
+
+/** @param {string} path */
+export function factsOf(path) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return {};
+  }
+}
+
 /** @param {() => Promise<void>} main */
 export function runCli(main) {
   main().catch((e) => {
