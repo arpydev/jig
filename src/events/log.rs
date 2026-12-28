@@ -94,11 +94,11 @@ impl Log {
         Ok(names)
     }
 
-    pub fn of_session(&self, session: &str) -> Result<Vec<Value>, String> {
+    pub fn of_session(&self, session: &str) -> Result<Option<Vec<Value>>, String> {
         if !self.sessions()?.iter().any(|saved| saved == session) {
-            return Ok(Vec::new());
+            return Ok(None);
         }
-        rows(&self.file(session))
+        rows(&self.file(session)).map(Some)
     }
 
     pub fn events(&self) -> Result<Vec<Value>, String> {

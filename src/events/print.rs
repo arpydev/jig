@@ -59,7 +59,7 @@ fn joined(state: &Value) -> impl Iterator<Item = &str> {
 
 fn of_run(log: &Log, state: &Value) -> Result<Vec<Value>, String> {
     for session in joined(state) {
-        note_if_empty(session, &log.of_session(session)?);
+        note_if_empty(session, &log.of_session(session)?.unwrap_or_default());
     }
     let mut events = log.events()?;
     events.sort_by(|a, b| moment(a).cmp(moment(b)));
@@ -82,10 +82,11 @@ pub fn print(roster: &Hosts, runs: &Path, run: &str, args: &[String]) -> Outcome
     let Some(session) = ask.session else {
         return Ok(text(&of_run(&log, &state)?));
     };
-    let mut events = log.of_session(session)?;
-    if events.is_empty() && !joined(&state).any(|known| known == session) {
+    let saved = log.of_session(session)?;
+    if saved.is_none() && !joined(&state).any(|known| known == session) {
         return Err(format!("no session {session} in run {run}").into());
     }
+    let mut events = saved.unwrap_or_default();
     note_if_empty(session, &events);
     let mut printed = place_after(&events, ask.after).ok_or_else(|| {
         let after = ask.after.unwrap_or_default();
@@ -98,6 +99,8 @@ pub fn print(roster: &Hosts, runs: &Path, run: &str, args: &[String]) -> Outcome
         }
         printed = events.len();
         sleep(POLL);
-        events = caught_up(roster, runs, run)?.of_session(session)?;
+        events = caught_up(roster, runs, run)?
+            .of_session(session)?
+            .unwrap_or_default();
     }
 }

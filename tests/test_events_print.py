@@ -89,6 +89,8 @@ class Missing(Printing):
         events, notes = self.printed()
         self.assertEqual(([e["id"] for e in events], notes), (["a1:0"], "session s2 has no saved events\n"))
         self.assertEqual(self.printed("--session", "s2"), ([], "session s2 has no saved events\n"))
+        self.transcript("s1/subagents/agent-x")
+        self.assertEqual(self.printed("--session", "agent-x"), ([], "session agent-x has no saved events\n"))
 
     def test_a_session_an_event_or_a_run_it_does_not_know_is_refused(self):
         self.transcript("s1", said("a1", 1))
