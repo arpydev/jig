@@ -1,6 +1,5 @@
 use super::asked::{Move, NOT_SIGNED_OFF, NO_PR, SKIP_DIAGRAM};
 use super::Step;
-use crate::cli::VERSION;
 use crate::repo::{quote, SKILLS_BESIDE_THE_CALLER};
 use crate::runs::place_of;
 use crate::transition::{diagram, git, published_pr, pull_request, triage};
@@ -22,18 +21,6 @@ fn linked_worktree(cwd: &Path, main: &Path) -> Option<(String, String)> {
     }
     let branch = git(cwd, &["rev-parse", "--abbrev-ref", "HEAD"]).ok()?;
     Some((branch, top.to_string_lossy().into_owned()))
-}
-
-pub fn note_version(state: &mut Value, phase: &str) {
-    let Some(versions) = state.get_mut("jigVersions").and_then(Value::as_array_mut) else {
-        return;
-    };
-    if versions
-        .last()
-        .is_none_or(|last| last["version"] != VERSION)
-    {
-        versions.push(json!({"version": VERSION, "phase": phase}));
-    }
 }
 
 pub fn uncommitted(state: &Value) -> Result<(), String> {
