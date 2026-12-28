@@ -9,7 +9,7 @@ use crate::cli::{Command, Failure, Outcome};
 use crate::repo::Settings;
 use crate::runs::{self, Kind};
 use crate::schedule;
-pub use list::{listing, COMMAND as RUNS};
+pub use list::{listing, run_state, COMMAND as RUNS};
 use serde_json::{Map, Value};
 pub use sessions::{tree, Node};
 use std::fmt::Write as _;

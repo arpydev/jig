@@ -100,11 +100,11 @@ fn wait(nodes: &mut [Node]) {
     }
 }
 
-pub fn tree(log: &Log, kind: Kind, saved: &Value) -> Result<Vec<Node>, String> {
+pub fn tree(log: &Log, kind: Kind, saved: &Value, state: &str) -> Result<Vec<Node>, String> {
     let members = log.members()?;
     let live = live(kind, saved);
     let mut nodes = joined(saved, &live, &members);
-    if state::of(kind, saved, false) == WAITING {
+    if state == WAITING {
         wait(&mut nodes);
     }
     add_subagents(&mut nodes, &live, &members);
@@ -118,10 +118,7 @@ pub fn counts(log: &Log, kind: Kind, saved: &Value, state: &str) -> Result<Value
     if live(kind, saved).is_empty() {
         return Ok(json!({"working": 0, "waiting": 0}));
     }
-    let mut nodes = tree(log, kind, saved)?;
-    if state == WAITING {
-        wait(&mut nodes);
-    }
+    let nodes = tree(log, kind, saved, state)?;
     let count = |state| nodes.iter().filter(|node| node.state == state).count();
     Ok(json!({"working": count(WORKING), "waiting": count(WAITING)}))
 }

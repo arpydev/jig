@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_runs import ticket  # noqa: E402
+from test_runs import STEPS, spec, ticket  # noqa: E402
 import test_ui_runs  # noqa: E402
 from test_status import Repo, setUpModule  # noqa: E402, F401
 
@@ -105,6 +105,12 @@ class Sessions(Repo):
         counted = {run["run"]: run["sessions"] for run in self.read("runs.json")["runs"]}
         self.assertEqual(counted["7"], {"working": 1, "waiting": 1})
         self.assertEqual(sorted(self.states().values()), ["in-session", "waiting"])
+
+    def test_a_spec_run_waiting_for_a_yes_shows_its_session_as_waiting(self):
+        self.set_level(0)
+        self.save("7-state.json", dict(spec("merged", done=STEPS[1:5]), sessions=["s1"]))
+        self.events("s1", SAID)
+        self.assertEqual(self.states(), {"s1": "waiting"})
 
     def test_a_row_added_to_a_transcript_shows_on_the_next_read(self):
         folder = os.path.join(self.home, "projects", "shop")

@@ -3,13 +3,14 @@ use crate::events::{self, Log};
 use crate::launch::Hosts;
 use crate::repo::Settings;
 use crate::runs::{self, Kind};
-use crate::status::{tree, Node};
+use crate::status::{run_state, tree, Node};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 struct Run {
     kind: Kind,
     saved: Value,
+    state: &'static str,
     log: Log,
 }
 
@@ -22,7 +23,13 @@ fn caught_up(roster: &Hosts, checkout: &Path, run: &str) -> Result<Run, String> 
     let (kind, saved) = runs::find(&runs, run)?;
     events::copy(roster, &runs, run);
     let log = Log::open(&runs, run);
-    Ok(Run { kind, saved, log })
+    let (state, _) = run_state(checkout, run, kind, &saved)?;
+    Ok(Run {
+        kind,
+        saved,
+        state,
+        log,
+    })
 }
 
 fn context(saved: &Value, node: &str, root: &str) -> Value {
@@ -71,7 +78,7 @@ fn shown(run: &Run, nodes: &[Node], node: &Node) -> Result<Value, String> {
 }
 
 fn listed(run: &Run) -> Result<Value, String> {
-    let nodes = tree(&run.log, run.kind, &run.saved)?;
+    let nodes = tree(&run.log, run.kind, &run.saved, run.state)?;
     let sessions = nodes.iter().map(|node| shown(run, &nodes, node));
     let sessions: Vec<Value> = sessions.collect::<Result<_, _>>()?;
     Ok(json!({ "sessions": sessions }))
@@ -89,7 +96,7 @@ pub fn sessions(roster: &Hosts, checkout: &Path, run: &str) -> Reply {
 }
 
 fn conversation(run: &Run, session: &str) -> Result<Value, String> {
-    let nodes = tree(&run.log, run.kind, &run.saved)?;
+    let nodes = tree(&run.log, run.kind, &run.saved, run.state)?;
     if !nodes.iter().any(|node| node.session == session) {
         return Err(format!("no session {session} in this run"));
     }
