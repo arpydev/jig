@@ -1,4 +1,5 @@
-use super::{roadmap, runs};
+use super::{conversation, roadmap, runs};
+use crate::launch::Hosts;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
@@ -102,15 +103,17 @@ pub struct Site {
     project: String,
     checkout: PathBuf,
     files: Files,
+    roster: &'static Hosts,
 }
 
 impl Site {
-    pub fn new(checkout: PathBuf) -> Site {
+    pub fn new(checkout: PathBuf, roster: &'static Hosts) -> Site {
         let name = checkout.file_name().unwrap_or_default();
         Site {
             project: name.to_string_lossy().into(),
             checkout,
             files: page::FILES,
+            roster,
         }
     }
 
@@ -126,7 +129,26 @@ impl Site {
         match address.split_once('/') {
             None if !address.is_empty() => self.shell(),
             Some((run, "status.json")) => runs::one(&self.checkout, &decoded(run)),
-            _ => missing(),
+            Some((run, "sessions.json")) => {
+                conversation::sessions(self.roster, &self.checkout, &decoded(run))
+            }
+            Some((run, rest)) => match rest.strip_prefix("sessions/") {
+                Some(session) => self.session_page(&decoded(run), session),
+                None => missing(),
+            },
+            None => missing(),
+        }
+    }
+
+    fn session_page(&self, run: &str, address: &str) -> Reply {
+        if address.is_empty() || address.contains('/') {
+            return missing();
+        }
+        match address.strip_suffix(".json") {
+            Some(session) => {
+                conversation::session(self.roster, &self.checkout, run, &decoded(session))
+            }
+            None => self.shell(),
         }
     }
 
@@ -212,6 +234,7 @@ mod tests {
         Site {
             project: "shop".to_string(),
             checkout: PathBuf::new(),
+            roster: &[],
             files,
         }
     }

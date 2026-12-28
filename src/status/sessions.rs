@@ -1,11 +1,21 @@
-use super::state::{live_sessions, UNKNOWN};
+use super::state::{self, live_sessions, UNKNOWN};
 use crate::events::{Log, Member};
 use crate::runs::Kind;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
-fn live<'a>(kind: Kind, saved: &'a Value, state: &str) -> Vec<&'a str> {
-    if state == "finished" {
+const WORKING: &str = "in-session";
+const WAITING: &str = "waiting";
+const FINISHED: &str = "finished";
+
+pub struct Node {
+    pub session: String,
+    pub parent: Option<String>,
+    pub state: &'static str,
+}
+
+fn live(kind: Kind, saved: &Value) -> Vec<&str> {
+    if state::finished_at(saved).is_some() {
         return Vec::new();
     }
     match kind {
@@ -17,30 +27,88 @@ fn live<'a>(kind: Kind, saved: &'a Value, state: &str) -> Vec<&'a str> {
     }
 }
 
-fn working_under(live: &[&str], members: &[Member]) -> usize {
-    let mut seen: HashSet<&str> = live.iter().copied().collect();
-    let mut parents = live.to_vec();
-    let mut working = 0;
-    while let Some(parent) = parents.pop() {
+fn names<'a>(saved: &'a Value, key: &str) -> Vec<&'a str> {
+    let all = saved[key].as_array().into_iter().flatten();
+    all.filter_map(Value::as_str).collect()
+}
+
+fn of_member(member: Option<&Member>) -> &'static str {
+    let waits = member.is_some_and(|member| member.ended || member.asking);
+    if waits {
+        WAITING
+    } else {
+        WORKING
+    }
+}
+
+fn joined(saved: &Value, live: &[&str], members: &[Member]) -> Vec<Node> {
+    let sessions = names(saved, "sessions");
+    let helpers = names(saved, "helpers");
+    let node = |(at, session): (usize, &&str)| {
+        let member = members.iter().find(|member| member.session == *session);
+        let starter = member.and_then(|member| member.started_by.as_deref());
+        let parent =
+            starter.filter(|starter| helpers.contains(session) && sessions[..at].contains(starter));
+        let state = if live.contains(session) {
+            of_member(member)
+        } else {
+            FINISHED
+        };
+        Node {
+            session: (*session).to_string(),
+            parent: parent.map(str::to_string),
+            state,
+        }
+    };
+    sessions.iter().enumerate().map(node).collect()
+}
+
+fn subagent(member: &Member, parent: &str, working: bool) -> Node {
+    Node {
+        session: member.session.clone(),
+        parent: Some(parent.to_string()),
+        state: if working && !member.ended {
+            WORKING
+        } else {
+            FINISHED
+        },
+    }
+}
+
+fn add_subagents(nodes: &mut Vec<Node>, live: &[&str], members: &[Member]) {
+    let mut seen: HashSet<String> = nodes.iter().map(|node| node.session.clone()).collect();
+    let mut parents: Vec<(String, bool)> = nodes
+        .iter()
+        .map(|node| (node.session.clone(), live.contains(&node.session.as_str())))
+        .collect();
+    let mut next = 0;
+    while let Some((parent, working)) = parents.get(next).cloned() {
+        next += 1;
         for member in members {
-            if member.parent.as_deref() == Some(parent) && seen.insert(&member.session) {
-                working += usize::from(!member.ended);
-                parents.push(&member.session);
+            if member.parent.as_deref() == Some(&parent) && seen.insert(member.session.clone()) {
+                nodes.push(subagent(member, &parent, working));
+                parents.push((member.session.clone(), working));
             }
         }
     }
-    working
+}
+
+pub fn tree(log: &Log, kind: Kind, saved: &Value) -> Result<Vec<Node>, String> {
+    let members = log.members()?;
+    let live = live(kind, saved);
+    let mut nodes = joined(saved, &live, &members);
+    add_subagents(&mut nodes, &live, &members);
+    Ok(nodes)
 }
 
 pub fn counts(log: &Log, kind: Kind, saved: &Value, state: &str) -> Result<Value, String> {
     if state == UNKNOWN {
         return Ok(Value::Null);
     }
-    let live = live(kind, saved, state);
-    if live.is_empty() {
+    if live(kind, saved).is_empty() {
         return Ok(json!({"working": 0, "waiting": 0}));
     }
-    let under = working_under(&live, &log.members()?);
-    let waiting = if state == "waiting" { live.len() } else { 0 };
-    Ok(json!({"working": live.len() - waiting + under, "waiting": waiting}))
+    let nodes = tree(log, kind, saved)?;
+    let count = |state| nodes.iter().filter(|node| node.state == state).count();
+    Ok(json!({"working": count(WORKING), "waiting": count(WAITING)}))
 }

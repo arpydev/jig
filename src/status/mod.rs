@@ -11,6 +11,7 @@ use crate::runs::{self, Kind};
 use crate::schedule;
 pub use list::{listing, COMMAND as RUNS};
 use serde_json::{Map, Value};
+pub use sessions::{tree, Node};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 pub use ticket::checkpoint_after;

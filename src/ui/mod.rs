@@ -1,10 +1,12 @@
 mod checks;
+mod conversation;
 mod roadmap;
 mod routes;
 mod runs;
 mod server;
 
-use crate::cli::{say, Command, Failure, Outcome};
+use crate::cli::{say, Failure, Outcome};
+use crate::launch::Hosts;
 use crate::repo;
 use checks::Gate;
 use routes::{Reply, Site};
@@ -15,20 +17,16 @@ use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Mutex, PoisonError};
 
-pub const COMMAND: Command = Command {
-    name: "ui",
-    args: "",
-    about: "Serves the project's page to this machine only, until you stop it with Ctrl-C.",
-    run,
-};
+pub const ABOUT: &str =
+    "Serves the project's page to this machine only, until you stop it with Ctrl-C.";
 
-fn run(cwd: &Path, args: &[String]) -> Outcome {
+pub fn run(roster: &'static Hosts, cwd: &Path, args: &[String]) -> Outcome {
     if !args.is_empty() {
         return Err(Failure::Usage);
     }
     let main = repo::main_checkout(cwd)
         .ok_or_else(|| format!("not a git repository: {}", cwd.display()))?;
-    let site = Site::new(main);
+    let site = Site::new(main, roster);
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("can't listen: {e}"))?;
     let port = listener
         .local_addr()

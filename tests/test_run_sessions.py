@@ -44,7 +44,7 @@ class Sessions(Repo):
         self.deep("4", [], [])
         self.save("5-state.json", spec("running"))
         self.deep("5", [], ["finished"])
-        self.assertEqual(self.counted(), {"1": (3, 0), "2": (2, 0), "3": (0, 1), "4": (0, 0), "5": (2, 0)})
+        self.assertEqual(self.counted(), {"1": (2, 1), "2": (1, 1), "3": (0, 1), "4": (0, 0), "5": (1, 1)})
 
     def test_only_what_the_live_session_started_counts(self):
         self.save("1-implement.json", ticket(sessions=["s0", "s1"], ended_sessions=["s0"]))
@@ -60,7 +60,7 @@ class Sessions(Repo):
         self.deep("1", ["finished"], ["finished"])
         with open(os.path.join(self.runs, "1-events", "agent-b.jsonl"), "a") as f:
             f.write('{"event": "mess')
-        self.assertEqual(self.counted(), {"1": (1, 0)})
+        self.assertEqual(self.counted(), {"1": (0, 1)})
 
     def test_a_run_in_an_unknown_state_or_unreadable_has_no_count(self):
         self.save("1-implement.json", ticket(owner=None))

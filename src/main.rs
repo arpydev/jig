@@ -48,7 +48,7 @@ const COMMANDS: &[cli::Command] = &[
     hosts::EVENTS,
     brief::COMMAND,
     hosts::GUARD,
-    ui::COMMAND,
+    hosts::UI,
 ];
 
 fn main() -> std::process::ExitCode {

@@ -84,6 +84,14 @@ def adopt(owner, here, repo):
 
 
 
+def join_place(state, repo, took, session, new, live):
+    """note_place for a `start`, also noting a helper: a new session beside one that still holds the run."""
+    taken = note_place(state, repo, took, session, adopt_ok=new, live=live)
+    if new and live and not took and not taken:
+        state.setdefault("helpers", []).append(session)
+    return taken
+
+
 def _take_over(state, sessions):
     """End each session that stopped without ending, and remember it as taken over."""
     for key in ("ended_sessions", "taken_over") if sessions else ():
