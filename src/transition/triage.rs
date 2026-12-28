@@ -1,10 +1,11 @@
+mod body;
 mod report;
+mod why;
 
 use crate::cli::{Command, Failure, Outcome};
 use crate::guard::typed;
 use crate::repo::Settings;
 use crate::runs::{calling_session, ticket as read_ticket, Locked};
-use regex::Regex;
 use report::Finding;
 use report::Report;
 use serde_json::{json, Value};
@@ -12,7 +13,6 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::LazyLock;
 use std::time::SystemTime;
 
 pub const COMMAND: Command = Command {
@@ -25,9 +25,6 @@ pub const COMMAND: Command = Command {
 const AGAIN: &str = "ask that reviewer to write its report again";
 const NO_REVIEW: &str = "no-review";
 const UNSAVED: &str = "no saved review";
-
-static LISTED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^- Leaves \**[SC]\d+\**\s*\[(?i:criteri(?:on|a)) ").unwrap());
 
 pub fn answers(name: &str) -> bool {
     name == NO_REVIEW
@@ -93,7 +90,7 @@ fn leaves(finding: &Finding, why: &str) -> String {
         .strip_prefix("- ")
         .or_else(|| first.strip_prefix("* "));
     let first = unmarked.unwrap_or(first);
-    format!("- Leaves {first} Reason: {why}")
+    format!("- Leaves {first} Reason: {why}").replace('<', "&lt;")
 }
 
 #[derive(Default)]
@@ -121,7 +118,7 @@ impl Checked {
             return;
         }
         for row in rows.iter().filter(|row| !is(row, "fixed")) {
-            if row.why.chars().any(char::is_alphanumeric) {
+            if why::usable(row.why) {
                 self.lines.push(leaves(finding, row.why));
             } else {
                 let says = format!("{id} is left, and it breaks an acceptance criterion: fix it, or give the reason in its row's Why column");
@@ -228,28 +225,32 @@ fn body_file(ticket: &str) -> String {
     format!("{ticket}-pr-body.md")
 }
 
-fn in_body(runs: &Path, ticket: &str, lines: &[String]) -> Result<(), String> {
-    let file = body_file(ticket);
-    let body = saved(&runs.join(&file))?.unwrap_or_default();
-    let has = |line: &String| body.lines().any(|own| own.trim_end() == line.as_str());
-    if lines.iter().all(has) {
-        return Ok(());
-    }
-    Err(format!(
-        "{file} doesn't list every left finding that breaks a criterion. Run `~/.jig/bin/jig triage {ticket}` to add the lines."
-    ))
+pub(crate) use body::contains as body_contains;
+
+pub fn disclosures(runs: &Path, ticket: &str) -> Result<Vec<String>, String> {
+    Ok(check(runs, ticket)?.1.lines)
 }
 
-pub fn require(runs: &Path, ticket: &str, state: &Value) -> Result<(), String> {
+pub fn require(runs: &Path, ticket: &str, state: &Value) -> Result<Vec<String>, String> {
     let (_, checked) = check(runs, ticket)?;
     let open = outstanding(&checked.problems, &state["left"]);
-    if open.is_empty() {
-        return in_body(runs, ticket, &checked.lines);
+    if !open.is_empty() {
+        return Err(format!(
+            "{}\nRun `~/.jig/bin/jig triage {ticket}` once it is put right.",
+            listed(&open)
+        ));
     }
-    Err(format!(
-        "{}\nRun `~/.jig/bin/jig triage {ticket}` once it is put right.",
-        listed(&open)
-    ))
+    if checked.lines.is_empty() {
+        return Ok(checked.lines);
+    }
+    let file = body_file(ticket);
+    let text = saved(&runs.join(&file))?.unwrap_or_default();
+    if !body_contains(&text, &checked.lines) {
+        return Err(format!(
+            "{file} doesn't list every left finding that breaks a criterion. Run `~/.jig/bin/jig triage {ticket}` to add the lines."
+        ));
+    }
+    Ok(checked.lines)
 }
 
 fn take_words(ticket: &str, state: &mut Value, problems: &[Problem]) -> Result<(), String> {
@@ -268,21 +269,6 @@ fn take_words(ticket: &str, state: &mut Value, problems: &[Problem]) -> Result<(
         }
     }
     Ok(())
-}
-
-fn list_left(path: &Path, lines: &[String]) -> Result<(), String> {
-    let before = saved(path)?;
-    let own = before.as_deref().unwrap_or_default().lines();
-    let mut body: Vec<&str> = own.filter(|line| !LISTED.is_match(line)).collect();
-    body.extend(lines.iter().map(String::as_str));
-    let mut after = body.join("\n");
-    if !after.is_empty() {
-        after.push('\n');
-    }
-    if after == before.unwrap_or_default() {
-        return Ok(());
-    }
-    fs::write(path, after).map_err(|e| format!("can't write {}: {e}", path.display()))
 }
 
 fn passed(ticket: &str, count: usize, checked: &Checked, state: &Value) -> String {
@@ -321,6 +307,6 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
     if !open.is_empty() {
         return Err(listed(&open).into());
     }
-    list_left(&runs.join(body_file(ticket)), &checked.lines)?;
+    body::update(&runs.join(body_file(ticket)), &checked.lines)?;
     Ok(passed(ticket, count, &checked, &held.state))
 }

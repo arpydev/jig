@@ -2,7 +2,7 @@ use super::asked::{Move, NOT_SIGNED_OFF, NO_PR, SKIP_DIAGRAM};
 use super::Step;
 use crate::repo::{quote, SKILLS_BESIDE_THE_CALLER};
 use crate::runs::place_of;
-use crate::transition::{diagram, git, pull_request, triage};
+use crate::transition::{diagram, git, published_pr, pull_request, triage};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
@@ -81,9 +81,13 @@ impl Step<'_> {
             bends.extend(self.diagram()?);
         }
         if phase == "retro" && state["phase"] != "retro" {
-            bends.extend(self.pull_request()?);
+            let no_pr = self.pull_request()?;
             bends.extend(self.signed_off()?);
-            triage::require(self.runs, ticket, state)?;
+            let lines = triage::require(self.runs, ticket, state)?;
+            if no_pr.is_none() && !lines.is_empty() {
+                self.check_pr_description(&lines)?;
+            }
+            bends.extend(no_pr);
         }
         Ok(bends)
     }
@@ -111,6 +115,17 @@ impl Step<'_> {
         bent(self.asked, NO_PR, "retro-needs-pr", what).map(Some).ok_or_else(|| {
             format!("the retro runs after sign-off, and this branch has no open pull request ({found}). Open the PR first (`gate outward`), or, when the run has no PR (the developer said so), rerun with --no-pr \"<reason>\" (logged).")
         })
+    }
+
+    fn check_pr_description(&self, lines: &[String]) -> Result<(), String> {
+        let pr = published_pr(self.cwd, &self.asked.ticket, None)?
+            .filter(|pr| matches!(pr.state.as_str(), "OPEN" | "MERGED"))
+            .ok_or("couldn't confirm the pull request description")?;
+        if triage::body_contains(&pr.body, lines) {
+            return Ok(());
+        }
+        let number = pr.number;
+        Err(format!("PR #{number} is missing left findings. With the developer's approval, update its description from the triaged body before starting the retro."))
     }
 
     fn signed_off(&self) -> Result<Option<Bend>, String> {

@@ -1,7 +1,7 @@
 use super::Ticket;
 use crate::policy::asked_about;
 use crate::repo::quote;
-use crate::transition::{git, pull_request, PullRequest};
+use crate::transition::{git, published_pr, pull_request, triage, PullRequest};
 use serde_json::Value;
 use std::path::Path;
 
@@ -41,6 +41,23 @@ impl Ticket<'_> {
         quote(&body.to_string_lossy())
     }
 
+    fn description_update(&self, folder: &Path, branch: &str) -> Result<Option<String>, String> {
+        let ticket = &self.run.name;
+        let runs = self.run.workflow.settings.runs()?;
+        let lines = triage::disclosures(&runs, ticket)?;
+        if lines.is_empty() {
+            return Ok(None);
+        }
+        let pr = published_pr(folder, ticket, Some(branch))?
+            .filter(|pr| pr.state == "OPEN")
+            .ok_or("couldn't confirm the open pull request description")?;
+        Ok((!triage::body_contains(&pr.body, &lines))
+            .then(|| format!(
+                "preserve any edits from the open PR in the saved body, run `jig triage {ticket}`, and then run `gh pr edit {} --body-file {}`",
+                pr.number, self.pr_body()
+            )))
+    }
+
     fn to_send(&self, folder: &Path, branch: &str) -> Result<Vec<String>, String> {
         let found = pull_request(folder, self.run.name, Some(branch));
         let found = found.map_err(|why| unread("pull request", &why))?;
@@ -59,7 +76,9 @@ impl Ticket<'_> {
                 quote(branch)
             ));
         }
-        if !found.is_some_and(|found| found.is(&["OPEN"])) {
+        if found.is_some_and(|found| found.is(&["OPEN"])) {
+            left.extend(self.description_update(folder, branch)?);
+        } else {
             left.push(format!(
                 "`gh pr create --head {} --title '<title>' --body-file {}`",
                 quote(branch),

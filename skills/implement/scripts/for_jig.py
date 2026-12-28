@@ -9,6 +9,7 @@
 Each takes --repo <path> last.
 """
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -59,48 +60,62 @@ def gh(repo, *args):
     return "" if r.returncode else r.stdout.strip()
 
 
-def pull_request(repo, ticket, branch=None):
+def pull_request(repo, ticket, branch=None, *, details=False):
     """(state, last commit) of the pull request for a branch, by default the current one, or None. When that isn't
     open or merged, an open or merged one that holds the branch's last commit (the work moved to another branch), or
     that closes the run's GitHub issue (the checkout is back on main after the merge). Unread when gh couldn't answer
     and nothing open or merged was found."""
     unread = []
+    fields = ("--json", "state,headRefOid,number,body", "-q", "@json") if details else STATE
 
     def read(*args):
         try:
-            found = [line.split() for line in gh(repo, *args).splitlines()]
+            found = gh(repo, *args).splitlines()
         except Unread as e:
             unread.append(e)
             return []
-        return [(state, *rest, "")[:2] for state, *rest in filter(None, found)]
+        return found
 
     def closing():
         numbers = read("issue", "view", ticket, "--json", "closedByPullRequestsReferences",
                        "-q", ".closedByPullRequestsReferences[].number") if ticket.isdigit() else []
-        return [pr for number, _ in numbers for pr in read("pr", "view", number, *STATE)]
+        return [pr for number in numbers for pr in read("pr", "view", number, *fields)]
 
     def holding():
         name = ["--verify", "-q", f"refs/heads/{branch}"] if branch else ["HEAD"]
         head = subprocess.run(["git", "rev-parse", *name], cwd=repo, capture_output=True, text=True).stdout.strip()
-        each = ["--json", STATE[1], "-q", f".[] | {STATE[3]}"]
+        each = ["--json", fields[1], "-q", f".[] | {fields[3]}"]
         return read("pr", "list", "--state", "all", "--search", head, *each) if head else []
 
-    own = read("pr", "view", *([branch] if branch else []), *STATE)
+    def record(line):
+        if details:
+            return json.loads(line)
+        state, *rest = line.split()
+        return state, rest[0] if rest else ""
+
+    own = read("pr", "view", *([branch] if branch else []), *fields)
     for look in (lambda: own, holding, closing):
-        for pr in look():
-            if pr[0] in ("OPEN", "MERGED"):
+        for line in look():
+            pr = record(line)
+            state = pr["state"] if details else pr[0]
+            if state in ("OPEN", "MERGED"):
                 return pr
     if unread:
         raise unread[0]
-    return own[0] if own else None
+    return record(own[0]) if own else None
 
 
 def main(argv):
     command, *args, _, repo = argv
-    if command == "pr":
+    if command in ("pr", "pr-details"):
         try:
-            print(*(pull_request(repo, *args) or ()))
-        except Unread as e:
+            details = command == "pr-details"
+            found = pull_request(repo, *args, details=details)
+            if details:
+                print(json.dumps(found))
+            else:
+                print(*(found or ()))
+        except (Unread, ValueError, KeyError) as e:
             sys.exit(f"the pull request couldn't be read: {e}")
     elif command == "gate":
         ticket, checkpoint, what = args
