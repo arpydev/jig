@@ -309,9 +309,12 @@ class Gate(Workflows):
     def test_a_spec_run_waits_for_the_merges_and_the_pr_its_level_does_not_allow(self):
         done = ("explore", "tickets", "review", "e2e", "grade")
         merged = {"title": "One", "status": "merged", "blockedBy": []}
-        passed = dict(merged, title="Two", status="pass")
+        passed = dict(merged, title="Two", status="pass", branch="two")
+        for args in (["commit", "-q", "--allow-empty", "-m", "x"], ["branch", "two"]):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=self.root, check=True)
+        tip = subprocess.check_output(["git", "rev-parse", "two"], cwd=self.root, text=True).strip()
         self.spec_run("s1", tickets={"1": merged, "2": passed})
-        self.spec_run("s2", tickets={"1": merged, "2": dict(passed, approval={"commit": "abc", "given": True})})
+        self.spec_run("s2", tickets={"1": merged, "2": dict(passed, approval={"commit": tip, "given": True})})
         self.spec_run("s3", tickets={"1": merged}, done=done)
         self.spec_run("s4")
         self.assertEqual(self.gate("s1"), (3, "Waiting: the developer's yes to merge ticket 2.\n"))

@@ -42,6 +42,7 @@ pub struct Status {
     level: u32,
     implementers: usize,
     runs: PathBuf,
+    main: PathBuf,
 }
 
 impl Status {
@@ -60,6 +61,7 @@ impl Status {
             level: autonomy::level(&settings.run_data()?.join("grades.md"))?,
             implementers: settings.implementers(),
             runs,
+            main: settings.main,
         })
     }
 
