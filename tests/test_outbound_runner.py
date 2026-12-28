@@ -23,6 +23,15 @@ CHECKS = {
 HANG = "import subprocess, time\ndef check(text):\n    subprocess.run(['sleep', '60'])\n"
 
 
+def state_once_the_kill_lands(pid):
+    deadline = time.monotonic() + 10
+    while True:
+        state = subprocess.run(["ps", "-o", "stat=", "-p", pid], capture_output=True, text=True).stdout.strip()[:1]
+        if state in ("", "Z") or time.monotonic() > deadline:
+            return state
+        time.sleep(0.05)
+
+
 class Started(test_resolve.Project):
     def setUp(self):
         super().setUp()
@@ -93,8 +102,7 @@ class Started(test_resolve.Project):
         self.bash("git push")
         with open(os.path.join(self.checks, "f-hang.py.pid")) as f:
             child = f.read()
-        state = subprocess.run(["ps", "-o", "stat=", "-p", child], capture_output=True, text=True).stdout.strip()
-        self.assertIn(state[:1], ("", "Z"))
+        self.assertIn(state_once_the_kill_lands(child), ("", "Z"))
 
     def test_a_command_asks_when_the_checks_stop_before_saying_whether_it_writes(self):
         self.pack(**{"f-hang.py": "import time\ntime.sleep(60)\n"})
