@@ -1,25 +1,170 @@
 .roadmap {
-  max-width: 60rem;
+  max-width: 72rem;
   overflow-wrap: anywhere;
+  gap: var(--mantine-spacing-lg);
 }
 
-.section {
-  border-top: 1px solid var(--jig-line);
-  padding-top: var(--mantine-spacing-xs);
+h1:has(+ .roadmap) {
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
 }
 
-.name {
-  font-size: var(--mantine-font-size-lg);
+.next {
+  padding: var(--mantine-spacing-md) var(--mantine-spacing-lg);
+  background: var(--jig-panel);
+  border: 1px solid var(--jig-accent);
+  border-radius: var(--mantine-radius-md);
+}
+
+.next .name {
+  font-size: var(--mantine-font-size-sm);
+  color: var(--jig-accent);
+}
+
+.nextTicket {
+  margin: var(--mantine-spacing-xs) 0;
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mantine-spacing-sm) 2.5rem;
   margin: 0;
 }
 
+.figure {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  color: var(--mantine-color-dimmed);
+}
+
+.figure dd {
+  margin: 0;
+  font-size: 2.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--mantine-color-text);
+}
+
+.figure:first-child dd {
+  color: var(--jig-accent);
+}
+
+.section {
+  margin-top: var(--mantine-spacing-md);
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--mantine-spacing-sm);
+}
+
+.section > .header {
+  padding-bottom: 0.375rem;
+  border-bottom: 2px solid var(--mantine-color-text);
+}
+
+.name {
+  margin: 0;
+  font-size: 1.625rem;
+  line-height: 1.2;
+}
+
+.description {
+  flex: 1 1 16rem;
+}
+
+.progress {
+  height: 0.375rem;
+  margin-top: var(--mantine-spacing-xs);
+  overflow: hidden;
+  background: var(--jig-line);
+  border-radius: 1rem;
+}
+
+.progress > div {
+  height: 100%;
+  background: var(--jig-accent);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--mantine-spacing-md);
+}
+
 .group {
+  margin: var(--mantine-spacing-sm) 0 0.375rem;
   font-size: var(--mantine-font-size-sm);
-  margin-bottom: 0;
+  color: var(--mantine-color-dimmed);
+}
+
+.chips {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  padding: 0.5rem 0.75rem;
+  font-size: var(--mantine-font-size-sm);
+  background: var(--jig-selected);
+  border: 1px solid color-mix(in srgb, var(--jig-accent) 40%, transparent);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.chip,
+.blockers .link {
+  position: relative;
+}
+
+.chip > .link::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.waiting .chip {
+  background: var(--jig-state-waiting-fill);
+  border-color: color-mix(in srgb, var(--jig-state-waiting) 40%, transparent);
+}
+
+.blockers {
+  font-size: var(--mantine-font-size-xs);
+  color: var(--jig-state-waiting);
+}
+
+.finished {
+  margin-top: var(--mantine-spacing-sm);
+}
+
+.finished .chips {
+  margin-top: var(--mantine-spacing-xs);
+}
+
+.finished .chip {
+  color: var(--mantine-color-dimmed);
+  background: none;
+  border: 1px dashed var(--jig-field-line);
 }
 
 .link {
-  color: var(--jig-accent);
+  color: inherit;
+  text-decoration: none;
+}
+
+.blockers .link,
+.link:hover {
+  text-decoration: underline;
 }
 
 .link:focus-visible,
@@ -29,5 +174,7 @@
 }
 
 .summary {
+  width: fit-content;
+  color: var(--mantine-color-dimmed);
   cursor: pointer;
 }

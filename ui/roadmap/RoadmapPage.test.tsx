@@ -40,11 +40,36 @@ describe('roadmap page', () => {
     const release = screen.getByRole('region', { name: '2.1' });
     expect(release.textContent).toContain('The page');
     expect(release.textContent).toContain('1 done, 2 left');
-    expect(release.textContent).toContain('#3 Ticket 3 waits on #2 Ticket 2');
-    const link = within(release).getAllByRole('link', { name: '#3 Ticket 3' })[0];
+    const link = within(release).getByRole('link', { name: '#3 Ticket 3' });
     expect(link.getAttribute('href')).toBe('https://example.test/issues/3');
+    const waiting = link.closest('li')!;
+    expect(waiting.textContent).toContain('after #2');
+    expect(waiting.textContent).not.toContain('Ticket 2');
+    const held = within(waiting).getByRole('link', { name: '#2 Ticket 2' });
+    expect(held.getAttribute('href')).toBe('https://example.test/issues/2');
     expect(screen.getByText(/Done already/).closest('details')!.open).toBe(false);
     expect(screen.getByRole('region', { name: '1.0', hidden: true }).closest('details')!.open).toBe(false);
+  });
+
+  const figure = async (name: string) =>
+    (await screen.findByText(name)).parentElement!.querySelector('dd')!.textContent;
+
+  it('counts what is left in the current release and in all, and the open releases', async () => {
+    const tickets = [issue(1, '1', { state: 'CLOSED' }), issue(2, '2'), issue(3, '3'), issue(4, '3'), issue(5, null)];
+    served(reply([milestone('1'), milestone('2'), milestone('3')], tickets));
+    page();
+    expect(await figure('left in 2')).toBe('1');
+    expect(await figure('left in all releases')).toBe('3');
+    expect(await figure('open releases')).toBe('3');
+  });
+
+  it('names no current release once every ticket is finished', async () => {
+    served(reply([milestone('1')], [issue(1, '1', { state: 'CLOSED' })]));
+    page();
+    expect(await figure('left in all releases')).toBe('0');
+    expect(await figure('open release')).toBe('1');
+    expect(screen.queryByText('left in 1')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Up next' })).toBeNull();
   });
 
   it('shows a title holding a tag as text, under the tickets that need a release', async () => {

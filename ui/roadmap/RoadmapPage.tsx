@@ -25,9 +25,9 @@ const Ticket = ({ ticket }: { ticket: Blocker }) => (
 );
 
 const Tickets = ({ tickets }: { tickets: Blocker[] }) => (
-  <ul>
+  <ul className={classes.chips}>
     {tickets.map((ticket) => (
-      <li key={ticket.url}>
+      <li key={ticket.url} className={classes.chip}>
         <Ticket ticket={ticket} />
       </li>
     ))}
@@ -35,41 +35,51 @@ const Tickets = ({ tickets }: { tickets: Blocker[] }) => (
 );
 
 const Open = ({ ready, waiting }: Split) => (
-  <>
+  <div className={classes.columns}>
     {ready.length > 0 && (
-      <>
+      <div>
         <h3 className={classes.group}>Can start</h3>
         <Tickets tickets={ready} />
-      </>
+      </div>
     )}
     {waiting.length > 0 && (
-      <>
+      <div className={classes.waiting}>
         <h3 className={classes.group}>Waiting</h3>
-        <ul>
+        <ul className={classes.chips}>
           {waiting.map(({ ticket, blockers }) => (
-            <li key={ticket.url}>
-              <Ticket ticket={ticket} /> waits on{' '}
-              {blockers.map((blocker, index) => (
-                <span key={blocker.url}>
-                  {index > 0 && ', '}
-                  <Ticket ticket={blocker} />
-                </span>
-              ))}
+            <li key={ticket.url} className={classes.chip}>
+              <Ticket ticket={ticket} />
+              <div className={classes.blockers}>
+                after{' '}
+                {blockers.map((blocker, index) => (
+                  <span key={blocker.url}>
+                    {index > 0 && ', '}
+                    <a className={classes.link} href={blocker.url} aria-label={`#${blocker.number} ${blocker.title}`}>
+                      #{blocker.number}
+                    </a>
+                  </span>
+                ))}
+              </div>
             </li>
           ))}
         </ul>
-      </>
+      </div>
     )}
-  </>
+  </div>
 );
 
-function Section({ name, children }: { name: string; children: ReactNode }) {
+type SectionProps = { name: string; className?: string; beside?: ReactNode; children: ReactNode };
+
+function Section({ name, className = classes.section, beside, children }: SectionProps) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className={classes.section}>
-      <h2 id={id} className={classes.name}>
-        {name}
-      </h2>
+    <section aria-labelledby={id} className={className}>
+      <div className={classes.header}>
+        <h2 id={id} className={classes.name}>
+          {name}
+        </h2>
+        {beside}
+      </div>
       {children}
     </section>
   );
@@ -82,13 +92,15 @@ const why = ({ release, holds, tied }: Extract<Next, { holds: number }>) => {
 };
 
 const UpNext = ({ next }: { next: Next }) => (
-  <Section name="Up next">
+  <Section name="Up next" className={classes.next}>
     {next.ticket ? (
       <>
-        <Text fw={700}>
+        <p className={classes.nextTicket}>
           <Ticket ticket={next.ticket} />
+        </p>
+        <Text size="sm" c="dimmed">
+          {why(next)}
         </Text>
-        <Text size="sm">{why(next)}</Text>
       </>
     ) : (
       <Text>Every open ticket in {next.release} is blocked.</Text>
@@ -96,21 +108,56 @@ const UpNext = ({ next }: { next: Next }) => (
   </Section>
 );
 
-const Milestone = (release: Release) => (
-  <Section name={release.title}>
-    {release.description && <Text size="sm">{release.description}</Text>}
-    <Text size="sm" c="dimmed">
-      {release.done.length} done, {release.ready.length + release.waiting.length} left
-    </Text>
-    <Open ready={release.ready} waiting={release.waiting} />
-    {release.done.length > 0 && (
-      <details>
-        <summary className={classes.summary}>{release.done.length} finished</summary>
-        <Tickets tickets={release.done} />
-      </details>
-    )}
-  </Section>
+const left = ({ ready, waiting }: Split) => ready.length + waiting.length;
+
+const Figure = ({ name, value }: { name: string; value: number }) => (
+  <div className={classes.figure}>
+    <dt>{name}</dt>
+    <dd>{value}</dd>
+  </div>
 );
+
+const Figures = ({ releases, current }: { releases: Release[]; current?: Release }) => {
+  const open = releases.filter((release) => !release.closed).length;
+  return (
+    <dl className={classes.figures}>
+      {current && <Figure name={`left in ${current.title}`} value={left(current)} />}
+      <Figure name="left in all releases" value={releases.reduce((sum, release) => sum + left(release), 0)} />
+      <Figure name={open === 1 ? 'open release' : 'open releases'} value={open} />
+    </dl>
+  );
+};
+
+const Milestone = (release: Release) => {
+  const done = release.done.length;
+  const total = done + left(release);
+  return (
+    <Section
+      name={release.title}
+      beside={
+        <>
+          <Text size="sm" c="dimmed" className={classes.description}>
+            {release.description}
+          </Text>
+          <Text size="sm" c="dimmed">
+            {done} done, {left(release)} left
+          </Text>
+        </>
+      }
+    >
+      <div className={classes.progress} aria-hidden="true">
+        <div style={{ width: `${total ? (100 * done) / total : 0}%` }} />
+      </div>
+      <Open ready={release.ready} waiting={release.waiting} />
+      {done > 0 && (
+        <details className={classes.finished}>
+          <summary className={classes.summary}>{done} finished</summary>
+          <Tickets tickets={release.done} />
+        </details>
+      )}
+    </Section>
+  );
+};
 
 const Roadmap = ({ pages }: { pages: Page[] }) => {
   const { releases, unplanned, next } = roadmap(pages);
@@ -119,6 +166,9 @@ const Roadmap = ({ pages }: { pages: Page[] }) => {
   return (
     <>
       {next && <UpNext next={next} />}
+      {releases.length > 0 && (
+        <Figures releases={releases} current={releases.find((release) => release.title === next?.release)} />
+      )}
       {releases
         .filter((release) => !release.closed)
         .map((release) => (
