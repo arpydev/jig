@@ -54,6 +54,21 @@ fn spec_wait(cwd: &Path, run: &str) -> Result<Value, String> {
     Ok(status["approvals"][0].clone())
 }
 
+pub fn run_state(
+    cwd: &Path,
+    run: &str,
+    kind: Kind,
+    saved: &Value,
+) -> Result<(&'static str, Option<Value>), String> {
+    let state = state::of(kind, saved, false);
+    if !matches!(kind, Kind::Spec) || state == "finished" {
+        return Ok((state, None));
+    }
+    let checkpoint = spec_wait(cwd, run)?;
+    let state = state::of(kind, saved, !checkpoint.is_null());
+    Ok((state, Some(checkpoint)))
+}
+
 fn fill(out: &mut Value, cwd: &Path, runs: &Path, listed: &Listed) -> Result<(), String> {
     let (_, saved) = runs::find(runs, &listed.name)?;
     match listed.kind {
@@ -63,10 +78,9 @@ fn fill(out: &mut Value, cwd: &Path, runs: &Path, listed: &Listed) -> Result<(),
     out["title"] = saved["title"].clone();
     out["started"] = saved["startedAt"].clone();
     out["finished"] = json!(state::finished_at(&saved));
-    let mut state = state::of(listed.kind, &saved, false);
-    if matches!(listed.kind, Kind::Spec) && state != "finished" {
-        out["checkpoint"] = spec_wait(cwd, &listed.name)?;
-        state = state::of(listed.kind, &saved, !out["checkpoint"].is_null());
+    let (state, checkpoint) = run_state(cwd, &listed.name, listed.kind, &saved)?;
+    if let Some(checkpoint) = checkpoint {
+        out["checkpoint"] = checkpoint;
     }
     out["state"] = json!(state);
     let log = Log::open(runs, &listed.name);

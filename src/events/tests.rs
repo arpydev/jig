@@ -9,7 +9,13 @@ use std::os::unix::fs::PermissionsExt as _;
 
 fn event(id: &str, body: Body) -> Event {
     let (id, time) = (id.to_string(), "2026-12-27T10:00:00Z".to_string());
-    Event { id, time, body }
+    let facts = serde_json::Map::new();
+    Event {
+        id,
+        time,
+        body,
+        facts,
+    }
 }
 
 fn result(id: &str, text: &str) -> Event {
@@ -20,6 +26,7 @@ fn result(id: &str, text: &str) -> Event {
             call,
             failed: false,
             text,
+            line: None,
         },
     )
 }
@@ -37,6 +44,7 @@ fn an_event_is_saved_in_the_shared_shape_under_its_session_and_parent() {
         call: "c1".to_string(),
         failed: true,
         text: "no".to_string(),
+        line: None,
     };
     log.append("child", Some("s1"), &[event("e1", failed)], 9)
         .unwrap();
@@ -54,6 +62,7 @@ fn an_action_names_its_call_its_kind_and_its_detail() {
         call: "c1".to_string(),
         kind: Action::Command,
         detail: "ls".to_string(),
+        change: None,
     };
     let row = &saved(&[event("e1", action)])[0];
     assert_eq!(
@@ -106,6 +115,7 @@ fn a_token_is_removed_from_a_message_a_command_and_a_result() {
         call: "c".to_string(),
         kind: Action::Command,
         detail: said.clone(),
+        change: None,
     };
     let events = [
         event("e1", Body::Message(said.clone())),
@@ -239,6 +249,7 @@ fn a_long_input_of_a_call_is_shortened_and_says_so_in_its_detail() {
         call: "c".to_string(),
         kind,
         detail: "x".repeat(20_000),
+        change: None,
     };
     let events = [
         event("e1", action(Action::Other)),

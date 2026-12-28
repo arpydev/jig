@@ -8,6 +8,7 @@ pub enum Action {
     Command,
     Edit,
     Other,
+    Question,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -31,6 +32,7 @@ impl Event {
                     Action::Command => "command",
                     Action::Edit => "edit",
                     Action::Other => "other",
+                    Action::Question => "question",
                 };
                 json!({"event": "action", "kind": kind, "detail": detail})
             }

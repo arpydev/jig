@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_runs import spec, ticket  # noqa: E402
+from test_runs import STEPS, spec, ticket  # noqa: E402
 from test_status import BINARY, Repo, setUpModule  # noqa: E402, F401
 
 
@@ -44,7 +44,7 @@ class Sessions(Repo):
         self.deep("4", [], [])
         self.save("5-state.json", spec("running"))
         self.deep("5", [], ["finished"])
-        self.assertEqual(self.counted(), {"1": (3, 0), "2": (2, 0), "3": (0, 1), "4": (0, 0), "5": (2, 0)})
+        self.assertEqual(self.counted(), {"1": (2, 1), "2": (1, 1), "3": (0, 1), "4": (0, 0), "5": (1, 1)})
 
     def test_only_what_the_live_session_started_counts(self):
         self.save("1-implement.json", ticket(sessions=["s0", "s1"], ended_sessions=["s0"]))
@@ -55,12 +55,27 @@ class Sessions(Repo):
         os.remove(os.path.join(self.runs, "1-implement.json"))
         self.assertEqual(self.counted(), {"1": (2, 0)})
 
+    def test_a_spec_run_with_every_step_over_counts_nothing(self):
+        self.save("1-state.json", spec("merged", done=STEPS))
+        self.deep("1", [], [])
+        self.assertEqual(self.counted(), {"1": (0, 0)})
+
+    def test_a_session_at_a_checkpoint_waits_before_any_event_says_so(self):
+        self.save("1-implement.json", ticket(checkpoint={"phase": "plan", "status": "waiting"}))
+        self.assertEqual(self.counted(), {"1": (0, 1)})
+
+    def test_a_spec_run_waiting_for_a_yes_counts_its_session_as_waiting(self):
+        self.set_level(0)
+        self.save("1-state.json", spec("merged", done=STEPS[1:5]))
+        listed = json.loads(self.ok([BINARY, "runs"]))["runs"][0]
+        self.assertEqual((listed["state"], listed["sessions"]), ("waiting", {"working": 0, "waiting": 1}))
+
     def test_an_event_still_being_written_does_not_hide_the_one_before(self):
         self.save("1-implement.json", ticket())
         self.deep("1", ["finished"], ["finished"])
         with open(os.path.join(self.runs, "1-events", "agent-b.jsonl"), "a") as f:
             f.write('{"event": "mess')
-        self.assertEqual(self.counted(), {"1": (1, 0)})
+        self.assertEqual(self.counted(), {"1": (0, 1)})
 
     def test_a_run_in_an_unknown_state_or_unreadable_has_no_count(self):
         self.save("1-implement.json", ticket(owner=None))

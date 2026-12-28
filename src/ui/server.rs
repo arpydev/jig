@@ -9,6 +9,9 @@ const AT_ONCE: usize = 64;
 const PATIENCE: Duration = Duration::from_secs(5);
 const LINGER: Duration = Duration::from_secs(1);
 const HEAD_LIMIT: usize = 32 * 1024;
+const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+                      img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; \
+                      form-action 'none'; frame-ancestors 'none'";
 
 pub struct Head<'a> {
     pub method: &'a str,
@@ -96,7 +99,7 @@ fn send(stream: &mut TcpStream, reply: Reply) -> io::Result<()> {
         ("Cache-Control", "no-store"),
         ("X-Content-Type-Options", "nosniff"),
         ("Referrer-Policy", "no-referrer"),
-        ("Content-Security-Policy", "frame-ancestors 'none'"),
+        ("Content-Security-Policy", POLICY),
     ];
     let fixed = fixed.map(|(name, value)| (name, value.to_string()));
     for (name, value) in fixed.into_iter().chain(reply.headers) {

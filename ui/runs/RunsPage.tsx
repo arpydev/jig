@@ -4,9 +4,9 @@ import { RunPage } from './RunPage';
 import { filtersIn, searchFor, type Run } from './runs';
 import { useSaved } from './useSaved';
 
-type Props = { base: string; run?: string; onGo: (to: string) => void };
+type Props = { base: string; run?: string; session?: string; onGo: (to: string) => void };
 
-export function RunsPage({ base, run, onGo }: Props) {
+export function RunsPage({ base, run, session, onGo }: Props) {
   const list = useSaved<{ runs: Run[] }>(`${base}runs.json`);
   const [filters, setFilters] = useState(() => filtersIn(run ? '' : location.search));
   const opened = useRef<string>(undefined);
@@ -25,7 +25,9 @@ export function RunsPage({ base, run, onGo }: Props) {
     return (
       <RunPage
         key={run}
-        source={`${base}${address(run)}/status.json`}
+        folder={`${base}${address(run)}`}
+        selected={session}
+        onSelect={(id) => onGo(`${address(run)}/sessions/${encodeURIComponent(id)}`)}
         listed={list.data?.runs.filter((each) => each.run === run)}
         back={{ href: `${base}runs${search}`, onOpen: () => onGo('runs') }}
       />

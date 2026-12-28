@@ -23,7 +23,7 @@ The saved answer to each finding of a run's review: `fixed` or `left`. A finding
 _Avoid_: verdicts, dismissal
 
 **Saved event**
-One thing a session of a run did, copied from its host's transcript into the run: a `message`, an `action`, its `result`, `finished`, `failed` or a `gap` for what couldn't be read.
+One thing a session of a run did, copied from its host's transcript into the run: a `message`, an `action`, its `result`, `started` (which session launched this one), `finished`, `failed` or a `gap` for what couldn't be read.
 _Avoid_: log entry, trace, stats (the counts a stage end saves)
 
 **Skill overlap**

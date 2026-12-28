@@ -130,6 +130,7 @@ impl Log {
             "run": self.run, "session": session, "parentSession": parent});
         if let (Some(row), Value::Object(fields)) = (row.as_object_mut(), event.body.fields()) {
             row.extend(fields);
+            row.extend(event.facts.clone());
         }
         row
     }

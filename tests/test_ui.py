@@ -245,6 +245,22 @@ class Server(unittest.TestCase):
         self.assertEqual((status, "Set-Cookie" in headers), (403, False))
         self.key()
 
+    def test_every_reply_says_the_page_runs_and_loads_only_its_own_things(self):
+        cookie = self.key()
+        replies = {
+            "the page": self.get(self.project, Cookie=cookie),
+            "its data": self.get(f"{self.project}runs.json", Cookie=cookie),
+            "no such page": self.get("/nothing", Cookie=cookie),
+            "refused": self.get(self.project),
+        }
+        for case, (_, headers, _) in replies.items():
+            with self.subTest(case):
+                policy = dict(part.split(" ", 1) for part in headers["Content-Security-Policy"].split("; "))
+                self.assertEqual(policy, {
+                    "default-src": "'none'", "script-src": "'self'", "style-src": "'self' 'unsafe-inline'",
+                    "img-src": "'self'", "font-src": "'self'", "connect-src": "'self'",
+                    "base-uri": "'none'", "form-action": "'none'", "frame-ancestors": "'none'"})
+
     def test_no_address_reaches_a_file(self):
         cookie = self.key()
         for path in ("/etc/passwd", "//etc/passwd", "/assets/../../Cargo.toml", f"{self.project}../../etc/passwd",

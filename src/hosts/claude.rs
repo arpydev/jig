@@ -50,12 +50,19 @@ fn command(launch: &Launch) -> Command {
     command
 }
 
+fn questions(input: &Value) -> String {
+    let asked = input["questions"].as_array().into_iter().flatten();
+    let texts = asked.filter_map(|question| question["question"].as_str());
+    texts.collect::<Vec<_>>().join("\n")
+}
+
 fn action(block: &Value) -> Event {
     let input = &block["input"];
     let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
     match block["name"].as_str().unwrap_or_default() {
         "Bash" => Event::Action(Action::Command, text(&input["command"])),
         "Edit" | "Write" => Event::Action(Action::Edit, text(&input["file_path"])),
+        "AskUserQuestion" => Event::Action(Action::Question, questions(input)),
         name => Event::Action(Action::Other, name.to_string()),
     }
 }

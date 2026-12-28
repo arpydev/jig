@@ -1,4 +1,5 @@
-import { Group, Text, UnstyledButton } from '@mantine/core';
+import { Group, Text, UnstyledButton, VisuallyHidden } from '@mantine/core';
+import { useId, useState } from 'react';
 import { KindBadge, StateBadge } from './Badges';
 import type { RunState, TaskKind } from './labels';
 import { duration, tokenCount } from './usage';
@@ -11,12 +12,28 @@ export type Session = {
   kind?: TaskKind;
   tokens?: number;
   seconds?: number;
+  details?: string[];
   children?: Session[];
 };
 
 type Props = { sessions: Session[]; selected?: string; onSelect: (id: string) => void };
 
-function Row({ session, selected, onSelect }: Omit<Props, 'sessions'> & { session: Session }) {
+type Shared = Omit<Props, 'sessions'> & { level: number };
+
+const under = (session: Session): Session[] => (session.children ?? []).flatMap((child) => [child, ...under(child)]);
+
+function useOpenUntilClosedOrNewlyWaiting(waiting: string[]) {
+  const [seen, setSeen] = useState<string[]>();
+  if (seen) {
+    const still = seen.filter((id) => waiting.includes(id));
+    if (waiting.some((id) => !seen.includes(id))) setSeen(undefined);
+    else if (still.length < seen.length) setSeen(still);
+  }
+  return [!seen, () => setSeen(seen ? undefined : waiting)] as const;
+}
+
+function Row({ session, level, selected, onSelect }: Shared & { session: Session }) {
+  const details = session.details ?? [tokenCount(session.tokens), duration(session.seconds)];
   return (
     <UnstyledButton
       className={classes.row}
@@ -29,27 +46,58 @@ function Row({ session, selected, onSelect }: Omit<Props, 'sessions'> & { sessio
       <Group gap={6} mt={4}>
         <StateBadge state={session.state} />
         {session.kind && <KindBadge kind={session.kind} />}
-        <Text span size="xs" c="dimmed">
-          {tokenCount(session.tokens)}
-        </Text>
-        <Text span size="xs" c="dimmed">
-          {duration(session.seconds)}
-        </Text>
+        {details.map((detail) => (
+          <Text key={detail} span size="xs" c="dimmed">
+            {detail}
+          </Text>
+        ))}
       </Group>
+      <VisuallyHidden component="span">, Level {level}</VisuallyHidden>
     </UnstyledButton>
   );
 }
 
-function Branch({ sessions, label, ...rest }: Props & { label?: string }) {
+function Item({ session, ...shared }: Shared & { session: Session }) {
+  const inside = under(session);
+  const waiting = inside.filter(({ state }) => state === 'waiting').map(({ id }) => id);
+  const working = inside.filter(({ state }) => state === 'in-session').length;
+  const [open, toggle] = useOpenUntilClosedOrNewlyWaiting(waiting);
+  const list = useId();
   return (
-    <ul className={label ? classes.children : classes.tree} aria-label={label}>
+    <li>
+      <Row session={session} {...shared} />
+      {session.children && (
+        <>
+          <UnstyledButton className={classes.toggle} aria-expanded={open} aria-controls={list} onClick={toggle}>
+            <span aria-hidden="true">{open ? '▾ ' : '▸ '}</span>
+            {open ? 'Hide sessions' : 'Show sessions'}{' '}
+            <VisuallyHidden component="span">
+              under {session.title}
+              {!open && ','}
+            </VisuallyHidden>{' '}
+            {!open && `${working} working, ${waiting.length} waiting`}
+          </UnstyledButton>
+          <Branch
+            {...shared}
+            id={list}
+            hidden={!open}
+            sessions={session.children}
+            level={shared.level + 1}
+            label={`Child sessions of ${session.title}`}
+          />
+        </>
+      )}
+    </li>
+  );
+}
+
+type Listed = Shared & { sessions: Session[]; id?: string; hidden?: boolean; label?: string };
+
+function Branch({ sessions, id, hidden, label, ...shared }: Listed) {
+  return (
+    <ul id={id} hidden={hidden} className={label ? classes.children : classes.tree} aria-label={label}>
       {sessions.map((session) => (
-        <li key={session.id}>
-          <Row session={session} {...rest} />
-          {session.children && (
-            <Branch sessions={session.children} label={`Child sessions of ${session.title}`} {...rest} />
-          )}
-        </li>
+        <Item key={session.id} session={session} {...shared} />
       ))}
     </ul>
   );
@@ -62,5 +110,5 @@ export function SessionTree(props: Props) {
         No sessions yet.
       </Text>
     );
-  return <Branch {...props} />;
+  return <Branch {...props} level={1} />;
 }

@@ -8,6 +8,7 @@ use crate::grill;
 use crate::guard;
 use crate::launch::{self, Hosts};
 use crate::transition;
+use crate::ui;
 use crate::workflow::{implement, implement_spec, resume, retro, review, spec, tickets};
 use std::path::PathBuf;
 
@@ -103,6 +104,13 @@ pub const LAUNCH: Command = Command {
     args: launch::ARGS,
     about: launch::ABOUT,
     run: |cwd, args| launch::run(ALL, cwd, args),
+};
+
+pub const UI: Command = Command {
+    name: "ui",
+    args: "",
+    about: ui::ABOUT,
+    run: |cwd, args| ui::run(ALL, cwd, args),
 };
 
 pub const GUARD: Command = Command {

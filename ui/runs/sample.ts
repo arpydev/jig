@@ -1,4 +1,5 @@
 import type { Run } from './runs';
+import type { SavedSession } from './sessions';
 import type { SpecStatus, TicketStatus } from './status';
 
 export const run = (name: string, more: Partial<Run> = {}): Run => ({
@@ -53,6 +54,30 @@ export const runs: Run[] = [
 ];
 
 const NOT = 'not recorded';
+
+const unrecorded = { phases: [], host: null, model: null, folder: null, context: null };
+
+export const saved = (session: string, more: Partial<SavedSession> = {}): SavedSession => ({
+  session,
+  parent: null,
+  state: 'finished',
+  ...unrecorded,
+  ...more,
+});
+
+export const sessionList: SavedSession[] = [
+  saved('grill', {
+    phases: ['grill', 'plan'],
+    host: 'claude',
+    model: 'opus',
+    folder: '/work/42',
+    context: 182_400,
+  }),
+  saved('build', { phases: ['build'], host: 'codex', state: 'in-session' }),
+  saved('helper', { parent: 'build', state: 'in-session' }),
+  saved('explore', { parent: 'helper', state: 'in-session' }),
+  saved('stray'),
+];
 
 export const ticketStatus = (more: Partial<TicketStatus> = {}): TicketStatus => ({
   run: '42',

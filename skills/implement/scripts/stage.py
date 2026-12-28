@@ -69,7 +69,7 @@ import jig  # noqa: E402
 import run_facts  # noqa: E402
 sys.path.insert(0, HERE)
 from retro_branches import retro_snapshot, unmerged_retro_branches  # noqa: E402
-from worktree import check_run_data, fail, note_place, spend_takeover, check_may_stay  # noqa: E402
+from worktree import check_run_data, fail, join_place, spend_takeover, check_may_stay  # noqa: E402
 from for_jig import Unread, drive, log_override, pull_request  # noqa: E402
 from log import log_lock  # noqa: E402
 
@@ -159,7 +159,7 @@ def own(run, state, session, host, take, repo):
     live = [s for s in state["hosts"] if s != session and s not in over]
     new_session = session not in state["hosts"]
     state["hosts"][session] = host
-    taken = note_place(state, repo, took, session, adopt_ok=new_session, live=live)
+    taken = join_place(state, repo, took, session, new_session, live)
     if take and host != named:
         log_override("take-run", take, session, f"start {run.spec}: {was} -> {host}")
     return taken
