@@ -55,6 +55,26 @@ class SourceBuild(Owned):
         self.assertIn("# newer", self.installed())
         self.assertEqual(sorted(os.listdir(self.bin)), ["jig", "jig.sha256"])
 
+    def npm(self, code=0):
+        executable(os.path.join(self.path, "npm"), f'#!/bin/sh\necho "npm $*" >> "$FAKE/cargo.log"\nexit {code}\n')
+
+    def test_the_page_is_built_first_so_the_installed_jig_holds_it(self):
+        self.npm()
+        self.sh("install.sh")
+        ci, page, cargo = self.builds()
+        self.assertRegex(ci, r"^npm --prefix .+/ui ci ")
+        self.assertRegex(page, r"^npm --prefix .+/ui run build ")
+        self.assertRegex(cargo, r"^build --release ")
+
+    def test_a_page_that_fails_to_build_is_named_and_jig_is_still_built(self):
+        self.npm(code=1)
+        self.assertIn("jig ui has no new page: npm could not build it", self.sh("install.sh"))
+        self.assertEqual(self.version(), "jig built from source")
+
+    def test_without_npm_it_says_jig_ui_has_no_page_and_still_builds_jig(self):
+        self.assertIn("jig ui has no new page: npm is not on your PATH", self.sh("install.sh"))
+        self.assertEqual(self.version(), "jig built from source")
+
     def test_a_jig_built_by_hand_is_replaced(self):
         self.put(program("built from source") + "# by hand\n")
         self.sh("install.sh")

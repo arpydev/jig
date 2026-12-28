@@ -25,6 +25,13 @@ for tool in ruff shellcheck; do
   command -v "$tool" >/dev/null || { echo "$tool is not installed: pipx install $tool (shellcheck: your package manager)"; exit 1; }
 done
 
+page=
+if command -v npm >/dev/null; then
+  if npm --prefix ui ci --loglevel=error && npm --prefix ui run build --silent; then page=built; else failed+=(ui); fi
+else
+  echo "npm is not installed: skipping the page's build and tests (https://nodejs.org)"
+fi
+
 if [ "$part" != rest ]; then
   python3 skills/setup-workflow/scripts/parallel_tests.py tests ${shard[@]+"${shard[@]}"} || failed+=(tests)
 fi
@@ -33,6 +40,10 @@ fi
 ruff check . || failed+=(ruff)
 python3 skills/setup-workflow/scripts/ratchet.py check || failed+=(ratchet)
 git ls-files -z '*.sh' ':!:**/upstream/**' | xargs -0 shellcheck || failed+=(shellcheck)
+
+if [ -n "$page" ]; then
+  npm --prefix ui test --silent || failed+=(ui)
+fi
 
 if command -v cargo >/dev/null; then
   cargo fmt --check || failed+=(rustfmt)
