@@ -7,7 +7,7 @@ Cut the branch from the plan's base in a new worktree: `git worktree add <path> 
 
 Build one layer at a time, in the order the plan lists (for example domain, then infrastructure, then interface). Call the Skill tool with `tdd` where possible, at the seams the plan agreed.
 
-Run typechecking regularly, single test files regularly, and the full test suite once at the end. The project's checks are `python3 ~/.claude/skills/setup-workflow/scripts/settings.py get checks`. Report a check as passing from its own exit status: filtered output can hide a failure (runs 81, 189). No hook can tell what a chat report claims.
+Run typechecking regularly, single test files regularly, and the full test suite once at the end. The project's checks are `python3 ~/.claude/skills/setup-workflow/scripts/settings.py get checks`. Report a check as passing from its own exit status: filtered output can hide a failure. No hook can tell what a chat report claims.
 
 After each layer, run its checks, fix what breaks and report what changed as a checkpoint report (implement's "Checkpoint report"). If an existing test breaks because of the change (a module-load mock, say), fix it minimally and say so. Then run `python3 ~/.claude/skills/grade-run/scripts/ledger.py gate layer`: `wait` stops for the developer, `go` carries on to the next layer and reports after it. Save each finished layer with `python3 ~/.claude/skills/implement/scripts/stage.py done <ticket> "<layer, and the commands that passed>"`: the next stage's brief lists them.
 
