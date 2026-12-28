@@ -23,7 +23,7 @@ PROJECT = "my shop"
 
 class Server(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
         repo = os.path.join(tmp.name, PROJECT)
         os.makedirs(os.path.join(repo, ".git"))
@@ -128,31 +128,92 @@ class Server(unittest.TestCase):
         with open(self.opened + ".group") as f:
             self.assertNotEqual(int(f.read()), os.getpgid(self.process.pid))
 
-    def test_when_it_cannot_accept_a_connection_it_fails_and_says_why(self):
-        self.stop()
-        for descriptors in range(64, 68):
-            with self.subTest(descriptors=descriptors):
-                self.run_out_of_descriptors(descriptors)
+    def connect(self, sent=b"", port=None):
+        connection = socket.create_connection(("127.0.0.1", port or self.port), timeout=10)
+        self.addCleanup(connection.close)
+        connection.sendall(sent)
+        return connection
 
-    def run_out_of_descriptors(self, descriptors):
+    def answer(self, connection):
+        said = b""
+        try:
+            while chunk := connection.recv(4096):
+                said += chunk
+        except ConnectionResetError:
+            pass
+        return said
+
+    def serves_again(self, cookie):
+        for _ in range(150):
+            try:
+                if self.get(self.project, Cookie=cookie)[0] == (200 if BUILT else 503):
+                    return True
+            except (OSError, http.client.HTTPException):
+                pass
+            time.sleep(0.1)
+        return False
+
+    def test_a_request_with_a_body_is_answered_and_closed(self):
+        sent = f"POST / HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nContent-Length: 100000\r\n\r\n".encode()
+        said = self.answer(self.connect(sent + b"x" * 1000))
+        self.assertTrue(said.startswith(b"HTTP/1.1 405 "), said[:80])
+        self.assertIn(b"Connection: close\r\n", said)
+
+    def test_a_flood_of_requests_with_bodies_does_not_stop_it(self):
+        self.restart_with_descriptors(256)
+        cookie = self.key()
+        for length in range(600):
+            with socket.create_connection(("127.0.0.1", self.port), timeout=10) as sender:
+                try:
+                    sender.sendall(f"POST / HTTP/1.1\r\nHost: evil\r\nContent-Length: {100_000 + length}\r\n\r\n".encode())
+                except OSError:
+                    pass
+        time.sleep(2)
+        self.assertIsNone(self.process.poll())
+        self.assertTrue(self.serves_again(cookie))
+
+    def test_a_connection_that_sends_no_whole_request_is_closed(self):
+        idle, slow = self.connect(), self.connect(b"GET / HTTP/1.1\r\nX: ")
+        started = time.monotonic()
+        try:
+            while time.monotonic() - started < 9:
+                slow.sendall(b"x")
+                time.sleep(0.5)
+        except OSError:
+            pass
+        self.assertLess(time.monotonic() - started, 9, "a trickled request was never cut off")
+        self.assertEqual(self.answer(idle), b"")
+
+    def test_a_request_head_too_large_to_keep_is_refused(self):
+        said = self.answer(self.connect(b"GET / HTTP/1.1\r\nX: " + b"x" * 40000))
+        self.assertTrue(said.startswith(b"HTTP/1.1 431 "), said[:80])
+
+    def test_idle_connections_past_what_it_can_hold_neither_stop_nor_stall_it(self):
+        cookie = self.key()
+        last = [self.connect() for _ in range(300)][-1]
+        last.settimeout(2)
+        self.assertEqual(self.answer(last), b"", "nothing limits how many it holds")
+        self.assertTrue(self.serves_again(cookie))
+
+    def restart_with_descriptors(self, descriptors):
+        self.stop()
+
         def limit():
             resource.setrlimit(resource.RLIMIT_NOFILE, (descriptors, descriptors))
 
-        process = subprocess.Popen([BINARY, "ui"], cwd=self.repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   text=True, preexec_fn=limit, env=self.env)
-        self.addCleanup(process.wait)
-        self.addCleanup(process.kill)
-        port = urlsplit(re.search(r"http://\S+", process.stdout.readline()).group()).port
-        held = []
-        self.addCleanup(lambda: [connection.close() for connection in held])
-        try:
-            for _ in range(80):
-                held.append(socket.create_connection(("127.0.0.1", port), timeout=1))
-        except OSError:
-            pass
-        _, said = process.communicate(timeout=10)
-        self.assertNotEqual(process.returncode, 0)
-        self.assertIn("can't accept a connection", said)
+        self.process = subprocess.Popen([BINARY, "ui"], cwd=self.repo, stdout=subprocess.PIPE, text=True,
+                                        preexec_fn=limit, env=self.env)
+        url = urlsplit(re.search(r"http://\S+", self.process.stdout.readline()).group())
+        self.port, self.code = url.port, url.query.removeprefix("code=")
+
+    def test_running_out_of_descriptors_does_not_stop_it(self):
+        self.restart_with_descriptors(32)
+        cookie = self.key()
+        for _ in range(80):
+            self.connect()
+        time.sleep(1)
+        self.assertIsNone(self.process.poll())
+        self.assertTrue(self.serves_again(cookie))
 
     def test_a_wrong_code_gets_no_key_and_does_not_spend_the_right_one(self):
         status, headers, _ = self.get(f"{self.project}?code=0000")

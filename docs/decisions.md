@@ -40,13 +40,13 @@ The page is React with TypeScript and Vite, styled with Mantine. Its colours liv
 
 ### `jig ui` serves the page from the binary (#187)
 
-The server is tiny_http, chosen over axum and a hand-written one. Release CI builds the page and Cargo puts it into the binary, so an installed `jig` needs no Node and no second download. No built file is in git. Where `install.sh` builds `jig` from source it builds the page first when npm is there; a `jig` built without the page works, and `jig ui` says how to build it.
+The server is hand-written on `std`, with `httparse` reading the request head, chosen over `axum` and `tiny_http`. Each connection gets a thread and carries one request; only so many are held at once, a connection that doesn't send its whole head in time is closed, and the head has a size limit. No route takes a body yet, so none is read as one; the tickets that add POST routes read it by a capped `Content-Length` only. Release CI builds the page and Cargo puts it into the binary, so an installed `jig` needs no Node and no second download. No built file is in git. Where `install.sh` builds `jig` from source it builds the page first when npm is there; a `jig` built without the page works, and `jig ui` says how to build it.
 
-**Why:** one local user needs no async runtime, and built files in git go stale and hide changes in review.
+**Why:** one local user needs no async runtime. `tiny_http` was used first and dropped: it reads a whole body before letting a request go, however large the body claims to be, and working round that let about a thousand requests without a key stop the command. And built files in git go stale and hide changes in review.
 
 ### A one-time code opens the page (#187)
 
-`jig ui` listens on this machine only, on a free port, and opens a link with a code. The page swaps it for a cookie that scripts can't read and other sites can't send, and the code stops working. Each start makes a new key. Requests from another host name or origin, or that the browser marks as from another page, are refused, and no address takes a file path. A request with a body gets no answer and its connection is left open, because `tiny_http` would otherwise read the whole body, however large it claims to be. Cookies ignore ports, so the browser also sends the key's cookie to any other server on this machine; that is accepted while the page only reads.
+`jig ui` listens on this machine only, on a free port, and opens a link with a code. The page swaps it for a cookie that scripts can't read and other sites can't send, and the code stops working. Each start makes a new key. Requests from another host name or origin, or that the browser marks as from another page, are refused, and no address takes a file path. Cookies ignore ports, so the browser also sends the key's cookie to any other server on this machine; that is accepted while the page only reads.
 
 **Why:** any web page the developer visits can send requests to a port on their machine, so being local isn't enough.
 
