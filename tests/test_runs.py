@@ -30,7 +30,7 @@ class Listing(Repo):
     def listed(self):
         return {run["run"]: run for run in json.loads(self.ok([BINARY, "runs"]))["runs"]}
 
-    def test_every_run_of_both_kinds_is_listed_and_a_spec_run_never_reads_as_waiting_or_ready(self):
+    def test_every_run_of_both_kinds_is_listed_in_the_shared_shape(self):
         self.save("1-implement.json", ticket(title="One", startedAt="2026-12-01T10:00:00Z"))
         self.save("2-implement.json", ticket(phase="grill", checkpoint={"phase": "plan", "status": "waiting"}))
         self.save("3-implement.json", ticket(phase="retro", finished="2026-12-02"))
@@ -53,6 +53,51 @@ class Listing(Repo):
             "phase": "tickets", "progress": {"merged": 0, "tickets": 1},
             "owner": {"host": None, "branch": "int", "worktree": "/i"},
             "checkpoint": None, "started": None, "finished": None, "problem": None})
+
+    def test_each_run_has_the_one_state_its_saved_file_supports(self):
+        waiting = {"phase": "plan", "status": "waiting"}
+        no_session = dict(spec("running"), sessions=[])
+        no_steps = dict(spec("merged"), steps={})
+        cases = [
+            ("1-implement.json", ticket(ended_sessions=["s1"]), "ready"),
+            ("2-implement.json", ticket(owner=None), "unknown"),
+            ("3-implement.json", ticket(checkpoint={"status": "?"}), "unknown"),
+            ("4-implement.json", ticket(finishedAt="2026-12-03T10:00:00Z"), "finished"),
+            ("5-implement.json", ticket(finished="2026-12-02", finishedAt=None), "finished"),
+            ("6-implement.json", ticket(checkpoint=waiting), "waiting"),
+            ("idle-state.json", no_session, "unknown"),
+            ("bare-state.json", no_steps, "unknown"),
+        ]
+        for file, state, _ in cases:
+            self.save(file, state)
+        shown = self.listed()
+        for file, _, expected in cases:
+            with self.subTest(file=file):
+                self.assertEqual(shown[file.split("-")[0]]["state"], expected)
+        self.assertEqual(shown["4"]["finished"], "2026-12-03T10:00:00Z")
+        self.assertEqual(shown["5"]["finished"], "2026-12-02")
+
+    def test_a_spec_run_waiting_for_the_developers_yes_says_which(self):
+        self.set_level(0)
+        given = spec("pass")
+        given["tickets"]["1"]["approval"] = {"given": True}
+        self.save("merge-state.json", spec("pass"))
+        self.save("given-state.json", given)
+        self.save("pr-state.json", spec("merged", done=STEPS[1:5]))
+        shown = self.listed()
+        self.assertEqual({name: (run["state"], run["checkpoint"]) for name, run in shown.items()},
+                         {"merge": ("waiting", {"checkpoint": "merge", "ticket": "1"}),
+                          "given": ("in-session", None),
+                          "pr": ("waiting", {"checkpoint": "pr-ready"})})
+
+    def test_a_name_saved_as_both_kinds_is_listed_with_why(self):
+        self.save("both-state.json", spec("running"))
+        self.save("both-implement.json", ticket())
+        both = json.loads(self.ok([BINARY, "runs"]))["runs"]
+        self.assertEqual(len(both), 2)
+        for run in both:
+            self.assertIn("both is two runs", run["problem"])
+            self.assertEqual(run["state"], "unknown")
 
     def test_the_most_recently_changed_run_comes_first(self):
         for name, changed in (("a", 100), ("b", 300), ("c", 200)):
@@ -95,7 +140,9 @@ class Facts(Repo):
              ({"model": "x"}, "aaa", "bbb"), ('{"model":"x"}', "aaa", "bbb")),
             ("going-implement.json", ticket(settings={"model": "x"}, startCommit="aaa"),
              ({"model": "x"}, "aaa", "not recorded"), ('{"model":"x"}', "aaa", "not recorded")),
-            ("old-state.json", spec("running"), ("not recorded",) * 3, ("not recorded",) * 3)]
+            ("old-state.json", spec("running"), ("not recorded",) * 3, ("not recorded",) * 3),
+            ("cut-state.json", dict(spec("running"), baseCommit="ccc"),
+             ("not recorded", "ccc", "not recorded"), ("not recorded", "ccc", "not recorded"))]
         for file, state, facts, lines in cases:
             name = file.split("-")[0]
             with self.subTest(name=name):

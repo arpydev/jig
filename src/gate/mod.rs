@@ -36,6 +36,14 @@ fn question(state: &Value, approval: &Value) -> Option<String> {
     (!given).then(|| format!("the developer's yes to merge ticket {ticket}"))
 }
 
+pub fn unanswered<'a>(
+    state: &'a Value,
+    shown: &'a Value,
+) -> impl Iterator<Item = (&'a Value, String)> {
+    let approvals = shown["approvals"].as_array().into_iter().flatten();
+    approvals.filter_map(move |approval| Some((approval, question(state, approval)?)))
+}
+
 fn run(cwd: &Path, args: &[String]) -> Outcome {
     let [run] = args else {
         return Err(Failure::Usage);
@@ -48,8 +56,9 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
             .collect(),
         Kind::Spec => {
             let shown = Status::read(cwd, run, true)?.json();
-            let approvals = shown["approvals"].as_array().into_iter().flatten();
-            approvals.filter_map(|a| question(&state, a)).collect()
+            unanswered(&state, &shown)
+                .map(|(_, question)| question)
+                .collect()
         }
     };
     if waits.is_empty() {

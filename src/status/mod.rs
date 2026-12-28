@@ -64,8 +64,13 @@ impl Status {
     }
 
     fn fact(&self, key: &str) -> Value {
-        let saved = self.state.get(key).filter(|value| !value.is_null());
-        saved.cloned().unwrap_or_else(|| "not recorded".into())
+        let saved = |key: &str| self.state.get(key).filter(|value| !value.is_null());
+        let base = || {
+            let applies = key == "startCommit" && matches!(self.kind, Kind::Spec);
+            saved("baseCommit").filter(|_| applies)
+        };
+        let found = saved(key).or_else(base);
+        found.cloned().unwrap_or_else(|| "not recorded".into())
     }
 
     pub fn text(&self) -> String {

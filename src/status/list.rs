@@ -1,6 +1,6 @@
-use super::{state, SCHEMA_VERSION};
+use super::{state, Status, SCHEMA_VERSION};
 use crate::cli::{Command, Failure, Outcome};
-use crate::gate::waiting_phase;
+use crate::gate::{unanswered, waiting_phase};
 use crate::repo::Settings;
 use crate::runs::{self, Kind, Listed};
 use crate::schedule::{next_step, tickets};
@@ -47,28 +47,34 @@ fn spec(out: &mut Value, saved: &Value) {
     out["owner"] = json!({"host": null, "branch": saved["branch"], "worktree": saved["worktree"]});
 }
 
-fn shown(project: &str, runs: &Path, listed: &Listed) -> Value {
-    let mut out = entry(project, listed);
-    let read = match listed.kind {
-        Kind::Spec => runs::spec(runs, &listed.name),
-        Kind::Ticket => runs::ticket(runs, &listed.name),
-    };
-    let saved = match read {
-        Ok(saved) => saved,
-        Err(problem) => {
-            out["problem"] = json!(problem);
-            return out;
-        }
-    };
+fn spec_wait(cwd: &Path, run: &str, saved: &Value) -> Result<Value, String> {
+    let status = Status::read(cwd, run, true)?.json();
+    let first = unanswered(saved, &status).next();
+    Ok(json!(first.map(|(approval, _)| approval)))
+}
+
+fn fill(out: &mut Value, cwd: &Path, runs: &Path, listed: &Listed) -> Result<(), String> {
+    let (_, saved) = runs::find(runs, &listed.name)?;
     match listed.kind {
-        Kind::Spec => spec(&mut out, &saved),
-        Kind::Ticket => ticket(&mut out, &saved),
+        Kind::Spec => {
+            spec(out, &saved);
+            out["checkpoint"] = spec_wait(cwd, &listed.name, &saved)?;
+        }
+        Kind::Ticket => ticket(out, &saved),
     }
-    let finished = saved.get("finishedAt").unwrap_or(&saved["finished"]);
-    out["state"] = json!(state::of(listed.kind, &saved));
+    let waits = !out["checkpoint"].is_null();
+    out["state"] = json!(state::of(listed.kind, &saved, waits));
     out["title"] = saved["title"].clone();
     out["started"] = saved["startedAt"].clone();
-    out["finished"] = finished.clone();
+    out["finished"] = json!(state::finished_at(&saved));
+    Ok(())
+}
+
+fn shown(project: &str, cwd: &Path, runs: &Path, listed: &Listed) -> Value {
+    let mut out = entry(project, listed);
+    if let Err(problem) = fill(&mut out, cwd, runs, listed) {
+        out["problem"] = json!(problem);
+    }
     out
 }
 
@@ -81,7 +87,10 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
     let project = settings.main.file_name().unwrap_or_default();
     let project = project.to_string_lossy();
     let all = runs::list(&folder)?;
-    let listed: Vec<Value> = all.iter().map(|l| shown(&project, &folder, l)).collect();
+    let listed: Vec<Value> = all
+        .iter()
+        .map(|l| shown(&project, cwd, &folder, l))
+        .collect();
     let out = json!({"schemaVersion": SCHEMA_VERSION, "runs": listed});
     Ok(format!("{out:#}\n"))
 }

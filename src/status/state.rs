@@ -7,17 +7,24 @@ pub const ABOUT: &str = "Lists every run of this project as JSON, most recently 
 
 pub const UNKNOWN: &str = "unknown";
 
-pub fn of(kind: Kind, state: &Value) -> &'static str {
+pub fn finished_at(state: &Value) -> Option<&Value> {
+    let saved = ["finishedAt", "finished"]
+        .into_iter()
+        .map(|key| &state[key]);
+    saved.into_iter().find(|value| value.is_string())
+}
+
+pub fn of(kind: Kind, state: &Value, waits: bool) -> &'static str {
+    if finished_at(state).is_some() {
+        return "finished";
+    }
     match kind {
         Kind::Ticket => ticket(state),
-        Kind::Spec => spec(state),
+        Kind::Spec => spec(state, waits),
     }
 }
 
 fn ticket(state: &Value) -> &'static str {
-    if state["finished"].is_string() {
-        return "finished";
-    }
     if !state["owner"]["host"].is_string() {
         return UNKNOWN;
     }
@@ -34,11 +41,13 @@ fn settled(state: &Value, step: &str) -> bool {
     matches!(saved, Some("done" | "skipped"))
 }
 
-fn spec(state: &Value) -> &'static str {
+fn spec(state: &Value, waits: bool) -> &'static str {
     let mut required = STEPS.iter().filter(|(step, _)| *step != "explore");
     if required.all(|(step, _)| settled(state, step)) {
         "finished"
-    } else if stage_a_over(&tickets(state)) && state["steps"]["review"]["state"] == "pending" {
+    } else if waits {
+        "waiting"
+    } else if stage_a_over(&tickets(state)) && !settled(state, "review") {
         UNKNOWN
     } else if state["sessions"].as_array().is_some_and(|s| !s.is_empty()) {
         "in-session"
@@ -74,61 +83,4 @@ pub fn live(state: &Value) -> bool {
         });
         lists(state, "stay", session) || joined && !lists(state, "ended_sessions", session)
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn each_saved_run_has_the_one_state_it_supports() {
-        let claude = json!({"host": "claude"});
-        let waiting = json!({"phase": "plan", "status": "waiting"});
-        let base = json!({"phase": "plan", "sessions": ["a"], "owner": claude});
-        let with = |key: &str, value: Value| {
-            let mut state = base.clone();
-            state[key] = value;
-            state
-        };
-        let tickets = |status: &str| json!({"1": {"status": status, "blockedBy": []}});
-        let steps = |state: &str| {
-            let all = STEPS.iter();
-            Value::Object(
-                all.map(|(k, _)| ((*k).to_string(), json!({ "state": state })))
-                    .collect(),
-            )
-        };
-        let spec = |status: &str, state: &str, sessions: Value| json!({"tickets": tickets(status), "steps": steps(state), "sessions": sessions});
-        for (kind, state, expected) in [
-            (Kind::Ticket, base.clone(), "in-session"),
-            (Kind::Ticket, with("checkpoint", waiting), "waiting"),
-            (Kind::Ticket, with("ended_sessions", json!(["a"])), "ready"),
-            (
-                Kind::Ticket,
-                with("finished", json!("2026-12-01")),
-                "finished",
-            ),
-            (Kind::Ticket, with("owner", Value::Null), "unknown"),
-            (
-                Kind::Ticket,
-                with("checkpoint", json!({"status": "?"})),
-                "unknown",
-            ),
-            (
-                Kind::Spec,
-                spec("running", "pending", json!(["a"])),
-                "in-session",
-            ),
-            (
-                Kind::Spec,
-                spec("merged", "pending", json!(["a"])),
-                "unknown",
-            ),
-            (Kind::Spec, spec("merged", "skipped", json!([])), "finished"),
-            (Kind::Spec, spec("running", "pending", json!([])), "unknown"),
-        ] {
-            assert_eq!(of(kind, &state), expected, "{state}");
-        }
-    }
 }
