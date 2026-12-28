@@ -40,7 +40,7 @@ The page is React with TypeScript and Vite, styled with Mantine. Its colours liv
 
 ### `jig ui` serves the page from the binary (#187)
 
-The server is tiny_http, chosen over axum and a hand-written one. Release CI builds the page and Cargo puts it into the binary, so an installed `jig` needs no Node and no second download. No built file is in git: a `jig` built from source without the page works, and `jig ui` says how to build it.
+The server is tiny_http, chosen over axum and a hand-written one. Release CI builds the page and Cargo puts it into the binary, so an installed `jig` needs no Node and no second download. No built file is in git. Where `install.sh` builds `jig` from source it builds the page first when npm is there; a `jig` built without the page works, and `jig ui` says how to build it.
 
 **Why:** one local user needs no async runtime, and built files in git go stale and hide changes in review.
 

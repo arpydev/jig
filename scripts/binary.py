@@ -3,7 +3,7 @@
 
 A release's binary is switched in once it is proven to be the one GitHub built for that release.
 When <claude home>/workflow-core.json says you own the core and the checkout is not a release, install runs
-`cargo build --release` instead. It replaces only a `jig` that was built from source or that Jig installed, and a
+`cargo build --release` instead, after building the `jig ui` page with npm when npm is there. It replaces only a `jig` that was built from source or that Jig installed, and a
 failed build keeps the old one.
 
 Usage: binary.py install [--dry-run]   (install.sh runs this)
@@ -127,7 +127,8 @@ def no_binary(folder):
     name = "macOS" if system == "Darwin" else f"{system} {machine}"
     core, to = shlex.quote(CORE), shlex.quote(folder.path)
     return (f"there is no jig binary for {name} yet, only for {SUPPORTED}. To build it, install Rust "
-            f"(https://rustup.rs), then run: cd {core} && cargo build --release && mkdir -p {to} && "
+            f"(https://rustup.rs) and Node (https://nodejs.org), then run: cd {core} && npm ci --prefix ui && "
+            f"npm run build --prefix ui && cargo build --release && mkdir -p {to} && "
             f"cp target/release/jig {to}/jig")
 
 
@@ -139,7 +140,8 @@ def asset(tag, folder):
     if not OFFICIAL.search(output("git", "-C", CORE, "config", "--get", "remote.origin.url")):
         raise Skip(f"skipped: this is not a clone of {REPO}, whose releases carry the binary")
     if not tag:
-        raise Skip("skipped: this checkout is not a release. To build it from source: cargo build --release, "
+        raise Skip("skipped: this checkout is not a release. To build it from source: npm ci --prefix ui && "
+                   "npm run build --prefix ui && cargo build --release, "
                    f"then copy target/release/jig to {folder.jig}")
     return f"jig-{tag}-{PLATFORMS[output('uname', '-s'), output('uname', '-m')]}"
 
@@ -203,8 +205,22 @@ def from_source(path):
     return r.returncode == 0 and r.stdout.strip() == SOURCE_VERSION
 
 
+def build_page():
+    """Build the page `jig ui` serves, which cargo puts into the binary. Without it jig still builds."""
+    npm = shutil.which("npm")
+    if not npm:
+        print("page      jig ui has no new page: npm is not on your PATH (https://nodejs.org)", flush=True)
+        return
+    ui = os.path.join(CORE, "ui")
+    for args in (["ci", "--loglevel=error"], ["run", "build", "--silent"]):
+        if subprocess.run([npm, "--prefix", ui, *args], cwd=CORE).returncode:
+            print("page      jig ui has no new page: npm could not build it; its own output says why", flush=True)
+            return
+
+
 def compile_jig():
     """Build this checkout and return the binary's path, or None when cargo fails; its own output says why."""
+    build_page()
     target = os.path.join(CORE, "target")
     env = {name: value for name, value in os.environ.items() if name != "JIG_VERSION"}
     r = subprocess.run(["cargo", "build", "--release", "--quiet", "--manifest-path",
