@@ -153,7 +153,9 @@ fn sent_while_working(value: &Value) -> bool {
 fn kept(value: &Value, side: bool) -> bool {
     let speaks =
         matches!(value["type"].as_str(), Some("user" | "assistant")) || sent_while_working(value);
-    let apps_own = value["isMeta"] == true || value["isCompactSummary"] == true;
+    let apps_own = value["isMeta"] == true
+        || value["isCompactSummary"] == true
+        || value["origin"]["kind"] == "task-notification";
     speaks && !apps_own && (side || value["isSidechain"] != true)
 }
 

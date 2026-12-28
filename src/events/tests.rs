@@ -144,6 +144,32 @@ fn each_recognised_form_of_secret_is_removed() {
         ("curl -u \"admin:$PASS\" x", "curl -u \"admin:$PASS\" x"),
         ("docker run -u 1000:1000 x", "docker run -u 1000:1000 x"),
         ("a basic understanding", "a basic understanding"),
+    ];
+    for (said, expected) in forms {
+        let row = &saved(&[result("e1", said)])[0];
+        assert_eq!(row["text"], expected, "{said}");
+    }
+}
+
+#[test]
+fn a_key_is_removed_at_the_start_of_a_word_and_words_holding_its_prefix_are_kept() {
+    let forms = [
+        (
+            "src/task-runner-configuration-loader.py",
+            "src/task-runner-configuration-loader.py",
+        ),
+        (
+            "risk-assessment-of-the-release-plan",
+            "risk-assessment-of-the-release-plan",
+        ),
+        (
+            concat!("key=", "sk-", "Zq9Zq9Zq9Zq9Zq9Zq9Zq9Zq9"),
+            "key=[removed]",
+        ),
+        (
+            concat!("one\\n", "sk-", "Zq9Zq9Zq9Zq9Zq9Zq9Zq9Zq9"),
+            "one\\n[removed]",
+        ),
         (
             r#"{\"token\": \"abcdefgh12345\"}"#,
             r#"{\"token\": \"[removed]\"}"#,
