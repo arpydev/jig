@@ -39,7 +39,10 @@ class Skipped(test_binary.Released):
         executable(os.path.join(self.fake, "built"), program("built from source"))
         executable(os.path.join(self.path, "cargo"),
                    '#!/bin/sh\nmkdir -p target/release\ncp "$FAKE/built" target/release/jig\n')
+        executable(os.path.join(self.path, "npm"), '#!/bin/sh\necho "$*" >> "$FAKE/npm.log"\n')
         subprocess.run(["sh", "-c", command], env=self.env, cwd=self.tmp, check=True)
+        with open(os.path.join(self.fake, "npm.log")) as f:
+            self.assertEqual(f.read().splitlines(), ["ci --prefix ui", "run build --prefix ui"])
         self.assertEqual(self.version(), "jig built from source")
         self.assertNotIn("The implement and implement-spec skills need it", self.sh("install.sh"))
         self.assertEqual(self.version(), "jig built from source")

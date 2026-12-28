@@ -62,8 +62,8 @@ class SourceBuild(Owned):
         self.npm()
         self.sh("install.sh")
         ci, page, cargo = self.builds()
-        self.assertRegex(ci, r"^npm --prefix \S+/ui ci ")
-        self.assertRegex(page, r"^npm --prefix \S+/ui run build ")
+        self.assertRegex(ci, r"^npm --prefix .+/ui ci ")
+        self.assertRegex(page, r"^npm --prefix .+/ui run build ")
         self.assertRegex(cargo, r"^build --release ")
 
     def test_a_page_that_fails_to_build_is_named_and_jig_is_still_built(self):
