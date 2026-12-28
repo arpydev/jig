@@ -1,9 +1,12 @@
-import { Button, Group, Stack, TextInput } from '@mantine/core';
+import { Button, Group, Stack, Text, TextInput } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { Allowance } from './Allowance';
+import classes from './App.module.css';
 import { KindBadge, StateBadge } from './Badges';
 import { RUN_STATES, TASK_KINDS } from './labels';
+import { PanelToggle } from './PanelToggle';
 import { SessionTree, type Session } from './SessionTree';
+import { ThemeSwitch } from './ThemeSwitch';
 
 const samples: Session[] = [
   {
@@ -17,6 +20,12 @@ const samples: Session[] = [
       { id: 'child', title: 'Explore the report code', state: 'finished', tokens: 31_000, seconds: 180 },
       { id: 'idle', title: 'Review the change', state: 'ready' },
     ],
+  },
+  {
+    id: 'long',
+    title: `A very long session title ${'that keeps on going '.repeat(8)}with_one_unbroken_identifier_at_its_end`,
+    state: 'waiting',
+    kind: 'refactor',
   },
 ];
 
@@ -58,6 +67,26 @@ export function ComponentsPage() {
           </Button>
         </Group>
       </Section>
+      <Section name="Navigation and panels">
+        <Group>
+          <a className={classes.link} href="#navigation" aria-current="page">
+            Current page
+          </a>
+          <a className={classes.link} href="#navigation">
+            Another page
+          </a>
+          <a className={classes.skip} href="#content">
+            Skip to content
+          </a>
+          <ThemeSwitch />
+          {[true, false].map((shown) => (
+            <PanelToggle key={String(shown)} panel="content" name="sample panel" shown={shown} onToggle={() => {}} />
+          ))}
+        </Group>
+        <Text size="xs" c="dimmed" mt={4}>
+          The skip link shows when the keyboard reaches it.
+        </Text>
+      </Section>
       <Section name="Text fields">
         <Group align="flex-start">
           <TextInput label="Empty" placeholder="Reply to this run" />
@@ -73,6 +102,9 @@ export function ComponentsPage() {
       </Section>
       <Section name="Session tree">
         <SessionTree sessions={samples} selected={selected} onSelect={setSelected} />
+      </Section>
+      <Section name="Empty session tree">
+        <SessionTree sessions={[]} onSelect={setSelected} />
       </Section>
     </Stack>
   );

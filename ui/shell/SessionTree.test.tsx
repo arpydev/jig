@@ -28,6 +28,28 @@ describe('session tree', () => {
     expect(within(children).getByRole('button').textContent).toMatch(/Finished.*900 tokens.*42s/);
   });
 
+  it('shows sessions at any depth', () => {
+    const deep: Session = { id: 'c', title: 'Grandchild', state: 'ready' };
+    renderThemed(
+      <SessionTree
+        sessions={[{ ...sessions[0], children: [{ ...sessions[0].children![0], children: [deep] }] }]}
+        onSelect={() => {}}
+      />,
+    );
+    const list = screen.getByRole('list', { name: 'Child sessions of Explore the code' });
+    expect(within(list).getByRole('button', { name: /Grandchild/ })).toBeTruthy();
+  });
+
+  it('rounds large token counts and uneven run times', () => {
+    renderThemed(
+      <SessionTree
+        sessions={[{ id: 'x', title: 'Big', state: 'ready', tokens: 999_999, seconds: 42.6789 }]}
+        onSelect={() => {}}
+      />,
+    );
+    expect(screen.getByRole('button').textContent).toMatch(/1\.0M tokens43s/);
+  });
+
   it('says usage is not recorded rather than showing zero', () => {
     tree();
     expect(screen.getByRole('button', { name: /Fix the date/ }).textContent).toMatch(/Unknown.*not recorded/);

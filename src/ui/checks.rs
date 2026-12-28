@@ -8,6 +8,7 @@ pub struct Asked<'a> {
     pub host: Vec<&'a str>,
     pub origin: Vec<&'a str>,
     pub cookie: Vec<&'a str>,
+    pub fetched_from: Vec<&'a str>,
 }
 
 pub struct Gate {
@@ -47,7 +48,12 @@ impl Gate {
 
     pub fn check(&mut self, asked: &Asked) -> Option<Reply> {
         let own = format!("http://{}", self.host);
-        if asked.host != [self.host.as_str()] || asked.origin.iter().any(|o| *o != own) {
+        let elsewhere = asked.origin.iter().any(|o| *o != own)
+            || asked
+                .fetched_from
+                .iter()
+                .any(|site| !matches!(*site, "same-origin" | "none"));
+        if asked.host != [self.host.as_str()] || elsewhere {
             return Some(refused(403, "jig ui answers only its own address."));
         }
         if asked.method != "GET" {

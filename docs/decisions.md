@@ -46,7 +46,7 @@ The server is tiny_http, chosen over axum and a hand-written one. Release CI bui
 
 ### A one-time code opens the page (#187)
 
-`jig ui` listens on this machine only, on a free port, and opens a link with a code. The page swaps it for a cookie that scripts can't read and other sites can't send, and the code stops working. Each start makes a new key. Requests from another host name or origin are refused, and no address takes a file path.
+`jig ui` listens on this machine only, on a free port, and opens a link with a code. The page swaps it for a cookie that scripts can't read and other sites can't send, and the code stops working. Each start makes a new key. Requests from another host name or origin, or that the browser marks as from another page, are refused, and no address takes a file path. A request with a body gets no answer and its connection is left open, because `tiny_http` would otherwise read the whole body, however large it claims to be. Cookies ignore ports, so the browser also sends the key's cookie to any other server on this machine; that is accepted while the page only reads.
 
 **Why:** any web page the developer visits can send requests to a port on their machine, so being local isn't enough.
 

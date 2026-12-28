@@ -1,26 +1,26 @@
 import '@mantine/core/styles.css';
 import './global.css';
-import { Button, MantineProvider, Text, useComputedColorScheme, useMantineColorScheme } from '@mantine/core';
+import { MantineProvider, Text } from '@mantine/core';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Allowance } from './Allowance';
 import { ComponentsPage } from './ComponentsPage';
+import { PanelToggle } from './PanelToggle';
 import { cssVariables, theme } from './theme';
+import { ThemeSwitch } from './ThemeSwitch';
 import classes from './App.module.css';
+
+const decoded = (text: string) => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+};
 
 const address = () => {
   const [, , project = '', page = ''] = location.pathname.split('/');
-  return { project: decodeURIComponent(project), page: page === 'components' ? page : '' };
+  return { project: decoded(project), page: page === 'components' ? page : '' };
 };
-
-function ThemeSwitch() {
-  const { setColorScheme } = useMantineColorScheme();
-  const scheme = useComputedColorScheme('light');
-  return (
-    <Button variant="default" size="xs" onClick={() => setColorScheme(scheme === 'light' ? 'dark' : 'light')}>
-      Theme: {scheme}
-    </Button>
-  );
-}
 
 function Layout() {
   const [{ project, page }, setAddress] = useState(address);
@@ -30,10 +30,16 @@ function Layout() {
   const base = `/p/${encodeURIComponent(project)}/`;
 
   useEffect(() => {
-    const onPop = () => setAddress(address());
+    const onPop = () => {
+      navigated.current = true;
+      setAddress(address());
+    };
     addEventListener('popstate', onPop);
     return () => removeEventListener('popstate', onPop);
   }, []);
+  useEffect(() => {
+    document.title = `${page ? 'Components' : 'Sessions'} · ${project} · jig`;
+  }, [page, project]);
   useEffect(() => {
     if (navigated.current) heading.current?.focus();
   }, [page]);
@@ -56,14 +62,12 @@ function Layout() {
   );
 
   const toggle = (panel: 'list' | 'details', name: string) => (
-    <Button
-      variant="default"
-      size="xs"
-      aria-controls={panel}
-      onClick={() => setShown((now) => ({ ...now, [panel]: !now[panel] }))}
-    >
-      {shown[panel] ? 'Hide' : 'Show'} {name}
-    </Button>
+    <PanelToggle
+      panel={panel}
+      name={name}
+      shown={shown[panel]}
+      onToggle={() => setShown((now) => ({ ...now, [panel]: !now[panel] }))}
+    />
   );
 
   return (

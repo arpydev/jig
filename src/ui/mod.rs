@@ -5,6 +5,7 @@ use crate::cli::{say, Command, Failure, Outcome};
 use crate::repo;
 use checks::Gate;
 use routes::{Reply, Site};
+use std::os::unix::process::CommandExt as _;
 use std::path::Path;
 use std::process::Stdio;
 use tiny_http::{Header, Request, Response, Server};
@@ -42,10 +43,12 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
     );
     say(&format!("jig ui: {link}\n{}", site.note()))?;
     open(&link);
-    for request in server.incoming_requests() {
+    loop {
+        let request = server
+            .recv()
+            .map_err(|e| format!("can't accept a connection: {e}"))?;
         answer(request, &mut gate, &site);
     }
-    Ok(String::new())
 }
 
 fn header<'a>(request: &'a Request, name: &'static str) -> Vec<&'a str> {
@@ -57,13 +60,22 @@ fn header<'a>(request: &'a Request, name: &'static str) -> Vec<&'a str> {
         .collect()
 }
 
+fn would_read_its_whole_body_when_dropped(request: &Request) -> bool {
+    request.body_length().unwrap_or(0) > 0
+}
+
 fn answer(request: Request, gate: &mut Gate, site: &Site) {
+    if would_read_its_whole_body_when_dropped(&request) {
+        std::mem::forget(request);
+        return;
+    }
     let asked = checks::Asked {
         method: request.method().as_str(),
         url: request.url(),
         host: header(&request, "Host"),
         origin: header(&request, "Origin"),
         cookie: header(&request, "Cookie"),
+        fetched_from: header(&request, "Sec-Fetch-Site"),
     };
     let reply = gate
         .check(&asked)
@@ -105,6 +117,7 @@ fn open(link: &str) {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
+        .process_group(0)
         .spawn();
     if let Ok(mut child) = opened {
         std::thread::spawn(move || child.wait());

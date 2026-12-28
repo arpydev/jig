@@ -14,10 +14,13 @@
   display: block;
   width: 100%;
   padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border-left: 3px solid transparent;
+  overflow-wrap: anywhere;
 }
 
 .row[aria-current] {
   background: var(--jig-selected);
+  border-left-color: var(--jig-accent);
 }
 
 .row:focus-visible {

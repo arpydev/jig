@@ -55,6 +55,12 @@ class CheckScript(unittest.TestCase):
         self.assertLess(build, calls.index("cargo clippy --all-targets -- -D warnings"))
         self.assertIn("npm --prefix ui test --silent", calls)
 
+    def test_the_page_is_built_before_the_tests_that_serve_it(self):
+        code, out, calls = self.check("tests", "2/3", npm=True)
+        self.assertEqual(code, 0, out)
+        self.assertLess(calls.index("npm --prefix ui run build --silent"), calls.index(f"{RUNNER} tests --shard 2/3"))
+        self.assertNotIn("npm --prefix ui test --silent", calls)
+
     def test_a_failing_page_build_or_test_fails_the_build_by_name(self):
         for step in ("ci", "run build", "test"):
             with self.subTest(step=step):

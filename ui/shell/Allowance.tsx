@@ -1,5 +1,5 @@
 import { Progress, Text } from '@mantine/core';
-import { runTime } from './usage';
+import { duration } from './usage';
 
 export type Reading = { used: number; resetsIn?: number };
 
@@ -13,12 +13,14 @@ function Row({ name, reading }: { name: string; reading?: Reading }) {
       </Text>
     );
   const low = reading.used >= 90;
+  const { resetsIn } = reading;
   return (
     <div>
       <Text size="xs">
-        {name}: {reading.used}% used
+        {name}: {Math.round(reading.used)}% used
         {low && ', nearly used up'}
-        {reading.resetsIn !== undefined && `, resets in ${runTime(reading.resetsIn)}`}
+        {resetsIn !== undefined &&
+          (resetsIn > 0 ? `, resets in ${duration(resetsIn)}` : ', reset time passed, so this is old')}
       </Text>
       <Progress
         mt={4}

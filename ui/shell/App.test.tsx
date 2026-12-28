@@ -1,8 +1,10 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
 import { App } from './App';
+import globalCss from './global.css?raw';
+import treeCss from './SessionTree.module.css?raw';
 import { RUN_STATES, TASK_KINDS } from './labels';
 
 const open = (path: string) => {
@@ -49,6 +51,60 @@ describe('layout', () => {
   });
 });
 
+describe('addresses', () => {
+  it('shows a project whose name holds a stray percent sign', () => {
+    open('/p/100%/');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('100% sessions');
+  });
+
+  it('titles the tab with the page and the project', async () => {
+    open('/p/sample-app/');
+    expect(document.title).toBe('Sessions · sample-app · jig');
+    await userEvent.setup().click(screen.getByRole('link', { name: 'Components' }));
+    expect(document.title).toBe('Components · sample-app · jig');
+  });
+
+  it('moves focus to the heading on Back, also after a reload', () => {
+    open('/p/sample-app/components');
+    history.replaceState(null, '', '/p/sample-app/');
+    act(() => void dispatchEvent(new PopStateEvent('popstate')));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'sample-app sessions' }));
+  });
+
+  it('leaves a modified click on a page link to the browser', () => {
+    open('/p/sample-app/');
+    let taken: boolean | undefined;
+    addEventListener(
+      'click',
+      (event) => {
+        taken = event.defaultPrevented;
+        event.preventDefault();
+      },
+      { once: true },
+    );
+    fireEvent.click(screen.getByRole('link', { name: 'Components' }), { ctrlKey: true });
+    expect(taken).toBe(false);
+    expect(location.pathname).toBe('/p/sample-app/');
+  });
+});
+
+describe('shared look', () => {
+  it('gives the page the tested colours and Mantine the reduced-motion setting', () => {
+    open('/p/sample-app/');
+    const styles = [...document.querySelectorAll('style')].map((style) => style.textContent).join('');
+    expect(styles).toContain('--jig-accent: #3550c8');
+    expect(document.documentElement.getAttribute('data-respect-reduced-motion')).toBe('true');
+  });
+
+  it('stops every transition and animation under reduced motion', () => {
+    expect(globalCss).toMatch(/prefers-reduced-motion: reduce[^@]*transition-duration: 0s[^@]*animation-duration: 0s/);
+  });
+
+  it('marks the selected session with an accent edge, not the fill alone', () => {
+    expect(treeCss).toMatch(/\.row\[aria-current\][^}]*border-left-color: var\(--jig-accent\)/);
+  });
+});
+
 describe('sessions page', () => {
   it('has the session list and the details beside the main content as landmarks', () => {
     open('/p/sample-app/');
@@ -82,6 +138,18 @@ describe('component page', () => {
     open('/p/sample-app/components');
     for (const name of [...RUN_STATES.map((state) => state.name), ...TASK_KINDS])
       expect(screen.getAllByText(name, { selector: 'span' }).length).toBeGreaterThan(0);
+  });
+
+  it('shows the layout controls in each state, and an empty and a long session tree', () => {
+    open('/p/sample-app/components');
+    for (const name of ['Current page', 'Another page', 'Skip to content'])
+      expect(screen.getAllByRole('link', { name }).length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'Current page' }).getAttribute('aria-current')).toBe('page');
+    for (const name of ['Hide sample panel', 'Show sample panel'])
+      expect(screen.getByRole('button', { name })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /^Theme: / }).length).toBe(2);
+    expect(screen.getByText('No sessions yet.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /very long session title/ })).toBeTruthy();
   });
 });
 

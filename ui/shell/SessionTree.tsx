@@ -1,7 +1,7 @@
 import { Group, Text, UnstyledButton } from '@mantine/core';
 import { KindBadge, StateBadge } from './Badges';
 import type { RunState, TaskKind } from './labels';
-import { runTime, tokenCount } from './usage';
+import { duration, tokenCount } from './usage';
 import classes from './SessionTree.module.css';
 
 export type Session = {
@@ -33,30 +33,34 @@ function Row({ session, selected, onSelect }: Omit<Props, 'sessions'> & { sessio
           {tokenCount(session.tokens)}
         </Text>
         <Text span size="xs" c="dimmed">
-          {runTime(session.seconds)}
+          {duration(session.seconds)}
         </Text>
       </Group>
     </UnstyledButton>
   );
 }
 
-export function SessionTree({ sessions, ...rest }: Props) {
+function Branch({ sessions, label, ...rest }: Props & { label?: string }) {
   return (
-    <ul className={classes.tree}>
+    <ul className={label ? classes.children : classes.tree} aria-label={label}>
       {sessions.map((session) => (
         <li key={session.id}>
           <Row session={session} {...rest} />
           {session.children && (
-            <ul className={classes.children} aria-label={`Child sessions of ${session.title}`}>
-              {session.children.map((child) => (
-                <li key={child.id}>
-                  <Row session={child} {...rest} />
-                </li>
-              ))}
-            </ul>
+            <Branch sessions={session.children} label={`Child sessions of ${session.title}`} {...rest} />
           )}
         </li>
       ))}
     </ul>
   );
+}
+
+export function SessionTree(props: Props) {
+  if (props.sessions.length === 0)
+    return (
+      <Text size="sm" c="dimmed">
+        No sessions yet.
+      </Text>
+    );
+  return <Branch {...props} />;
 }

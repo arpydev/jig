@@ -2,6 +2,7 @@
 import http.client
 import os
 import re
+import resource
 import signal
 import socket
 import subprocess
@@ -29,10 +30,11 @@ class Server(unittest.TestCase):
         self.opened = os.path.join(tmp.name, "opened")
         browser = os.path.join(tmp.name, "browser")
         with open(browser, "w") as f:
-            f.write(f'#!/bin/sh\nprintf %s "$1" > "{self.opened}.new" && mv "{self.opened}.new" "{self.opened}"\n')
+            f.write(f'#!/bin/sh\nps -o pgid= -p $$ > "{self.opened}.group"\n'
+                    f'printf %s "$1" > "{self.opened}.new" && mv "{self.opened}.new" "{self.opened}"\n')
         os.chmod(browser, 0o755)
-        self.process = subprocess.Popen([BINARY, "ui"], cwd=repo, stdout=subprocess.PIPE, text=True,
-                                        env={"PATH": "/usr/bin:/bin", "HOME": tmp.name, "BROWSER": browser})
+        self.repo, self.env = repo, {"PATH": "/usr/bin:/bin", "HOME": tmp.name, "BROWSER": browser}
+        self.process = subprocess.Popen([BINARY, "ui"], cwd=repo, stdout=subprocess.PIPE, text=True, env=self.env)
         self.addCleanup(self.stop)
         self.said = self.process.stdout.readline()
         self.link = re.search(r"http://\S+", self.said).group()
@@ -99,7 +101,54 @@ class Server(unittest.TestCase):
         self.assertEqual(self.get(f"{self.project}?code={self.code}")[0], 403, "used code")
         self.assertEqual(self.get(self.project, method="POST", Cookie=cookie)[0], 405)
         own = f"http://127.0.0.1:{self.port}"
-        self.assertNotIn(self.get(self.project, Cookie=cookie, Origin=own)[0], (403, 404))
+        served = 200 if BUILT else 503
+        self.assertEqual(self.get(self.project, Cookie=cookie, Origin=own)[0], served)
+
+    def test_a_fetch_the_browser_marks_as_from_another_page_is_refused(self):
+        cookie = self.key()
+        for site, status in (("same-site", 403), ("cross-site", 403), ("same-origin", None), ("none", None)):
+            with self.subTest(site):
+                got = self.get(self.project, **{"Cookie": cookie, "Sec-Fetch-Site": site})[0]
+                self.assertEqual(got, status or (200 if BUILT else 503))
+
+    def test_a_refused_body_that_never_arrives_neither_stops_nor_stalls_the_server(self):
+        cookie = self.key()
+        for length in (100_000, 9_999_999_999_999_999):
+            with self.subTest(length):
+                with socket.create_connection(("127.0.0.1", self.port), timeout=5) as held:
+                    held.sendall(f"POST / HTTP/1.1\r\nHost: evil\r\nContent-Length: {length}\r\n\r\n".encode())
+                    time.sleep(0.2)
+                    self.assertEqual(self.get(self.project, Cookie=cookie)[0], 200 if BUILT else 503)
+
+    def test_the_browser_runs_apart_so_ctrl_c_does_not_reach_it(self):
+        for _ in range(500):
+            if os.path.exists(self.opened):
+                break
+            time.sleep(0.01)
+        with open(self.opened + ".group") as f:
+            self.assertNotEqual(int(f.read()), os.getpgid(self.process.pid))
+
+    def test_when_it_cannot_accept_a_connection_it_fails_and_says_why(self):
+        self.stop()
+
+        def limit():
+            resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
+
+        process = subprocess.Popen([BINARY, "ui"], cwd=self.repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   text=True, preexec_fn=limit, env=self.env)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        port = urlsplit(re.search(r"http://\S+", process.stdout.readline()).group()).port
+        held = []
+        self.addCleanup(lambda: [connection.close() for connection in held])
+        try:
+            for _ in range(80):
+                held.append(socket.create_connection(("127.0.0.1", port), timeout=1))
+        except OSError:
+            pass
+        _, said = process.communicate(timeout=10)
+        self.assertNotEqual(process.returncode, 0)
+        self.assertIn("can't accept a connection", said)
 
     def test_a_wrong_code_gets_no_key_and_does_not_spend_the_right_one(self):
         status, headers, _ = self.get(f"{self.project}?code=0000")

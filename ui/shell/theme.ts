@@ -75,7 +75,6 @@ const variables = (p: Palette): Record<string, string> => ({
   '--jig-selected': p.selected,
   '--jig-line': p.line,
   '--jig-field-line': p.fieldLine,
-  '--jig-muted': p.muted,
   '--jig-accent': p.accent,
   '--jig-on-accent': p.onAccent,
   ...Object.fromEntries(
