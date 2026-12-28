@@ -72,9 +72,15 @@ The Roadmap page replaces a hand-updated release page. `jig ui` passes on one `g
 
 The Runs page gets what `jig runs` and `jig status --json` print, from the same code, and reads it again every two seconds. Nothing is cached or started. Filters live in the page's address.
 
-`jig runs` counts each run's sessions as `working` or `waiting`. A run's live session waits when the run waits for the developer's yes, and works otherwise. A subagent under it, at any depth, works until its saved events end with `finished` or `failed`. Events are copied at stage end, so subagents of a stage in progress can be missing, and the page says so. A run whose state is unknown has no count.
+`jig runs` counts each run's sessions as `working` or `waiting`, by the rule the session tree shows (#194): a session that ended is finished; one whose turn is over, or that asked the developer a question with no answer yet, is waiting; any other is working. A subagent whose turn is over is finished. The list reads saved events only, which are copied at stage end and when a run's sessions are read, so sessions of a stage in progress can be missing, and the page says so. A run whose state is unknown has no count.
 
 **Why:** the page and the terminal can't disagree when they share the code. Reading the host's transcripts on every refresh would be current, but slower, and would tie the page to one host's files.
+
+### A run's conversations are read from saved events (#194)
+
+Reading a run's sessions first copies its new events, so `jig ui` writes to the run's event files and nothing else. Content from a session is treated as hostile: the page's policy lets it run and load only its own things, HTML shows as text, and a remote image is a link. Saved events hold each message's author, each edit's old and new text (16,000 characters in all, secrets removed) and no pasted images.
+
+**Why:** a conversation holds whatever a tool or a web page put into it. Two layers, what the page draws and what the browser allows, mean one mistake isn't enough.
 
 ## Scripts over prose
 

@@ -137,7 +137,8 @@ fn of_block(row: &Row, at: usize, block: &Value) -> Option<Event> {
         Some("text") => said(row, at, block["text"].as_str().unwrap_or_default()),
         Some("tool_use") => called(row, block).or_else(unread),
         Some("tool_result") => answered(row, block).or_else(unread),
-        Some("thinking" | "redacted_thinking" | "image" | "document") => None,
+        Some("image") => said(row, at, "[image not saved]"),
+        Some("thinking" | "redacted_thinking" | "document") => None,
         _ => unread(),
     }
 }

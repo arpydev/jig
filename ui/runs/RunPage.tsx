@@ -1,5 +1,6 @@
 import { Stack, Text } from '@mantine/core';
 import { useId, type ReactNode } from 'react';
+import { Conversation } from '../conversation/Conversation';
 import { StateBadge } from '../shell/Badges';
 import { PageLink } from '../shell/PageLink';
 import { DateOf } from './RunList';
@@ -207,6 +208,13 @@ export function RunPage({ folder, listed: found, back, selected, onSelect }: Pro
       )}
       {!data && !problem && <Text role="status">Reading the run…</Text>}
       {data && <RunSessions source={`${folder}/sessions.json`} selected={selected} onSelect={onSelect} />}
+      {data && selected && (
+        <Conversation
+          key={selected}
+          session={selected}
+          source={`${folder}/sessions/${encodeURIComponent(selected)}.json`}
+        />
+      )}
       {data && <Details status={data} />}
     </Stack>
   );

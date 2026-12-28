@@ -115,6 +115,16 @@ fn a_question_to_the_developer_is_its_own_kind_of_action() {
 }
 
 #[test]
+fn a_pasted_image_says_it_was_not_saved() {
+    let pasted = json!([
+        {"type": "image", "source": {"type": "base64", "data": "aGVsbG8="}},
+        {"type": "text", "text": "what is this?"},
+    ]);
+    let rows = saved(&projects(&[row("user", "u1", &pasted)]));
+    assert_eq!(each(&rows, "text"), ["[image not saved]", "what is this?"]);
+}
+
+#[test]
 fn a_launched_session_names_the_session_that_started_it() {
     let derived = json!({"type": "derived-from", "sessionId": "s1", "sessions": [
         {"id": null, "via": "launch", "started": "s1"},
