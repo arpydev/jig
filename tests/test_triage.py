@@ -1,5 +1,5 @@
 """Tests for `jig triage`: no finding of a saved review is dropped, and one that breaks an acceptance criterion is
-left only on the developer's typed words. Drives the built `jig` and the real prompt hook."""
+left only with a reason, which goes in the pull request body. A missing review needs the developer's typed words. Drives the built `jig` and the real prompt hook."""
 import json
 import os
 import subprocess
@@ -9,6 +9,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from typed_rows import type_into  # noqa: E402
 import jig_binary  # noqa: E402
+from test_hooks import bash, isolate_pack_denylist  # noqa: E402
 from test_stage import GOOD_HANDOFF, StageBase  # noqa: E402
 from ticket_project import Tickets  # noqa: E402
 
@@ -29,8 +30,12 @@ def review(spec=SPEC, correct=CORRECT, prose="## What I ran", bare=()):
 
 
 def triage(*rows):
-    lines = "".join(f"| {finding} | {outcome} | why |\n" for finding, outcome in rows)
+    lines = "".join(f"| {finding} | {outcome} | {why[0] if why else 'why'} |\n" for finding, outcome, *why in rows)
     return "| Finding | Outcome | Why |\n|---|---|---|\n" + lines
+
+
+def findings(*lines):
+    return "<!-- jig: left review findings -->\n" + "\n".join(lines) + "\n<!-- /jig: left review findings -->\n\n"
 
 
 FIXED = triage(("S1", "fixed"), ("C1", "fixed"))
@@ -200,51 +205,80 @@ class Findings(Triaged):
         self.assertIn("0 findings", self.passes())
 
 
-class DevelopersWords(Triaged):
-    """Criterion 3."""
+class LeftWithAReason(Triaged):
+    """#229: a finding that breaks a criterion is left with a reason, and the pull request body says so."""
 
-    LEFT = triage(("S1", "left"), ("C1", "left"))
+    def body(self):
+        path = os.path.join(self.runs, "7-pr-body.md")
+        if not os.path.exists(path):
+            return None
+        with open(path) as f:
+            return f.read()
 
-    def test_a_left_finding_with_a_criterion_needs_the_words_and_one_with_none_does_not(self):
-        self.saved(rows=self.LEFT)
-        self.assertNotIn("C1", self.fails("override leave-s1 <reason>"))
-        self.types("override leave-s1 it is a follow-up")
+    def test_a_left_finding_with_a_reason_passes_with_nothing_typed(self):
+        self.saved(rows=triage(("S1", "left", "it is a follow-up"), ("C1", "fixed")))
         self.assertIn("it is a follow-up", self.passes())
-        self.passes()
-        self.assertEqual(self.logged(), [("leave-s1", "it is a follow-up")])
-        self.assertEqual(self.state()["left"]["S1"], {"line": SPEC, "reason": "it is a follow-up"})
-
-    def test_rejected_as_wrong_is_left_too(self):
-        self.saved(rows=triage(("S1", "wrong"), ("C1", "fixed")))
-        self.fails("override leave-s1")
-
-    def test_words_for_another_finding_or_typed_elsewhere_do_not_count(self):
-        self.saved(rows=self.LEFT)
-        self.types("override leave-c1 not this one")
-        self.types("override leave-s1 another session", session="s2")
-        self.fails("override leave-s1")
         self.assertEqual(self.logged(), [])
 
-    def test_words_that_no_longer_lift_anything_are_not_listed(self):
-        self.saved(rows=self.LEFT)
-        self.types("override leave-s1 cosmetic")
-        self.assertIn("Left on the developer's words: S1", self.passes())
-        self.saved()
-        self.assertNotIn("Left on the developer's words", self.passes())
+    def test_a_left_finding_with_a_criterion_and_no_reason_fails_and_one_with_none_does_not(self):
+        for row in ("| S1 | left | |", "| S1 | left |", "| S1 | left", "| S1 | left | - |", "| S1 | left | \u2014 |", "| S1 | left | -- |", "| S1 | left | `-` |"):
+            with self.subTest(row):
+                self.saved(rows=triage(("C1", "left", "")) + row + "\n")
+                said = self.fails("S1 is left", "Why column")
+                self.assertNotIn("C1", said)
+                self.assertNotIn("override", said)
+        self.assertIsNone(self.body())
 
-    def test_a_second_review_that_reuses_the_number_asks_again(self):
-        self.saved(rows=self.LEFT)
-        self.types("override leave-s1 later")
-        self.passes()
-        self.saved(rows=self.LEFT, spec="S1 [criterion 3] Something else.")
-        self.fails("override leave-s1")
+    def test_rejected_as_wrong_still_fails_with_a_reason(self):
+        self.saved(rows=triage(("S1", "wrong", "not so"), ("C1", "fixed")))
+        self.fails("S1's row says neither fixed nor left")
 
-    def test_the_words_cover_the_whole_finding_with_its_detail(self):
-        self.saved(rows=self.LEFT, spec=f"{SPEC}\n  It needs two sessions.")
-        self.types("override leave-s1 later")
+    def test_the_body_lists_each_left_finding_once_and_drops_one_since_fixed(self):
+        own = "- Adds x\n- Leaves S3 [bucket] public\n\nCloses #7\n"
+        self.put("pr-body", own)
+        correct = "- **C1 [criterion 3]** The log isn't rotated.\n  It grows."
+        first = "- Leaves S1 [criterion 2] A dropped finding passes. Reason: later\n"
+        second = "- Leaves **C1 [criterion 3]** The log isn't rotated. It grows. Reason: `a | b < 3` is rare\n"
+        self.saved(rows=triage(("S1", "left", "later"), ("C1", "left", "`a | b < 3` is rare")), correct=correct)
+        self.assertIn(first + second, self.passes())
         self.passes()
-        self.saved(rows=self.LEFT, spec=f"{SPEC}\n  It also corrupts the state.")
-        self.fails("override leave-s1")
+        self.assertEqual(self.body(), findings(first.rstrip(), second.rstrip()) + own)
+        self.saved(rows=triage(("S1", "fixed"), ("C1", "left", "`a | b < 3` is rare")), correct=correct)
+        self.passes()
+        self.assertEqual(self.body(), findings(second.rstrip()) + own)
+        self.saved(correct=correct)
+        self.passes()
+        self.assertEqual(self.body(), own)
+
+    def test_a_missing_body_is_made_only_when_there_is_a_finding_to_list(self):
+        self.saved(rows=triage(("S1", "fixed"), ("C1", "left", "cosmetic")))
+        self.passes()
+        self.assertIsNone(self.body())
+        self.saved(rows=triage(("S1", "left", "later"), ("C1", "fixed")))
+        self.passes()
+        self.assertEqual(self.body(), findings("- Leaves S1 [criterion 2] A dropped finding passes. Reason: later"))
+
+
+class WordCap(unittest.TestCase):
+    """#229: the outbound guard's cap on a pull request body leaves the lines for left findings out."""
+
+    def setUp(self):
+        isolate_pack_denylist(self)
+
+    def sent(self, body):
+        return bash("outbound-guard.py", f"gh pr create -t x --body '{body}'")
+
+    def test_lines_for_left_findings_do_not_count(self):
+        words = " ".join(["word"] * 40)
+        left = "\n".join(f"- Leaves **C{i} [Criteria 3\u00a0AND\u00a05]**\u00a0{words} Reason: later" for i in range(5))
+        self.assertEqual(self.sent(findings(left) + "Adds a thing."), "ask")
+        self.assertEqual(self.sent(f"Adds a thing.\n{left}"), "deny")
+        self.assertEqual(self.sent(f"- Leaves S3 [bucket] {(words + " ") * 5}"), "deny")
+        self.assertEqual(self.sent(findings(f"- Leaves S3 [criterion absent {(words + ' ') * 5}")), "deny")
+
+
+class DevelopersWords(Triaged):
+    """A missing or unnumbered review still needs the developer's typed words."""
 
     def test_a_missing_review_passes_on_the_developers_words_alone(self):
         self.types("override no-review the reviewers were down")
@@ -274,10 +308,10 @@ class DevelopersWords(Triaged):
         self.assertNotIn("neither numbered", self.fails("can't be read: C2 (criterion 2) drops."))
 
     def test_a_background_answer_cannot_carry_the_words(self):
-        for words in ("override leave-c1 fine", "ok, override no-review it failed"):
-            r = self.stage_free("implement", "7", "--say", words)
-            self.assertNotEqual(r.returncode, 0, r.stdout)
-            self.assertIn("type it in this conversation", r.stderr)
+        r = self.stage_free("implement", "7", "--say", "ok, override no-review it failed")
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertIn("type it in this conversation", r.stderr)
+        self.assertNotIn("override leave-", r.stderr)
 
     def stage_free(self, *args):
         return subprocess.run(jig_binary.as_session(args, "s1"), cwd=self.root, env=self.env, capture_output=True, text=True)
@@ -298,17 +332,36 @@ class Retro(Triaged):
         return subprocess.run(command, cwd=self.root, env=self.env, capture_output=True, text=True)
 
     def test_a_failing_triage_keeps_the_run_at_review_until_it_passes(self):
-        self.saved(rows=triage(("S1", "left"), ("C1", "fixed")))
+        self.saved(rows=triage(("S1", "left", ""), ("C1", "fixed")))
         r = self.advance()
         self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("override leave-s1", r.stderr)
+        self.assertIn("Why column", r.stderr)
         self.assertEqual(self.state()["phase"], "review")
-        self.types("override leave-s1 later")
-        self.assertEqual(self.advance().returncode, 1, "advance spends no words")
+        self.saved(rows=triage(("S1", "left", "later"), ("C1", "fixed")))
         self.passes()
         r = self.advance()
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.state()["phase"], "retro")
+
+    def test_the_retro_waits_for_the_body_to_list_each_left_finding(self):
+        self.saved(rows=triage(("S1", "left", "later"), ("C1", "fixed")))
+        r = self.advance()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("7-pr-body.md", r.stderr)
+        self.passes()
+        self.put("pr-body", "- Adds x\n")
+        r = self.advance()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(self.state()["phase"], "review")
+        self.passes()
+        r = self.advance()
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_no_skill_asks_for_the_typed_words_to_leave_a_finding(self):
+        for folder, _, names in os.walk(os.path.join(CORE, "skills")):
+            for name in (n for n in names if n.endswith(".md")):
+                with open(os.path.join(folder, name)) as f:
+                    self.assertNotIn("override leave-", f.read(), os.path.join(folder, name))
 
     def test_a_reopened_run_needs_a_new_review(self):
         self.saved()

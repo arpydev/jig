@@ -19,7 +19,7 @@ One problem a reviewer reports. A Spec or Correctness finding is one numbered li
 _Avoid_: issue (a tracker ticket), defect
 
 **Triage**
-The saved answer to each finding of a run's review: `fixed` or `left`. A finding is left unless it was fixed, and one that breaks a criterion can be left only on the developer's own words.
+The saved answer to each finding of a run's review: `fixed` or `left`. A finding is left unless it was fixed, and one that breaks a criterion can be left only with a reason, which the pull request description repeats.
 _Avoid_: verdicts, dismissal
 
 **Saved event**

@@ -103,7 +103,7 @@ End with a one-line summary: total findings per axis, and the worst issue _withi
 
 The caller triages, not the reviewers. Check every finding yourself, and confirm it or say why it's wrong. Where the failure can be run (a command, a test, a dev server), reproduce it before calling it confirmed. A finding checked only by reading code is plausible, and say so, because the developer approves fixes on your word. Show the developer the rejected ones too, with your reason, so they can overrule you. Existing problems are reported, not silently fixed.
 
-When the caller names a run, record the triage in `<runData>/runs/<run>-triage.md`, one table row per Spec and Correctness finding: `| C1 | fixed | why |` or `| C1 | left | why |`. `left` is anything not fixed, "wrong" and "already recorded" included.
+When the caller names a run, record the triage in `<runData>/runs/<run>-triage.md`, one table row per Spec and Correctness finding: `| C1 | fixed | why |` or `| C1 | left | why |`. `left` is anything not fixed, "wrong" and "already recorded" included. A left finding that breaks an acceptance criterion needs its reason in the Why column: the PR body lists both.
 
 Then two more checks:
 

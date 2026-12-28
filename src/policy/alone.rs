@@ -72,6 +72,16 @@ pub fn carries_on(words: &[Word]) -> bool {
     }
 }
 
+pub(super) fn edits_pr_body(words: &[Word], file: &std::path::Path) -> bool {
+    let [gh, pr, edit, number, flag, body] = words else {
+        return false;
+    };
+    [gh, pr, edit, flag].iter().all(|word| !word.quoted)
+        && [gh.text(), pr.text(), edit.text(), flag.text()] == ["gh", "pr", "edit", "--body-file"]
+        && number.text().parse::<u64>().is_ok_and(|number| number > 0)
+        && crate::repo::realpath(std::path::Path::new(body.text())) == file
+}
+
 pub fn is_jig(program: &str) -> bool {
     program.rsplit('/').next() == Some("jig")
 }

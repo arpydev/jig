@@ -2,7 +2,7 @@ use super::asked::{Move, NOT_SIGNED_OFF, NO_PR, SKIP_DIAGRAM};
 use super::Step;
 use crate::repo::{quote, SKILLS_BESIDE_THE_CALLER};
 use crate::runs::place_of;
-use crate::transition::{diagram, git, pull_request, triage};
+use crate::transition::{diagram, git, published_pr, pull_request, triage};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
@@ -81,9 +81,14 @@ impl Step<'_> {
             bends.extend(self.diagram()?);
         }
         if phase == "retro" && state["phase"] != "retro" {
-            bends.extend(self.pull_request()?);
+            let branch = state["owner"]["branch"].as_str();
+            let no_pr = self.pull_request(branch)?;
             bends.extend(self.signed_off()?);
-            triage::require(self.runs, ticket, state)?;
+            let lines = triage::require(self.runs, ticket, state)?;
+            if let Some(lines) = lines.filter(|_| no_pr.is_none()) {
+                self.check_pr_description(branch, &lines)?;
+            }
+            bends.extend(no_pr);
         }
         Ok(bends)
     }
@@ -99,9 +104,9 @@ impl Step<'_> {
         })
     }
 
-    fn pull_request(&self) -> Result<Option<Bend>, String> {
+    fn pull_request(&self, branch: Option<&str>) -> Result<Option<Bend>, String> {
         let ticket = &self.asked.ticket;
-        let found = match pull_request(self.cwd, ticket, None) {
+        let found = match pull_request(self.cwd, ticket, branch) {
             Ok(Some(found)) if found.is(&["OPEN", "MERGED"]) => return Ok(None),
             Ok(Some(found)) => found.state,
             Ok(None) => "none found".to_string(),
@@ -111,6 +116,17 @@ impl Step<'_> {
         bent(self.asked, NO_PR, "retro-needs-pr", what).map(Some).ok_or_else(|| {
             format!("the retro runs after sign-off, and this branch has no open pull request ({found}). Open the PR first (`gate outward`), or, when the run has no PR (the developer said so), rerun with --no-pr \"<reason>\" (logged).")
         })
+    }
+
+    fn check_pr_description(&self, branch: Option<&str>, lines: &[String]) -> Result<(), String> {
+        let pr = published_pr(self.cwd, &self.asked.ticket, branch)?
+            .filter(|pr| matches!(pr.state.as_str(), "OPEN" | "MERGED"))
+            .ok_or("couldn't confirm the pull request description")?;
+        if triage::body_contains(&pr.body, lines) {
+            return Ok(());
+        }
+        let number = pr.number;
+        Err(format!("PR #{number} has an out-of-date findings section. With the developer's approval, update its description from the triaged body before starting the retro."))
     }
 
     fn signed_off(&self) -> Result<Option<Bend>, String> {

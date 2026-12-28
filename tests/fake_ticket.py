@@ -219,7 +219,7 @@ class Player:
 def outward(text):
     """The commands `jig` says are left to send the work out, with the pull request's title filled in."""
     return [command.replace("<title>", "Greet by name")
-            for command in re.findall(r"`((?:git -C|gh pr create) [^`]+)`", text)]
+            for command in re.findall(r"`((?:git -C|gh pr (?:create|edit)) [^`]+)`", text)]
 
 
 def answers(phase):

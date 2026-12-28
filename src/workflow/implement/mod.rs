@@ -17,7 +17,7 @@ use texts::How;
 pub const ARGS: &str = "[--host <host>] <ticket> [--approved <phase> | --say \"<answer>\"]";
 pub const ABOUT: &str = "Carries one ticket from grill to retro, each stage in a fresh session: opened one after another in a terminal, or run in the background from a running session. Stops for your yes at each checkpoint; --approved passes on your yes to a phase, --say any other answer.";
 
-const ONLY_TYPED: &str = "`override leave-<finding>` and `override no-review` count only as the developer types them, so --say can't pass them on: they type it in this conversation, and `~/.jig/bin/jig triage <ticket>` is run here";
+const ONLY_TYPED: &str = "`override no-review` counts only as the developer types it, so --say can't pass it on: they type it in this conversation, and `~/.jig/bin/jig triage <ticket>` is run here";
 const FROM_THE_BACKGROUND: &str = "this session runs a stage in the background, so it can't pass on the developer's yes or start another stage: end the turn with your report, and they answer in the conversation they started the ticket in";
 
 pub enum Answer<'a> {
@@ -63,7 +63,7 @@ pub fn run(
         (None, Some(text)) if !text.trim().is_empty() => Some(Answer::Say(text)),
         _ => return Err(Failure::Usage),
     };
-    if matches!(answer, Some(Answer::Say(text)) if leaves_a_finding(text)) {
+    if matches!(answer, Some(Answer::Say(text)) if skips_the_review(text)) {
         return Err(ONLY_TYPED.to_string().into());
     }
     let workflow = Workflow::load(roster, cwd, options.get("host").copied())?;
@@ -74,7 +74,7 @@ pub fn run(
     Ticket { run, rules }.carry_on(answer)
 }
 
-fn leaves_a_finding(text: &str) -> bool {
+fn skips_the_review(text: &str) -> bool {
     let asked = crate::policy::overrides(text);
     asked
         .iter()

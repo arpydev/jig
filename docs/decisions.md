@@ -524,7 +524,9 @@ The driver squash-merges each ticket onto the integration branch, runs the check
 
 ### The retro waits for the review's triage (#172)
 
-`jig triage`, in `src/transition/triage.rs`, checks that every Spec and Correctness finding has a row, and that one breaking a criterion is fixed or left on the developer's typed words, saved in `left`. The needed version went from 7 to 8.
+`jig triage`, in `src/transition/triage.rs`, checks that every Spec and Correctness finding has a row, and that one breaking a criterion is fixed or left with a reason in its Why column. The needed version went from 7 to 8.
+
+- **A left criterion finding is listed in the pull request body, not typed through (#229).** It replaces #172's typed `override leave-<finding>`: `jig triage` rewrites one `- Leaves` line per such finding in `<ticket>-pr-body.md`, where whoever reviews the pull request reads it. A written body file is checked again before the retro, and the outbound guard leaves those lines out of its word cap, so an unattended run is never pushed to cut them. A missing review still needs the typed `override no-review`. The needed version went from 9 to 10.
 
 - **Only the `### Findings` block that ends each report is read,** and any other line in it fails. A defect written only above the block is not seen.
 - **A triage file older than the review fails,** when the review has findings: finding numbers restart each review, so old rows would answer new findings.

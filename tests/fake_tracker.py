@@ -51,7 +51,15 @@ def pull_request(tracker, args):
     branch = said_by("git", "branch", "--show-current") if args[2].startswith("--") else args[2]
     for number, pr in enumerate(made, 1):
         if branch in (pr["head"], str(number)):
-            return f"{pr.get('state', 'OPEN')} {pr.get('oid') or said_by('git', 'rev-parse', branch)}"
+            if args[1] == "edit":
+                with open(option(args, "--body-file")) as f:
+                    pr["body"] = f.read()
+                return f"https://example.test/pull/{number}"
+            state = pr.get("state", "OPEN")
+            head = pr.get("oid") or said_by("git", "rev-parse", branch)
+            if "@json" in args:
+                return json.dumps({"state": state, "headRefOid": head, "number": number, "body": pr["body"]})
+            return f"{state} {head}"
     sys.exit(f'no pull requests found for branch "{branch}"')
 
 

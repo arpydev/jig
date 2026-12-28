@@ -36,7 +36,7 @@ impl Ticket<'_> {
             How::Background => self.alone(),
         };
         let out = if phase == "review" && how != How::Background {
-            format!("\n{}", self.outward(state))
+            format!("\n{}", self.outward(state, false))
         } else {
             String::new()
         };
@@ -102,7 +102,7 @@ impl Ticket<'_> {
     fn alone(&self) -> String {
         let (jig, name) = (jig(), self.run.name);
         format!(
-            "This stage runs in the background, so nobody can answer during your turn. When you need me, end your turn with the question and what it rests on; my answer arrives as your next message. When a phase is done, run `{jig} advance {name} <next phase>`, never with --approved: if it says the checkpoint waits for me, end your turn with the report. End your turn after every move to another phase too, even when nothing waited, and I start the next one. If you are refused a command you need, say which and end your turn. Never push, open a pull request or write to a tracker here, whatever I answer: that happens in the conversation I started the ticket in. At review, once no finding is left, run the checks and save the pull request's body to {}.",
+            "This stage runs in the background, so nobody can answer during your turn. When you need me, end your turn with the question and what it rests on; my answer arrives as your next message. When a phase is done, run `{jig} advance {name} <next phase>`, never with --approved: if it says the checkpoint waits for me, end your turn with the report. End your turn after every move to another phase too, even when nothing waited, and I start the next one. If you are refused a command you need, say which and end your turn. Never push, open a pull request or write to a tracker here, whatever I answer: that happens in the conversation I started the ticket in. At review, once each finding is fixed or left with its reason, run the checks, save the pull request's body to {}, then run `{jig} triage {name}`, which adds a `- Leaves` line to it for each left finding that breaks a criterion.",
             self.pr_body()
         )
     }
@@ -111,7 +111,7 @@ impl Ticket<'_> {
         let (jig, name, phase) = (jig(), self.run.name, phase_of(state));
         let needs = match waiting_phase(state)? {
             Some(next) => format!("The {next} phase waits for the developer's yes: on it, run `{jig} implement {name} --approved {next}`."),
-            None if phase == "review" => format!("{}\nWhen the pull request is open and the developer says to start the retro, run `{jig} implement {name} --approved retro`.", self.outward(state)),
+            None if phase == "review" => format!("{}\nWhen the pull request is open and the developer says to start the retro, run `{jig} implement {name} --approved retro`.", self.outward(state, true)),
             None => "The stage waits for the developer's answer.".to_string(),
         };
         let refused = if AUTO.contains(&phase) {

@@ -1,7 +1,9 @@
 use super::Ticket;
 use crate::policy::asked_about;
 use crate::repo::quote;
-use crate::transition::{git, pull_request, PullRequest};
+use crate::transition::{
+    body_contains, git, published_pr, pull_request, review_disclosures, PullRequest,
+};
 use serde_json::Value;
 use std::path::Path;
 
@@ -24,14 +26,15 @@ fn needs_push(folder: &Path, branch: &str) -> Result<bool, String> {
         .map_err(|_| format!("Branch {branch} on the remote has commits this one doesn't. Push nothing until the developer has looked at them."))
 }
 
-fn after_the_merge(folder: &Path, branch: &str, merged: &PullRequest) -> String {
+fn has_unmerged_commits(folder: &Path, branch: &str, merged: &PullRequest) -> bool {
     let name = format!("refs/heads/{branch}");
-    let gone = git(folder, &["rev-parse", "--verify", "--quiet", &name]).is_err();
-    let held = ["merge-base", "--is-ancestor", &name, &merged.head];
-    if gone || git(folder, &held).is_ok() {
-        return format!("The pull request for branch {branch} is merged: send nothing again.");
-    }
-    format!("The pull request for branch {branch} is merged, and the branch has commits it lacks. Push nothing and open nothing: tell the developer, who decides what happens to them.")
+    let exists = git(folder, &["rev-parse", "--verify", "--quiet", &name]).is_ok();
+    exists
+        && git(
+            folder,
+            &["merge-base", "--is-ancestor", &name, &merged.head],
+        )
+        .is_err()
 }
 
 impl Ticket<'_> {
@@ -41,11 +44,48 @@ impl Ticket<'_> {
         quote(&body.to_string_lossy())
     }
 
-    fn to_send(&self, folder: &Path, branch: &str) -> Result<Vec<String>, String> {
+    fn description_update(
+        &self,
+        folder: &Path,
+        branch: &str,
+        state: Option<&Value>,
+    ) -> Result<Option<String>, String> {
+        let Some(state) = state else {
+            return Ok(None);
+        };
+        let ticket = &self.run.name;
+        let runs = self.run.workflow.settings.runs()?;
+        let Some(lines) = review_disclosures(&runs, ticket, state)? else {
+            return Ok(None);
+        };
+        let pr = published_pr(folder, ticket, Some(branch))?
+            .filter(|pr| matches!(pr.state.as_str(), "OPEN" | "MERGED"))
+            .ok_or("couldn't confirm the pull request description")?;
+        Ok((!body_contains(&pr.body, &lines))
+            .then(|| format!(
+                "preserve any edits from the PR in the saved body, run `jig triage {ticket}`, and then run `gh pr edit {} --body-file {}`",
+                pr.number, self.pr_body()
+            )))
+    }
+
+    fn to_send(
+        &self,
+        folder: &Path,
+        branch: &str,
+        state: Option<&Value>,
+    ) -> Result<Vec<String>, String> {
         let found = pull_request(folder, self.run.name, Some(branch));
         let found = found.map_err(|why| unread("pull request", &why))?;
         if let Some(merged) = found.as_ref().filter(|found| found.is(&["MERGED"])) {
-            return Err(after_the_merge(folder, branch, merged));
+            if has_unmerged_commits(folder, branch, merged) {
+                return Err(format!("The pull request for branch {branch} is merged, and the branch has commits it lacks. Push nothing and open nothing: tell the developer, who decides what happens to them."));
+            }
+            return match self.description_update(folder, branch, state)? {
+                Some(update) => Ok(vec![update]),
+                None => Err(format!(
+                    "The pull request for branch {branch} is merged: send nothing again."
+                )),
+            };
         }
         let mut left = Vec::new();
         if needs_push(folder, branch)? {
@@ -59,7 +99,13 @@ impl Ticket<'_> {
                 quote(branch)
             ));
         }
-        if !found.is_some_and(|found| found.is(&["OPEN"])) {
+        if found.is_some_and(|found| found.is(&["OPEN"])) {
+            left.extend(self.description_update(folder, branch, state)?);
+        } else {
+            if let Some(state) = state {
+                let runs = self.run.workflow.settings.runs()?;
+                review_disclosures(&runs, self.run.name, state)?;
+            }
             left.push(format!(
                 "`gh pr create --head {} --title '<title>' --body-file {}`",
                 quote(branch),
@@ -69,17 +115,17 @@ impl Ticket<'_> {
         Ok(left)
     }
 
-    pub fn outward(&self, state: &Value) -> String {
+    pub fn outward(&self, state: &Value, reviewed: bool) -> String {
         let Some(branch) = state["owner"]["branch"].as_str() else {
             return "The run has no branch, so there is nothing to push.".to_string();
         };
-        match self.to_send(&self.folder(state), branch) {
+        match self.to_send(&self.folder(state), branch, reviewed.then_some(state)) {
             Err(problem) => problem,
             Ok(left) if left.is_empty() => {
                 format!("Branch {branch} is pushed and its pull request is open: send neither again.")
             }
             Ok(left) => format!(
-                "Once no finding is left to fix and the developer says to send the work out, run what is left, each as a command on its own: {}.",
+                "Once triage passes and the developer says to send the work out, run what is left, each as a command on its own: {}.",
                 left.join(", then ")
             ),
         }
