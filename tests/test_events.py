@@ -31,9 +31,9 @@ class Copying(test_stage.StageBase):
         self.env["CLAUDE_CONFIG_DIR"] = self.home
 
     def transcript(self, session, *rows):
-        folder = os.path.join(self.home, "projects", "p")
-        os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, f"{session}.jsonl"), "a") as f:
+        path = os.path.join(self.home, "projects", "p", f"{session}.jsonl")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a") as f:
             f.writelines((r if isinstance(r, str) else json.dumps(r)) + "\n" for r in rows)
 
     def events(self, *args):

@@ -1,12 +1,15 @@
+mod command;
 mod copy;
 mod log;
+mod print;
 mod secrets;
 #[cfg(test)]
 mod tests;
 
 use crate::guard;
 use crate::launch::Action;
-pub use copy::{command, copy, ABOUT, ARGS};
+pub use command::{command, ABOUT, ARGS};
+pub use copy::copy;
 #[cfg(test)]
 pub use log::Log;
 use serde_json::{json, Value};

@@ -69,14 +69,17 @@ class Server(unittest.TestCase):
         self.assertIn("SameSite=Strict", cookie)
         return cookie.split(";")[0]
 
-    def test_it_opens_the_browser_at_the_address_it_prints_on_this_machine_only(self):
-        self.assertTrue(self.link.startswith(f"http://127.0.0.1:{self.port}{self.project}?code="), self.said)
+    def opened_link(self):
         for _ in range(500):
             if os.path.exists(self.opened):
                 break
             time.sleep(0.01)
         with open(self.opened) as f:
-            self.assertEqual(f.read(), self.link)
+            return f.read()
+
+    def test_it_opens_the_browser_at_the_address_it_prints_on_this_machine_only(self):
+        self.assertTrue(self.link.startswith(f"http://127.0.0.1:{self.port}{self.project}?code="), self.said)
+        self.assertEqual(self.opened_link(), self.link)
         with self.assertRaises(ConnectionRefusedError):
             socket.create_connection(("127.0.0.2", self.port), timeout=5)
 
@@ -95,18 +98,13 @@ class Server(unittest.TestCase):
                 self.assertIn("open the link above", self.process.stderr.readline())
 
     def test_an_empty_browser_setting_means_the_system_one(self):
+        self.opened_link()
         folder = os.path.dirname(self.opened)
         system = os.path.join(folder, "open" if sys.platform == "darwin" else "xdg-open")
         os.rename(self.env["BROWSER"], system)
-        if os.path.exists(self.opened):
-            os.remove(self.opened)
+        os.remove(self.opened)
         link = self.restart(BROWSER="", PATH=f"{folder}:/usr/bin:/bin")
-        for _ in range(500):
-            if os.path.exists(self.opened):
-                break
-            time.sleep(0.01)
-        with open(self.opened) as f:
-            self.assertEqual(f.read(), link)
+        self.assertEqual(self.opened_link(), link)
 
     def test_the_port_closes_when_the_command_stops(self):
         socket.create_connection(("127.0.0.1", self.port), timeout=5).close()
@@ -151,10 +149,7 @@ class Server(unittest.TestCase):
                     self.assertEqual(self.get(self.project, Cookie=cookie)[0], 200 if BUILT else 503)
 
     def test_the_browser_runs_apart_so_ctrl_c_does_not_reach_it(self):
-        for _ in range(500):
-            if os.path.exists(self.opened):
-                break
-            time.sleep(0.01)
+        self.opened_link()
         with open(self.opened + ".group") as f:
             self.assertNotEqual(int(f.read()), os.getpgid(self.process.pid))
 
