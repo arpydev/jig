@@ -158,7 +158,7 @@ _Avoid_: soft, best-effort
 A guarantee the host cannot give: the stand-in hook logged a deny or ask and the effect happened anyway, or the data Jig needs is not supplied.
 
 **Unverified**
-A guarantee no probe settled: the run failed, the hook never fired on the probed action, or the effect could not be told.
+A guarantee no probe settled: the run failed, the hook never fired on the probed action, or the effect could not be told. A proof diagram is unverified when the code couldn't be read well enough to judge it: it blocks as a difference does and never counts as a match.
 
 **Break table**
 A table from `mutate.py`, one row per deliberate break, showing which tests went red. Proves each new test catches something real.

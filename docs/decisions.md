@@ -599,6 +599,10 @@ When a diagram kind covers a change, Claude draws a plan diagram before building
 
 **Why:** a mechanical check that the work matches the agreed plan earns trust in unattended runs with several agents, and diagrams kept in the repository would go stale.
 
+A Rust module diagram (#125) is planned as a list of added and removed modules and dependencies, checked exactly in the crates it names. The before graph is read from the base commit, so another branch's merged changes are never extras. A crate the graph can't fully read, or settings that differ from the plan's, make the proof unverified rather than matched. A proof stops counting once Rust or Cargo files change after it.
+
+**Why:** a whole module graph is too large to write by hand as an expected graph, and a match from a graph with holes or from older code would prove nothing.
+
 ### Outward actions always wait
 
 Posting a comment, creating an issue or opening a pull request needs the developer's yes, at every level. Hooks ask for it too.
