@@ -99,6 +99,8 @@ Read the friction log and the session, then present candidates to the developer,
 
 **Drop a follow-up unless it stopped or broke real work, or came up twice** (in this run, an earlier run file or `learnings/`). A follow-up is any candidate, architecture finding, ticket or job for later. A dropped one gets one line under `## Dropped` in the run file (`<runData>/runs/<run>.md`) and nothing else: no proposal, ticket or `learnings/` row.
 
+**Raise a new ticket only for something that stopped or broke real work and that no open ticket can take.** Search the open tickets on the same area first, and propose adding a criterion to one that stays at eight or fewer. Raise at most one new ticket a retro. Tidying, refactors and speed-ups are dropped unless they caused a failure, however often they came up: a long backlog hides the work that matters.
+
 Three good changes beat ten weak ones. Word each change as a general principle with its reason, not a rule tied to one ticket's classes, files or messages.
 
 If the developer has already asked you to fix the friction, that approves fixing this instance, not adding a rule for it; a rule still needs its own approval. Still show what you changed.
