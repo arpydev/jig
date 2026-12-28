@@ -159,6 +159,7 @@ A run keeps its sessions' messages, tool calls and results in `<run>-events/<ses
 - Recognisable tokens, keys and passwords are replaced by `[removed]`, and Claude's thinking is left out. Pattern matching misses some secrets.
 - The files sit outside the run's state, which the stage guard reads on every tool call.
 - A transcript or row that can't be read is saved as a `gap`, so it is counted rather than missing silently.
+- `--print` reads the events back, and `--follow` carries on as a session works (#192). Following and `--after` take one session, whose file only grows, so one event ID marks the place. Across a run, a session copied late can add events older than the last one printed, so a reader follows each session on its own.
 
 **Why:** transcripts belong to the host and are cleaned up on its terms, and a run's history should outlive them without holding what it shouldn't.
 

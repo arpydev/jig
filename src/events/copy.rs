@@ -1,14 +1,10 @@
 use super::log::{Figures, Log};
-use crate::cli::{Failure, Outcome};
+use crate::cli::Outcome;
 use crate::launch::{Host, Hosts};
-use crate::repo::Settings;
 use crate::runs;
 use serde_json::Value;
 use std::fmt::Write as _;
 use std::path::Path;
-
-pub const ARGS: &str = "<run>";
-pub const ABOUT: &str = "Copies what each session of a run did into the run's event files, then shows each session's figures.";
 
 fn host_of<'a>(roster: &'a Hosts, state: &Value, session: &str) -> &'a dyn Host {
     let named = state["hosts"][session].as_str();
@@ -16,7 +12,7 @@ fn host_of<'a>(roster: &'a Hosts, state: &Value, session: &str) -> &'a dyn Host 
     *found.unwrap_or(&roster[0])
 }
 
-fn caught_up(roster: &Hosts, runs: &Path, run: &str) -> Result<Log, String> {
+pub fn caught_up(roster: &Hosts, runs: &Path, run: &str) -> Result<Log, String> {
     let (_, state) = runs::find(runs, run)?;
     let log = Log::open(runs, run);
     let sessions = state["sessions"].as_array().into_iter().flatten();
@@ -52,12 +48,8 @@ fn line(figures: &Figures) -> String {
     format!("{session}: {events} events, {gaps} gaps, {shortened} results shortened, {share}")
 }
 
-pub fn command(roster: &Hosts, cwd: &Path, args: &[String]) -> Outcome {
-    let [run] = args else {
-        return Err(Failure::Usage);
-    };
-    let runs = Settings::load(cwd)?.runs()?;
-    let log = caught_up(roster, &runs, run)?;
+pub fn figures(roster: &Hosts, runs: &Path, run: &str) -> Outcome {
+    let log = caught_up(roster, runs, run)?;
     let mut out = String::new();
     for figures in log.figures()? {
         let _ = writeln!(out, "{}", line(&figures));

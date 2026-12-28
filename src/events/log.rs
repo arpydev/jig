@@ -94,6 +94,13 @@ impl Log {
         Ok(names)
     }
 
+    pub fn of_session(&self, session: &str) -> Result<Vec<Value>, String> {
+        if !self.sessions()?.iter().any(|saved| saved == session) {
+            return Ok(Vec::new());
+        }
+        rows(&self.file(session))
+    }
+
     pub fn events(&self) -> Result<Vec<Value>, String> {
         let mut all = Vec::new();
         for session in self.sessions()? {
@@ -155,6 +162,11 @@ impl Log {
         events: &[Event],
         position: u64,
     ) -> Result<(), String> {
+        let mark = self.folder.join(format!("{session}.position"));
+        let same = |text: String| text == position.to_string();
+        if events.is_empty() && fs::read_to_string(&mark).is_ok_and(same) {
+            return Ok(());
+        }
         let mut folder = DirBuilder::new();
         folder.recursive(true).mode(0o700);
         folder.create(&self.folder).map_err(failed(&self.folder))?;
@@ -162,7 +174,6 @@ impl Log {
         let file = self.file(session);
         let lines = self.lines(session, parent, events)?;
         add(&file, &lines).map_err(failed(&file))?;
-        let mark = self.folder.join(format!("{session}.position"));
         replace(&mark, position.to_string())
             .and_then(|()| fs::set_permissions(&mark, fs::Permissions::from_mode(0o600)))
             .map_err(failed(&mark))
