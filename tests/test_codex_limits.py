@@ -84,7 +84,8 @@ class CodexLimits(test_codex_guard.GuardBase):
         self.assertEqual(self.call(done, cwd=str(linked)), {})
         (self.root / "shortcut").symlink_to(linked)
         self.assertEqual(self.call(done, cwd=str(self.root / "shortcut")), {})
-        result = subprocess.run([jig_binary.BINARY, "advance", "ex", "deploy", "--approved", "--to", "codex"], cwd=linked,
+        state.write_text(json.dumps(json.loads(state.read_text()) | {"phase": "plan", "stage": "A"}))
+        result = subprocess.run([jig_binary.BINARY, "advance", "ex", "build", "--approved", "--to", "codex"], cwd=linked,
                                 env=dict(env, JIG_SESSION_ID="parent"), capture_output=True, text=True)
         named = re.search(r"Overwrite (\S+-handoff\.md)", result.stderr)
         self.assertTrue(named, result.stdout + result.stderr)

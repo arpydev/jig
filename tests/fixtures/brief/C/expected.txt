@@ -1,4 +1,4 @@
-Brief for 7, stage C (deploy phase): 594 of 12000 bytes
+Brief for 7, stage C (review phase): 583 of 12000 bytes
 
 Sources:
 - run: {runs}/7-implement.json
@@ -6,14 +6,14 @@ Sources:
 - plan: 59 bytes, "Changes" in {runs}/7-plan.md
 - done: 58 bytes, "Done so far" in {runs}/7-handoff.md
 - sections: 22 bytes, "Tests (per AC)" in {runs}/7-plan.md
-- reference: 48 bytes, "deploy" row in {skills}/implement/SKILL.md
+- reference: 36 bytes, {skills}/implement/references/review.md
 - handoff: 82 bytes, the rest of {runs}/7-handoff.md
 
 ---
 
-# 7: stage C, from the deploy phase
+# 7: stage C, from the review phase
 
-Branch claude/7-greeting in worktree /work/7. The run is at the build phase.
+Branch claude/7-greeting in worktree /work/7. The run is at the review phase.
 
 # Acceptance criteria as agreed
 
@@ -40,9 +40,11 @@ make test
 
 - AC1: greets by name.
 
-# Reference for the deploy phase
+# Reference for the review phase
 
-| deploy | Deploy as the step additions say. | |
+# Review reference
+
+Review it fresh.
 
 # Decisions and open questions
 

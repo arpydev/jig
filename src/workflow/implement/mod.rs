@@ -224,7 +224,7 @@ impl Ticket<'_> {
 
     fn ready(&self, state: &Value) -> Result<(), String> {
         let settings = &self.run.workflow.settings;
-        if stage_of(phase_of(state)) == "D" {
+        if matches!(stage_of(phase_of(state)), "C" | "D") {
             settings.has_worker()?;
         }
         if phase_of(state) == "retro" {

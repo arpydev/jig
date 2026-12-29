@@ -93,6 +93,14 @@ class OwnerTest(StageBase):
         self.sess = "b"
         self.at(repo, "start", "7", **kw)
 
+    def to_plan(self, repo):
+        self.at(repo, "start", "7")
+        self.at(repo, "knowledge", "7", "src/")
+        self.at(repo, "about", "7", "feature", "Greet by name")
+        self.at(repo, "advance", "7", "plan")
+        self.record()
+        self.write_handoff(GOOD_HANDOFF)
+
     def review_handoff(self):
         self.write_handoff(GOOD_HANDOFF.replace("next is build", "next is review"))
 
@@ -134,9 +142,8 @@ class OwnerTest(StageBase):
         self.assertIn("7-run", err)
 
     def test_the_named_next_host_may_record_its_own_worktree_on_the_same_branch(self):
-        self.to_build(self.wt1)
-        self.deploy_handoff()
-        out = self.at(self.wt1, "advance", "7", "deploy", "--to", "codex", "--skip-diagram", "n/a")
+        self.to_plan(self.wt1)
+        out = self.at(self.wt1, "advance", "7", "build", "--to", "codex")
         self.assertIn("codex", out)
         self.assertIn("7-run", out)
         self.assertIn(os.path.realpath(self.wt1), out)
@@ -181,10 +188,8 @@ class OwnerTest(StageBase):
         self.at(self.root, "advance", "7", "deploy", "--skip-diagram", "n/a")
 
     def test_advance_to_names_the_next_host_and_defaults_to_the_owner(self):
-        self.to_build(self.wt1)
-        self.assertEqual(self.state()["next_host"], "claude")
-        self.deploy_handoff()
-        self.at(self.wt1, "advance", "7", "deploy", "--to", "codex", "--skip-diagram", "n/a")
+        self.to_plan(self.wt1)
+        self.at(self.wt1, "advance", "7", "build", "--to", "codex")
         self.assertEqual(self.state()["next_host"], "codex")
         self.assertEqual(self.state()["handovers"][-1]["to"], "codex")
 
@@ -222,9 +227,8 @@ class OwnerTest(StageBase):
         self.assertEqual(self.state()["phase"], "build")
 
     def test_the_old_owner_cannot_start_after_the_run_names_another_next_host(self):
-        self.to_build(self.wt1)
-        self.deploy_handoff()
-        self.at(self.wt1, "advance", "7", "deploy", "--to", "codex", "--skip-diagram", "n/a")
+        self.to_plan(self.wt1)
+        self.at(self.wt1, "advance", "7", "build", "--to", "codex")
         err = self.at(self.wt1, "start", "7", session="s2", expect=1)
         self.assertIn("--take", err)
         self.assertIn("codex", err)
@@ -356,14 +360,14 @@ class OwnerTest(StageBase):
 
     def test_advance_names_the_stage_model_and_never_use_worktree_false(self):
         self.to_build(self.wt1)
-        self.deploy_handoff()
-        out = self.at(self.wt1, "advance", "7", "deploy", "--skip-diagram", "n/a")
-        self.assertIn("context: fresh, model: sonnet", out)
+        self.review_handoff()
+        out = self.at(self.wt1, "advance", "7", "review", "--skip-diagram", "n/a")
+        self.assertIn("context: fresh, model: opus", out)
         self.assertNotIn("use_worktree", out)
         self.assertNotIn("cwd", out)
         self.at(self.wt1, "start", "7", session="c")
-        self.review_handoff()
-        out = self.at(self.wt1, "advance", "7", "review", "--skip-diagram", "n/a", session="c")
+        self.deploy_handoff()
+        out = self.at(self.wt1, "advance", "7", "deploy", "--skip-diagram", "n/a", session="c")
         self.assertIn("context: fresh, model: opus", out)
 
     def test_a_codex_host_prints_no_session_args(self):

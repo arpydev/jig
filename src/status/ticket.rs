@@ -8,8 +8,8 @@ pub fn checkpoint_after(phase: &str) -> Option<&'static str> {
     match phase {
         "grill" => Some("grill"),
         "plan" => Some("plan"),
-        "build" | "verify" => Some("layer"),
-        "review" => Some("outward"),
+        "build" => Some("layer"),
+        "review" | "verify" => Some("outward"),
         _ => None,
     }
 }

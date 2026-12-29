@@ -120,12 +120,11 @@ class Tickets(Workflows):
         """The run at its first review, whose finding waits for the developer: returns what the open session is told."""
         self.grill_and_plan()
         self.says("7")
-        self.says("7", "--approved", "verify")
         return self.says("7", "--approved", "review")
 
     def ready_to_go_out(self):
         """The run with its finding fixed and reviewed again, before anything is pushed."""
         self.at_review()
         self.says("7", "--say", "please fix finding 1")
-        self.says("7", "--approved", "verify")
-        return self.says("7", "--approved", "review")
+        self.says("7", "--approved", "review")
+        return self.says("7", "--approved", "verify")

@@ -141,7 +141,7 @@ impl Ticket<'_> {
             Some(waits) => Err(format!(
                 "run {name} waits for a yes to the {waits} phase, not to {phase}"
             )),
-            None if phase_of(state) == "review" && phase == "retro" => {
+            None if phase_of(state) == "verify" && phase == "retro" => {
                 Ok(Next::Approve(phase, true))
             }
             None => Err(self.nothing_waits()),

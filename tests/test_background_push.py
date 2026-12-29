@@ -28,7 +28,7 @@ class BackgroundPush(Tickets):
         return judged("stage-guard", session, command, cwd=cwd or self.tree, env=self.env)
 
     def build_stage(self):
-        """The session of a build stage that ran in the background and waits for the developer's yes to verify."""
+        """The session of a build stage that ran in the background and waits for the developer's yes to review."""
         self.grill_and_plan()
         self.says("7")
         return self.calls()[-1]["session"]
@@ -51,7 +51,7 @@ class BackgroundPush(Tickets):
 
     def test_it_holds_once_the_stage_is_over_and_when_a_launch_record_is_broken(self):
         stage = self.build_stage()
-        self.says("7", "--approved", "verify")
+        self.says("7", "--approved", "review")
         self.assertIn(stage, self.state()["ended_sessions"])
         for name, text in (("0.json", "{"), ("1.json", "[]")):
             write(os.path.join(self.data, "launches", name), text)
@@ -98,13 +98,13 @@ class BackgroundPush(Tickets):
                 self.assertNotIn(BLOCKED, reason or "")
 
     def test_a_stage_in_a_terminal_is_judged_as_before(self):
-        self.terminal("implement", "--host", "claude", "7", FAKE_NO="verify")
+        self.terminal("implement", "--host", "claude", "7", FAKE_NO="review")
         self.assertEqual({record["mode"] for record in self.records()}, {"interactive"})
         self.assert_not_blocked(self.calls()[-1]["session"])
 
     def test_a_background_stage_carried_on_in_a_terminal_is_judged_as_before(self):
         stage = self.build_stage()
-        self.terminal("implement", "7", FAKE_NO="verify")
+        self.terminal("implement", "7", FAKE_NO="review")
         self.assertEqual(self.flag(self.calls()[-1], "--resume"), stage)
         self.assert_not_blocked(stage)
 

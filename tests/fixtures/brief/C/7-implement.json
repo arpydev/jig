@@ -1,1 +1,1 @@
-{"run": "7", "phase": "build", "stage": "B", "sessions": ["s1", "s2"], "owner": {"host": "claude", "branch": "claude/7-greeting", "worktree": "/work/7"}}
+{"run": "7", "phase": "review", "stage": "B", "sessions": ["s1", "s2"], "owner": {"host": "claude", "branch": "claude/7-greeting", "worktree": "/work/7"}}

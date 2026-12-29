@@ -99,10 +99,10 @@ impl Brief {
         let done = done.or_else(|| handoff.body("Done so far"));
         brief.part("done", "Done so far", done);
 
-        let own = match brief.stage {
-            "B" => vec![plan.headed("Tests"), plan.headed("Must not change")],
-            "C" => vec![plan.headed("Tests")],
-            "D" => vec![record("verify")?.headed("Not tested")],
+        let own = match brief.phase {
+            "build" => vec![plan.headed("Tests"), plan.headed("Must not change")],
+            "review" | "deploy" | "verify" => vec![plan.headed("Tests")],
+            "retro" => vec![record("verify")?.headed("Not tested")],
             _ => vec![],
         };
         let older = handoff.headed("Read first").ok().map(Ok);

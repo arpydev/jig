@@ -60,6 +60,12 @@ pub fn in_its_worktree(
     }
 }
 
+fn leaves_review(state: &Value, to: &str) -> bool {
+    let review = place_of("review");
+    let from = state["phase"].as_str().unwrap_or_default();
+    place_of(from) <= review && place_of(to) > review
+}
+
 fn bent(asked: &Move, flag: &str, rule: &'static str, what: String) -> Option<Bend> {
     let reason = asked.reason(flag)?.to_string();
     Some(Bend { rule, reason, what })
@@ -84,7 +90,7 @@ impl Step<'_> {
             return Err(format!("can't leave the grill without the kind of task: run `stage.py about {ticket} <kind> '<title>'`, with the kind the developer confirmed"));
         }
         let mut bends = Vec::new();
-        if place_of(phase) >= place_of("deploy") {
+        if place_of(phase) >= place_of("review") {
             bends.extend(self.diagram(state)?);
         }
         if phase == "retro" && state["phase"] != "retro" {
@@ -96,6 +102,8 @@ impl Step<'_> {
                 self.check_pr_description(branch, &lines)?;
             }
             bends.extend(no_pr);
+        } else if leaves_review(state, phase) {
+            triage::require(self.runs, ticket, state)?;
         }
         Ok(bends)
     }

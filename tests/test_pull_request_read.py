@@ -73,14 +73,16 @@ class Read(test_transition_advance.Moving):
         self.assertEqual(self.read_pr("claude/7"), (0, "OPEN claude/7"))
 
     def test_leaving_for_the_retro_needs_a_pull_request_that_was_read(self):
-        self.at("review")
+        self.at("verify")
         self.gh(view=DOWN, listed=DOWN, issue=DOWN)
         r = self.advance("7", "retro", "--approved")
-        self.assertEqual((r.returncode, self.state()["phase"]), (1, "review"))
+        self.assertEqual((r.returncode, self.state()["phase"]), (1, "verify"))
         self.assertIn("no open pull request", r.stderr)
         self.assertIn(DOWN[1], r.stderr)
+        self.save({**self.state(), "phase": "review", "stage": "C"})
         self.assertIn(f"PR: couldn't be read ({DOWN[1]}).", self.ok("start", "7"))
         self.gh(view=(0, "MERGED abc"))
+        self.save({**self.state(), "phase": "verify", "stage": "D"})
         self.moves("7", "retro", "--approved")
 
 

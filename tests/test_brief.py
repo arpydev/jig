@@ -68,8 +68,8 @@ class Stages(Repo):
 
     def test_the_stage_starts_at_the_phase_under_way_when_it_has_begun(self):
         self.use("B")
-        for phase, stage, reference in (("plan", "A", "references/plan.md"), ("verify", "C", "references/verify.md"),
-                                        ("retro", "D", "SKILL.md"), ("grill", "D", "references/review.md")):
+        for phase, stage, reference in (("plan", "A", "references/plan.md"), ("verify", "D", "references/verify.md"),
+                                        ("retro", "C", "references/review.md"), ("grill", "D", "SKILL.md")):
             with self.subTest(phase=phase):
                 self.write("7-implement.json", json.dumps({"phase": phase, "sessions": []}))
                 sources = {s["part"]: s["path"] for s in self.json("7", stage)["sources"]}
@@ -79,11 +79,11 @@ class Stages(Repo):
         self.use("B")
         shutil.rmtree(self.skills)
         os.symlink(os.path.join(CORE, "skills"), self.skills)
-        for phase, stage in zip(("grill", "plan", "build", "deploy", "verify", "review", "retro"), "AABCCDD"):
+        for phase, stage in zip(("grill", "plan", "build", "review", "deploy", "verify", "retro"), "AABCDDD"):
             with self.subTest(phase=phase):
                 self.write("7-implement.json", json.dumps({"phase": phase, "sessions": []}))
                 shown = self.json("7", stage)
-                self.assertEqual((shown["phase"], shown["missing"]), (phase, ["Not tested"] if stage == "D" else []))
+                self.assertEqual((shown["phase"], shown["missing"]), (phase, ["Not tested"] if phase == "retro" else []))
 
     def test_the_reference_comes_from_the_users_own_claude_folder_by_default(self):
         self.use("B")
@@ -156,7 +156,7 @@ class Saved(Repo):
                 for text in ("- AC1: `greet` says the name.", "- Domain layer: `make test` passes\n- Interface layer\n",
                              "| `greet()` takes a name | AC1 |", "Trim names."):
                     self.assertIn(text, shown["brief"])
-        self.assertIn("Names over 1 KB.", self.ok("7", "D"))
+        self.assertIn("Names over 1 KB.", self.ok("7", "retro"))
         state = os.path.join(self.runs, "7-implement.json")
         self.assertIn(f'- criteria: 29 bytes, "criteria" in {state}\n', self.ok("7", "B"))
         self.assertIn(f'- done: 52 bytes, "done" in {state}\n', self.ok("7", "B"))
@@ -183,7 +183,7 @@ class Saved(Repo):
 
     def test_a_phase_names_its_stage_and_its_own_reference(self):
         self.save()
-        for phase, stage, reference in (("verify", "C", "references/verify.md"), ("deploy", "C", "SKILL.md"),
+        for phase, stage, reference in (("verify", "D", "references/verify.md"), ("deploy", "D", "SKILL.md"),
                                         ("build", "B", "references/build.md")):
             with self.subTest(phase):
                 shown = self.json("7", phase)
@@ -266,9 +266,9 @@ class Output(Repo):
     def test_the_json_carries_a_schema_version_the_sources_and_the_brief(self):
         self.use("D")
         handoff = os.path.join(self.runs, "7-handoff.md")
-        review = os.path.join(self.skills, "implement", "references", "review.md")
+        skill = os.path.join(self.skills, "implement", "SKILL.md")
         self.assertEqual(self.json("7", "D"), {
-            "schemaVersion": 1, "run": "7", "stage": "D", "phase": "review", "bytes": 526, "limit": LIMIT,
+            "schemaVersion": 1, "run": "7", "stage": "D", "phase": "retro", "bytes": 521, "limit": LIMIT,
             "missing": [], "leftOut": [], "brief": self.expected("D").split("\n---\n\n", 1)[1],
             "sources": [
                 {"part": "run", "path": os.path.join(self.runs, "7-implement.json"), "section": None, "bytes": None},
@@ -278,7 +278,7 @@ class Output(Repo):
                 {"part": "sections", "path": handoff, "section": "Read first", "bytes": 21},
                 {"part": "sections", "path": os.path.join(self.runs, "7-verify.md"), "section": "Not tested",
                  "bytes": 18},
-                {"part": "reference", "path": review, "section": None, "bytes": 36},
+                {"part": "reference", "path": skill, "section": "retro", "bytes": 34},
                 {"part": "handoff", "path": handoff, "section": None, "bytes": 29}]})
 
 
@@ -311,7 +311,7 @@ class Refusals(Repo):
         self.assertIn("build.md is missing", self.refused("7", "B"))
         with open(os.path.join(self.skills, "implement", "SKILL.md"), "w") as f:
             f.write("deploy\n")
-        self.assertIn("no row for the deploy phase", self.refused("7", "C"))
+        self.assertIn("no row for the deploy phase", self.refused("7", "D"))
 
 
 if __name__ == "__main__":
