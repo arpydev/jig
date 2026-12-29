@@ -10,7 +10,7 @@ Call the Skill tool with `review-change`: the fixed point is the branch base, th
 
 ## Checks
 
-Before a fix that needs a module or behaviour the plan didn't list, say so, and record a new decision in the decision log: agreeing to a finding isn't agreeing to how it is fixed. Fix only what the developer agrees to, then run the project's full checks with `python3 ~/.claude/skills/setup-workflow/scripts/checks.py`: it runs the `checks` setting (the variants CI runs rather than the fixers) and records the tree, which git-guard needs before it allows a push.
+Before a fix that needs a module or behaviour the plan didn't list, say so, and record a new decision in the decision log: agreeing to a finding isn't agreeing to how it is fixed. Fix only what the developer agrees to, then run the project's full checks with `python3 ~/.claude/skills/setup-workflow/scripts/checks.py`: it runs the `checks` setting (the variants CI runs rather than the fixers) and records the tree, which git-guard needs before it allows a push. Where the run has a plan diagram, then redraw its proof, as [plan.md](plan.md)'s Diagrams section says: a fix can add a dependency the plan lacks, and it is cheaper to agree it here than after the pull request is open.
 
 A fix that changes how input, errors or resources are handled gets a fresh correctness review of the fix alone before leaving review, and a hostile probe at volume (hundreds of requests, not two): re-breaking a guard shows the fix works, not what it broke, and one such fix let keyless requests hang a server.
 

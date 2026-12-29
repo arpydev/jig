@@ -163,6 +163,9 @@ A guarantee no probe settled: the run failed, the hook never fired on the probed
 **Unverified proof**
 A proof diagram of code that couldn't be read well enough to judge it. It blocks as a difference does and never counts as a match.
 
+**Verify proof**
+The commit verify ran on and where it branched from, saved when a ticket run asks to leave verify. The pull request and the retro are refused when a file the ticket changes has changed since, other than under `docs/` or a README. Not a proof diagram.
+
 **Break table**
 A table from `mutate.py`, one row per deliberate break, showing which tests went red. Proves each new test catches something real.
 _Avoid_: mutation report
