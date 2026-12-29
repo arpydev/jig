@@ -19,9 +19,9 @@ limit is refused; `--oversized` accepts it when the developer says so.
 Leaving a stage, reopening one and checking a handoff are `jig advance <ticket> <phase>`, `--reopen` and `--check`, which own
 every rule for it; `jig advance --help` lists the flags.
 
-Stages: A = grill, plan; B = build; C = deploy, verify; D = review, retro. Going back to an earlier phase (a loop) never ends
+Stages: A = grill, plan; B = build; C = review; D = deploy, verify, retro. Going back to an earlier phase (a loop) never ends
 a session. A scope change found after a later stage (new behaviour, not a review fix) uses `reopen`: it also needs the handoff
-first and ends this session, so the change re-runs build, verify, review and retro in fresh sessions with their own checks.
+first and ends this session, so the change re-runs build, review, verify and retro in fresh sessions with their own checks.
 
 `start` in a new worktree refuses while an earlier session hasn't ended its stage. The developer typing
 `override take-over <reason>` in the new session takes the run over, and the old session can't change it again.
@@ -75,7 +75,7 @@ from log import log_lock  # noqa: E402
 
 SETTINGS = os.path.join(SKILLS, "setup-workflow", "scripts", "settings.py")
 KNOWLEDGE = os.path.join(SKILLS, "knowledge-map", "scripts", "knowledge.py")
-PHASES = ["grill", "plan", "build", "deploy", "verify", "review", "retro"]
+PHASES = ["grill", "plan", "build", "review", "deploy", "verify", "retro"]
 HOSTS = ["claude", "codex"]
 LATE = PHASES.index("review")
 CODEX_LATE = ("Codex doesn't run the review phase or later (#68): a Codex-owned run hands over to Claude when it "

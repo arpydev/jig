@@ -337,7 +337,7 @@ The upgrade from v1.9.0 and the `drive.py` and `stage.py` commands that only cal
 - **In a terminal, a stage is a conversation.** Claude Code runs a `Stop` hook from `--settings` that marks the end of each turn. When the run says that session's stage is over, `jig` sends the process SIGTERM and opens the next stage. Codex has no such hook, so the developer closes it.
 - **In a session, the later stages run in the background**, as turns of `claude -p`. A turn ends at a question, a checkpoint or a phase change. Its report is saved in the launch record, so running the command again prints it without another turn, also once the run is finished.
 - **`--approved <phase>` passes on the developer's yes.** It must name the phase the run waits for, and `jig` makes the move for the stage's session. A background session is refused `--approved` itself. `--say` passes on any other answer, and is saved until the turn that read it ends.
-- **A background build, verify, review or retro runs in auto mode,** because nobody can answer a prompt there. The mode is set for each turn from the phase. Each of these stages still starts only after the yes at the checkpoint before it. Deploy, and every conversation in a terminal, keep the developer's own permission settings.
+- **A background build, review, verify or retro runs in auto mode,** because nobody can answer a prompt there. The mode is set for each turn from the phase. Each of these stages still starts only after the yes at the checkpoint before it. Deploy, and every conversation in a terminal, keep the developer's own permission settings.
 - **A session whose stage is over may carry the run on.** `stage-guard` lets it run `jig implement`, `jig advance`, `git push` and `gh pr create`, each as one plain command: no second command, redirect or expansion, and no push flag beyond `-u` and `--force-with-lease`. The push and the pull request are allowed only when `git`, `-C`, `push`, `gh`, `pr` and `create` are written without quotes, because `outbound-guard` misses a quoted one. Edits stay blocked, and `outbound-guard` still asks. That guard splits a command at `;`, `|`, `&&` and line breaks, quoted or not, so a push from a folder with one of those in its name stays blocked.
 - **A background stage can't push or open a pull request.** `stage-guard` refuses any shell command there that mentions `git` and `push`, or `gh pr create`, however it is written. `outbound-guard` would only ask, with nobody to answer, and it misses forms such as `bash -c 'git push'`. The words alone decide, so a few harmless commands are refused too, such as `git stash push`. No override lifts it: the session the ticket was started in makes the push and the pull request after the developer's yes. `stage-guard` knows a background stage by its launch record, as `jig advance` does. This stops a push made by mistake or habit. It is not a sandbox: a script file that pushes isn't covered. The developer wants automated pull requests later, so the rule sits in one place, `push_denial` in `src/policy/stage.rs`.
 - **What went out is read from the remote**, so a rerun offers only the push or pull request that is missing. It offers nothing when the pull request is merged, when it or the remote can't be read, or when the remote holds commits the branch doesn't.
@@ -551,6 +551,15 @@ The driver squash-merges each ticket onto the integration branch, runs the check
 
 **Why:** a reviewer that didn't write the code doesn't share its blind spots, and the grader reads what the reviewers said rather than a summary.
 
+### Review comes before verify (#271)
+
+A ticket run goes build, review, deploy, verify, retro, and the pull request opens after verify. Leaving verify saves the commit it proved. `gh pr create` for the run's branch and the retro are refused when code has changed since, in `src/transition/proved.rs`. The needed version went from 11 to 12.
+
+- **Only files the ticket changes count,** so a rebase onto other people's work doesn't undo a proof. The root `docs/` folder and any README pass; skill text is code.
+- **No flag skips the check:** `jig advance <ticket> verify` starts a new proof.
+
+**Why:** review found defects after verify had called the criteria proven, so the proof described code that then changed. Reviewing first means the fixed code is proven once.
+
 ### The retro waits for the review's triage (#172)
 
 `jig triage`, in `src/transition/triage.rs`, checks that every Spec and Correctness finding has a row, and that one breaking a criterion is fixed or left with a reason in its Why column. The needed version went from 7 to 8.
@@ -559,7 +568,7 @@ The driver squash-merges each ticket onto the integration branch, runs the check
 
 - **Only the `### Findings` block that ends each report is read,** and any other line in it fails. A defect written only above the block is not seen.
 - **A triage file older than the review fails,** when the review has findings: finding numbers restart each review, so old rows would answer new findings.
-- **`--reopen` renames the review and the triage file** to end `-before-reopen`: the work that runs again needs its own review.
+- **`--reopen` at review or earlier renames the review and the triage file** to end `-before-reopen`: the work that runs again needs its own review. A reopen after review keeps them, since no review runs again.
 
 **Why:** patterns for stray formats in free prose kept letting findings through, and a written rule was missed by the agent it bound.
 

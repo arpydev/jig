@@ -44,7 +44,7 @@ class PublishDescription(Tickets):
         told = self.says("7")
         self.assertIn("gh pr edit 1 --body-file", told)
         self.assertIn("update its description", self.says("7", "--approved", "retro", code=1))
-        self.assertEqual(self.state()["phase"], "review")
+        self.assertEqual(self.state()["phase"], "verify")
         self.assertEqual(self.run_as_told(told), ["gh"])
         self.assertIn("Old names are tracked in a follow-up.", self.pull_requests()[0]["body"])
         self.assertNotIn("gh pr edit", self.says("7"))

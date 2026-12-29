@@ -11,7 +11,7 @@ from fake_host import BINARY, CORE, build, write
 from ticket_project import LIVE, Tickets, hook
 
 FRESH = "never review or grade in this conversation"
-STAGES = ("opus", "sonnet", "sonnet", "opus", "sonnet", "opus")
+STAGES = ("opus", "sonnet", "opus", "opus", "opus")
 
 
 def setUpModule():
@@ -43,7 +43,7 @@ class WholeTicket(Tickets):
         self.assertEqual([self.flag(call, "--model") for call in calls], list(STAGES))
         self.assertEqual({call["host"] for call in calls}, {"claude"})
         self.assertEqual(self.closed(), sessions)
-        self.assertEqual([call["cwd"] for call in calls], [self.root, self.root, *[self.tree] * 4])
+        self.assertEqual([call["cwd"] for call in calls], [self.root, self.root, *[self.tree] * 3])
         for call in calls:
             self.assertEqual([word for word in call["args"] if word in ("-p", "--permission-mode")], [])
             self.assertIn(FRESH, call["prompt"])
@@ -56,7 +56,7 @@ class WholeTicket(Tickets):
         [freed] = self.state()["freed"]
         sessions = [call["session"] for call in self.calls()]
         self.assertEqual((len(set(sessions)), self.closed()), (len(STAGES) + 1, sessions))
-        self.assertEqual(sessions.index(freed), 2, "the deploy and verify stage is the third")
+        self.assertEqual(sessions.index(freed), 4, "the deploy and verify stage is the last")
         with open(self.env["FAKE_LOG"] + ".guard") as f:
             answered = [json.loads(line)[1] for line in f]
         self.assertEqual(answered, ["deny", "deny"], "while `jig` had it open, the freed session opens nothing")
@@ -73,11 +73,20 @@ class WholeTicket(Tickets):
         self.assertEqual(self.state()["sessions"][1:], sessions)
         self.assertEqual(len(sessions), len(STAGES) - 1)
 
+    def test_a_verify_report_with_nothing_proved_says_to_save_the_proof_first(self):
+        self.ready_to_go_out()
+        state = self.state()
+        del state["proof"]
+        with open(self.run_file("7-implement.json"), "w") as f:
+            json.dump(state, f)
+        told = self.says("7")
+        self.assertIn("advance 7 retro", told.split("gh pr create")[0])
+
     def test_each_stage_looks_up_the_projects_additions_to_its_phases(self):
         self.at_review()
         with open(self.log + ".steps") as f:
             read = [json.loads(line) for line in f]
-        self.assertEqual([phase for _, phase, _ in read], ["grill", "plan", "build", "verify", "review"])
+        self.assertEqual([phase for _, phase, _ in read], ["grill", "plan", "build", "review"])
         self.assertEqual([session for session, _, _ in read[2:]], [call["session"] for call in self.calls()])
         for _, phase, found in read[2:]:
             self.assertIn(f"docs/pack {phase}.md", found)
@@ -107,14 +116,14 @@ class Codex(Tickets):
         self.assertEqual(code, 1, shown)
         self.assertIn("Codex doesn't run the review phase", shown)
         self.assertIn("jig implement --host claude 7", shown)
-        self.assertEqual([call["host"] for call in self.calls()], ["codex"] * 3)
+        self.assertEqual([call["host"] for call in self.calls()], ["codex"] * 2)
         self.assertEqual(self.state()["phase"], "review")
         for again in (("implement", "7"), ("implement", "--host", "codex", "7"), ("resume", "7")):
             code, shown = self.terminal(*again)
-            self.assertEqual((code, len(self.calls())), (1, 3), shown)
+            self.assertEqual((code, len(self.calls())), (1, 2), shown)
             self.assertIn("jig implement --host claude 7", shown)
         code, shown = self.terminal("implement", "--host", "claude", "7", FAKE_NO="retro")
-        self.assertEqual([call["host"] for call in self.calls()][3:], ["claude"] * 3, shown)
+        self.assertEqual([call["host"] for call in self.calls()][2:], ["claude"] * 3, shown)
 
     def test_it_runs_no_stage_in_the_background(self):
         self.ticket_run(phase="build", sessions=("c1",), ended_sessions=["c1"], owner={"host": "codex"},
@@ -131,8 +140,8 @@ class DevelopersYes(Tickets):
 
     def test_a_no_in_the_terminal_stops_it_there_and_it_asks_again_later(self):
         before = 0
-        for refused, waits_at in (("plan", "grill"), ("build", "plan"), ("verify", "build"), ("review", "verify"),
-                                  ("retro", "review")):
+        for refused, waits_at in (("plan", "grill"), ("build", "plan"), ("review", "build"), ("verify", "review"),
+                                  ("retro", "verify")):
             with self.subTest(refused=refused):
                 shown = self.terminal("implement", "--host", "claude", "7", FAKE_NO=refused)[1]
                 self.assertEqual(self.state()["phase"], waits_at, shown)
@@ -149,7 +158,7 @@ class DevelopersYes(Tickets):
     def test_asking_again_in_a_session_moves_nothing(self):
         self.grill_and_plan()
         told = self.says("7")
-        for phase in ("verify", "review"):
+        for phase in ("review",):
             with self.subTest(phase=phase):
                 self.assertIn(f"May I start the {phase} phase?", told)
                 self.assertIn(f"7 --approved {phase}", told)
@@ -165,7 +174,7 @@ class DevelopersYes(Tickets):
         told = self.at_review()
         self.assertIn("Finding 1: an empty name is greeted.", told)
         self.assertIn("7 --say", told)
-        self.assertIn("no open pull request", self.says("7", "--approved", "retro", code=1))
+        self.assertIn("nothing waits", self.says("7", "--approved", "retro", code=1).lower())
         self.assertEqual((self.state()["phase"], self.pull_requests()), ("review", []))
         self.assertIn(told.splitlines()[0], self.says("7"))
 
@@ -174,7 +183,7 @@ class DevelopersYes(Tickets):
         self.says("7")
         stage = self.calls()[-1]["session"]
         before = self.state()
-        tries = (("advance", "7", "verify", "--approved"), ("implement", "7", "--approved", "verify"), ("implement", "7"))
+        tries = (("advance", "7", "review", "--approved"), ("implement", "7", "--approved", "review"), ("implement", "7"))
         for args in tries:
             r = self.piped(*args, cwd=self.tree, CLAUDE_CODE_SESSION_ID=stage)
             self.assertEqual((r.returncode, r.stdout), (1, ""), args)
@@ -201,7 +210,7 @@ class DevelopersYes(Tickets):
             self.assertEqual((call["session"], call["cwd"]), (stage["session"], stage["cwd"]))
             self.assertEqual(self.flag(call, "--resume"), stage["session"])
         self.assertEqual(self.state()["checkpoint"],
-                         {"phase": "verify", "status": "waiting", "commit": self.git("rev-parse", "claude/7")})
+                         {"phase": "review", "status": "waiting", "commit": self.git("rev-parse", "claude/7")})
 
     def test_a_reason_given_when_the_stage_asked_is_kept_for_the_yes(self):
         self.ready_to_go_out()
@@ -214,12 +223,12 @@ class DevelopersYes(Tickets):
 
 
 class Permissions(Tickets):
-    def test_build_verify_review_and_retro_run_in_auto_mode_in_the_background(self):
+    def test_build_review_verify_and_retro_run_in_auto_mode_in_the_background(self):
         self.run_as_told(self.ready_to_go_out())
         told = self.says("7", "--approved", "retro")
         self.assertNotIn("auto mode", told)
         ran = [(self.flag(call, "--permission-mode"), self.flag(call, "--permission-prompts")) for call in self.calls()]
-        self.assertEqual(ran, [("auto", "none")] * 8)
+        self.assertEqual(ran, [("auto", "none")] * 7)
         self.assertEqual({(self.flag(call, "--output-format"), "-p" in call["args"]) for call in self.calls()},
                          {("stream-json", True)})
 
@@ -239,8 +248,8 @@ class Permissions(Tickets):
             r = self.piped(*args, cwd=self.tree, CLAUDE_CODE_SESSION_ID=review)
             self.assertEqual((r.returncode, "in the background" in r.stderr), (1, True), args)
         self.says("7", "--say", "please fix finding 1")
-        self.says("7", "--approved", "verify")
-        self.run_as_told(self.says("7", "--approved", "review"))
+        self.says("7", "--approved", "review")
+        self.run_as_told(self.says("7", "--approved", "verify"))
         self.says("7", "--approved", "retro")
         retro = self.calls()[-1]["session"]
         self.assertNotEqual(retro, review)
@@ -290,7 +299,7 @@ class Permissions(Tickets):
     def test_a_background_stage_is_told_what_it_may_not_do(self):
         self.at_review()
         first = [call["prompt"] for call in self.calls() if "--resume" not in call["args"]]
-        self.assertEqual(len(first), 3)
+        self.assertEqual(len(first), 2)
         for prompt in first:
             self.assertRegex(prompt, r"Never push")
             self.assertIn("never with --approved", prompt)
@@ -317,7 +326,6 @@ class Stops(Tickets):
     def test_without_the_agent_that_reviews_no_review_starts(self):
         self.grill_and_plan()
         self.says("7")
-        self.says("7", "--approved", "verify")
         os.remove(self.agent)
         before = len(self.calls())
         self.assertIn("agent not installed: worker", self.says("7", "--approved", "review", code=1))

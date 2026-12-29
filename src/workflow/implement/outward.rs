@@ -1,3 +1,4 @@
+use super::texts::jig;
 use super::Ticket;
 use crate::policy::asked_about;
 use crate::repo::quote;
@@ -125,9 +126,18 @@ impl Ticket<'_> {
                 format!("Branch {branch} is pushed and its pull request is open: send neither again.")
             }
             Ok(left) => format!(
-                "Once triage passes and the developer says to send the work out, run what is left, each as a command on its own: {}.",
+                "{}Once triage passes and the developer says to send the work out, run what is left, each as a command on its own: {}.",
+                self.unsaved_proof(state),
                 left.join(", then ")
             ),
         }
+    }
+
+    fn unsaved_proof(&self, state: &Value) -> String {
+        if !state["proof"].is_null() {
+            return String::new();
+        }
+        let (jig, name) = (jig(), self.run.name);
+        format!("The pull request is refused until what verify ran is saved: once verify passes, the verify stage runs `{jig} advance {name} retro`, which then stops for the open pull request. From a session whose stage is over, ask for that with `{jig} implement {name} --say '<that command>'`. ")
     }
 }

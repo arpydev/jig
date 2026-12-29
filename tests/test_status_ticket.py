@@ -34,14 +34,14 @@ class TicketRuns(test_stage.StageBase):
             "schemaVersion": 1, "run": "7", "kind": "ticket", "branch": None, "worktree": None, "autonomyLevel": 0,
             "phase": "plan", "stage": "A", "host": "claude", "nextHost": None, "finished": None,
             "phases": [{"id": "grill", "state": "done"}, {"id": "plan", "state": "current"}]
-            + [{"id": p, "state": "pending"} for p in ("build", "deploy", "verify", "review", "retro")],
+            + [{"id": p, "state": "pending"} for p in ("build", "review", "deploy", "verify", "retro")],
             "approvals": [{"checkpoint": "plan"}], "next": [{"action": "continue", "phase": "plan"}],
             "settings": test_stage.SETTINGS, "startCommit": "not recorded", "endCommit": "not recorded",
             "records": {"handoff": path + "-handoff.md", "frictionLog": path + ".md"}})
         self.assertEqual(self.show(), (
             "Run 7: plan phase (stage A), no branch recorded yet, autonomy level 0\n"
-            "Host: claude\n\nPhases:\n  [done] grill\n  [current] plan\n  [pending] build\n  [pending] deploy\n"
-            "  [pending] verify\n  [pending] review\n  [pending] retro\n\n"
+            "Host: claude\n\nPhases:\n  [done] grill\n  [current] plan\n  [pending] build\n  [pending] review\n"
+            "  [pending] deploy\n  [pending] verify\n  [pending] retro\n\n"
             "Next: carry on with the plan phase, which ends at the plan checkpoint, for the developer's approval\n\n"
             f"Records: {path}-handoff.md, friction log {path}.md\n"
             f"Settings used: {json.dumps(test_stage.SETTINGS, separators=(',', ':'))}\nStart commit: not recorded\nEnd commit: not recorded\n"))
@@ -103,8 +103,8 @@ class TicketRuns(test_stage.StageBase):
         self.assertEqual(self.show("--json")["next"], [{"action": "continue", "phase": "build"}])
 
     def test_the_checkpoint_after_each_phase_follows_the_autonomy_level(self):
-        checkpoints = {"grill": "grill", "plan": "plan", "build": "layer", "deploy": None, "verify": "layer",
-                       "review": "outward", "retro": None}
+        checkpoints = {"grill": "grill", "plan": "plan", "build": "layer", "review": "outward", "deploy": None,
+                       "verify": "outward", "retro": None}
         for level in (0, 1, 2):
             os.makedirs(self.runs, exist_ok=True)
             with open(os.path.join(self.root, "workflow-runs", "grades.md"), "w") as f:

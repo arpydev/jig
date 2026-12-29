@@ -10,16 +10,12 @@ Call the Skill tool with `review-change`: the fixed point is the branch base, th
 
 ## Checks
 
-Before a fix that needs a module or behaviour the plan didn't list, say so, and record a new decision in the decision log: agreeing to a finding isn't agreeing to how it is fixed. Fix only what the developer agrees to, then run the project's full checks with `python3 ~/.claude/skills/setup-workflow/scripts/checks.py`: it runs the `checks` setting (the variants CI runs rather than the fixers) and records the tree, which git-guard needs before it allows a push.
+Before a fix that needs a module or behaviour the plan didn't list, say so, and record a new decision in the decision log: agreeing to a finding isn't agreeing to how it is fixed. Fix only what the developer agrees to, then run the project's full checks with `python3 ~/.claude/skills/setup-workflow/scripts/checks.py`: it runs the `checks` setting (the variants CI runs rather than the fixers) and records the tree, which git-guard needs before it allows a push. Where the run has a plan diagram, then redraw its proof, as [plan.md](plan.md)'s Diagrams section says: a fix can add a dependency the plan lacks, and it is cheaper to agree it here than after the pull request is open.
 
-After the fixes, prove again, as [verify.md](verify.md) says, each criterion they touch: passing checks miss what only a real run shows, and no command records which commit verify proved.
+A fix that changes how input, errors or resources are handled gets a fresh correctness review of the fix alone before leaving review, and a hostile probe at volume (hundreds of requests, not two): re-breaking a guard shows the fix works, not what it broke, and one such fix let keyless requests hang a server.
 
-A fix that changes how input, errors or resources are handled gets a fresh correctness review of the fix alone before the PR, and a hostile probe at volume (hundreds of requests, not two): re-breaking a guard shows the fix works, not what it broke, and one such fix let keyless requests hang a server.
+## Triage check
 
-## Before the PR
+Write the PR body to `<runData>/runs/<ticket>-pr-body.md`, then run `~/.jig/bin/jig triage <ticket>` and put right what it lists: `jig advance` refuses to leave the review until it passes. It adds a `- Leaves` line to that file for each left finding that breaks a criterion; send the file as it then stands, and if the PR is already open, `gh pr edit --body-file` it. Only the developer can type the `override` it names.
 
-- **Triage check**: write the PR body to `<runData>/runs/<ticket>-pr-body.md`, then run `~/.jig/bin/jig triage <ticket>` and put right what it lists. It adds a `- Leaves` line to that file for each left finding that breaks a criterion; send the file as it then stands, and if the PR is already open, `gh pr edit --body-file` it. Only the developer can type the `override` it names.
-- **PR that won't bind**: when `bind_pr` refuses, read CI once with `gh pr view` and tell the developer nothing is watching it; a retry has not helped yet.
-- **Local-only changes**: list any in the working tree (personal endpoints, local config) and keep them out of what is committed.
-- **Stacked branch**: once the base PR's checks are green and it merges, rebase with `git rebase --onto <main> <base> <branch>`. State the command.
-- **PR description**: the commit's verb bullets only, no headings, diagrams or "Generated with Claude" line. Add one bullet per known limit or test left out on purpose only when a reviewer would otherwise report it as missing. Leave `<runData>/runs/<ticket>-pr.md` out of the body.
+The pull request opens after verify, as [verify.md](verify.md) says.

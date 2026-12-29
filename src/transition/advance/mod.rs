@@ -17,7 +17,7 @@ pub use checkpoint::WAITS;
 pub use free::{free, ABOUT as FREE_ABOUT, ARGS as FREE_ARGS};
 use handoff::Handoff;
 use leaving::{uncommitted, Bend};
-use said::{read_now, Brief};
+use said::{read_now, reopened, reviews_again, Brief};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
@@ -237,15 +237,18 @@ impl Step<'_> {
         let next = if self.asked.reopen {
             self.reopening(&held.state)?
         } else {
-            self.leaving(&mut held.state)?
+            self.leaving_keeping_proof(held)?
         };
+        if !self.asked.reopen {
+            self.unproved(&held.state)?;
+        }
         let passed = self.checkpoint(held)?;
         for bend in &next.bends {
             let mut args = vec!["bend", bend.rule, &bend.reason, &bend.what, self.session];
             args.extend(passed.retried.then_some("--once"));
             python(self.cwd, &args);
         }
-        if self.asked.reopen {
+        if self.asked.reopen && reviews_again(self.asked.phase) {
             triage::retire(self.runs, &self.asked.ticket)?;
         }
         let said = passed.note + &self.settle(&mut held.state, &next);
@@ -344,6 +347,9 @@ impl Step<'_> {
         if state["phase"] != phase {
             drop_key(state, "checkpoint");
         }
+        if place_of(phase) <= place_of("verify") {
+            drop_key(state, "proof");
+        }
         state["phase"] = json!(phase);
         state["stage"] = json!(letter);
         if !next.ends {
@@ -357,7 +363,7 @@ impl Step<'_> {
         state["handoff_time"] = json!(next.handoff_time);
         let moved = if self.asked.reopen {
             list(state, "stay").retain(|session| session != self.session);
-            format!("{ticket}: reopened at the {phase} phase (stage {letter}); it runs in a fresh session, then every later phase runs again, review and retro included.")
+            reopened(ticket, phase)
         } else {
             self.name_host(state, next);
             let (host, why) = (&next.host, &next.why);

@@ -67,10 +67,10 @@ class RecordTest(StageBase):
         self.write("7-plan.md", PLAN)
         self.handover("build")
         self.ok("start", "7", session="s2")
-        self.write_handoff(GOOD_HANDOFF.replace("next is build", "next is deploy"))
-        self.assertIn('stage.py done 7 "', self.refused("advance", "7", "deploy", session="s2"))
+        self.write_handoff(GOOD_HANDOFF.replace("next is build", "next is review"))
+        self.assertIn('stage.py done 7 "', self.refused("advance", "7", "review", session="s2"))
         self.ok("done", "7", "Domain layer", session="s2")
-        self.ok("advance", "7", "deploy", session="s2")
+        self.ok("advance", "7", "review", session="s2")
 
     def test_going_back_to_the_grill_needs_neither(self):
         self.begun()

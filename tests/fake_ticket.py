@@ -17,7 +17,7 @@ import time
 
 import jig_binary
 
-STAGES = {"grill": "A", "plan": "A", "build": "B", "deploy": "C", "verify": "C", "review": "D", "retro": "D"}
+STAGES = {"grill": "A", "plan": "A", "build": "B", "review": "C", "deploy": "D", "verify": "D", "retro": "D"}
 WAITS = 3
 PLAN = "# 7 plan\n\n## Changes\n\n| Change | Why |\n|---|---|\n| `greet()` takes a name | AC1 |\n"
 HANDOFF = "# 7 handoff: next is {}\n\n## Decisions\n\n- Greet by first name.\n\n## Open questions\n\nNone.\n"
@@ -183,11 +183,6 @@ class Player:
         if self.run("git", "status", "--porcelain").stdout:
             self.run("git", "commit", "-q", "-m", "Fix finding 1" if fixing else "Greet by name")
         self.stage("done", "7", "Finding 1 fixed" if fixing else "greet: tests pass")
-        return self.move("verify")
-
-    def verify(self):
-        write(self.file("verify.md"), "# 7 verify\n\n## Not tested\n\n- Nothing.\n")
-        self.stage("done", "7", "AC1: greeted by name")
         return self.move("review")
 
     def review(self):
@@ -201,6 +196,12 @@ class Player:
         write(self.file("review.md"), jig_binary.CLEAN_REVIEW)
         self.run(sys.executable, os.path.join(self.env["CLAUDE_HOME"], "skills", "setup-workflow", "scripts", "checks.py"))
         write(self.file("pr-body.md"), "- Greets by name\n")
+        return self.move("verify")
+
+    def verify(self):
+        write(self.file("verify.md"), "# 7 verify\n\n## Not tested\n\n- Nothing.\n")
+        self.stage("done", "7", "AC1: greeted by name")
+        self.run(self.jig, "advance", "7", "retro", codes=(0, 1, WAITS))
         if not self.developer:
             return "No findings are left. It is ready to go out."
         for command in outward(self.prompt):

@@ -1,4 +1,4 @@
-Brief for 7, stage D (review phase): 526 of 12000 bytes
+Brief for 7, stage D (retro phase): 521 of 12000 bytes
 
 Sources:
 - run: {runs}/7-implement.json
@@ -7,14 +7,14 @@ Sources:
 - done: 24 bytes, "Done so far" in {runs}/7-handoff.md
 - sections: 21 bytes, "Read first" in {runs}/7-handoff.md
 - sections: 18 bytes, "Not tested" in {runs}/7-verify.md
-- reference: 36 bytes, {skills}/implement/references/review.md
+- reference: 34 bytes, "retro" row in {skills}/implement/SKILL.md
 - handoff: 29 bytes, the rest of {runs}/7-handoff.md
 
 ---
 
-# 7: stage D, from the review phase
+# 7: stage D, from the retro phase
 
-Branch claude/7-greeting in worktree /work/7. The run is at the review phase.
+Branch claude/7-greeting in worktree /work/7. The run is at the retro phase.
 
 # Acceptance criteria as agreed
 
@@ -40,11 +40,9 @@ src/greet.rs, `greet`
 
 - Names over 1 KB.
 
-# Reference for the review phase
+# Reference for the retro phase
 
-# Review reference
-
-Review it fresh.
+| retro | Run the retro skill. | |
 
 # Decisions and open questions
 

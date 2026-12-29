@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::env;
 use std::path::Path;
 
-const AUTO: [&str; 4] = ["build", "verify", "review", "retro"];
+const AUTO: [&str; 4] = ["build", "review", "verify", "retro"];
 const CLOSES: &str = " When the stage is over, end your turn without offering another session: the next stage opens in this terminal once this conversation closes. If it is still open after that, ask me to close it.";
 
 #[derive(Clone, Copy, PartialEq)]
@@ -35,7 +35,7 @@ impl Ticket<'_> {
             How::Here => self.while_i_watch() + &self.hands_on(),
             How::Background => self.alone(),
         };
-        let out = if phase == "review" && how != How::Background {
+        let out = if matches!(phase, "deploy" | "verify") && how != How::Background {
             format!("\n{}", self.outward(state, false))
         } else {
             String::new()
@@ -111,7 +111,7 @@ impl Ticket<'_> {
         let (jig, name, phase) = (jig(), self.run.name, phase_of(state));
         let needs = match waiting_phase(state)? {
             Some(next) => format!("The {next} phase waits for the developer's yes: on it, run `{jig} implement {name} --approved {next}`."),
-            None if phase == "review" => format!("{}\nWhen the pull request is open and the developer says to start the retro, run `{jig} implement {name} --approved retro`.", self.outward(state, true)),
+            None if phase == "verify" => format!("{}\nWhen the pull request is open and the developer says to start the retro, run `{jig} implement {name} --approved retro`.", self.outward(state, true)),
             None => "The stage waits for the developer's answer.".to_string(),
         };
         let refused = if AUTO.contains(&phase) {

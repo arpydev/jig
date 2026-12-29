@@ -111,6 +111,11 @@ class Takeover(StageBase):
         self.at(self.wt1, "stay", "7", session="b")
         self.type(f"{WORDS} crashed")
         self.take()
+        path = os.path.join(self.runs, "7-implement.json")
+        head = self.git("rev-parse", "7-run", cwd=self.root).strip()
+        state = {**self.state(), "proof": {"commit": head, "base": head}}
+        with open(path, "w") as f:
+            json.dump(state, f)
         stage = "python3 ~/.claude/skills/implement/scripts/stage.py"
         commands = [f"{stage} stay 7", f"{stage} done 7 x", "~/.jig/bin/jig advance 7 deploy --approved",
                     "~/.jig/bin/jig implement 7", "git push", "gh pr create"]

@@ -42,7 +42,7 @@ class InATerminal(CutOff):
         self.kill_host()
         first = self.calls()[-1]["session"]
         self.assertEqual((self.state()["phase"], self.state()["checkpoint"]["status"]), ("plan", "waiting"))
-        code, shown = self.terminal("implement", "7", FAKE_NO="verify")
+        code, shown = self.terminal("implement", "7", FAKE_NO="review")
         again = self.calls()[1]
         self.assertEqual((again["session"], self.flag(again, "--resume")), (first, first), shown)
         self.assertEqual(again["prompt"].count("build phase waits for my yes"), 1)
@@ -79,17 +79,17 @@ class InATerminal(CutOff):
         self.grill_and_plan()
         self.says("7")
         stage = self.calls()[-1]["session"]
-        self.terminal("implement", "7", FAKE_NO="review")
-        taken, after = self.calls()[1:]
+        self.terminal("implement", "7", FAKE_NO="verify")
+        taken, after = self.calls()[1:3]
         self.assertEqual(self.flag(taken, "--resume"), stage)
         self.assertNotIn("-p", taken["args"])
-        self.assertIn("verify phase waits for my yes", taken["prompt"])
+        self.assertIn("review phase waits for my yes", taken["prompt"])
         self.assertNotEqual(after["session"], stage)
 
     def test_an_answer_a_background_stage_may_not_have_read_goes_with_it_to_the_terminal(self):
         self.at_review()
         self.killed("7", "--say", "please fix finding 1")
-        self.terminal("implement", "7", FAKE_NO="verify")
+        self.terminal("implement", "7", FAKE_NO="review")
         [taken] = [call for call in self.calls() if "-p" not in call["args"]]
         self.assertIn("My last answer, which you may not have read: please fix finding 1", taken["prompt"])
 
@@ -190,7 +190,7 @@ class WorktreeRemoved(CutOff):
         self.commit()
         self.remove()
         self.assertIn("has changed since", self.says("7", "--approved", "retro", code=3))
-        self.assertEqual(self.state()["phase"], "review")
+        self.assertEqual(self.state()["phase"], "verify")
 
     def test_a_stage_that_changes_code_is_told_to_cut_the_worktree_again(self):
         self.remove()
@@ -208,7 +208,7 @@ class InASession(CutOff):
         self.grill_and_plan()
         first = self.killed("7")
         told = self.says("7")
-        self.assertIn("May I start the verify phase?", told)
+        self.assertIn("May I start the review phase?", told)
         again = self.calls()[-1]
         self.assertEqual((again["session"], len(self.calls())), (first["session"], 2))
         self.assertIn("don't repeat anything already done", again["prompt"])
@@ -235,35 +235,36 @@ class InASession(CutOff):
         self.says("7")
         self.assertIn("please fix finding 1", self.calls()[before + 1]["prompt"])
         self.assertEqual(len({call["session"] for call in self.calls()[before - 1:]}), 1)
-        self.assertEqual(self.state()["checkpoint"]["phase"], "verify")
+        self.assertEqual(self.state()["checkpoint"]["phase"], "review")
 
     def test_a_yes_that_was_saved_is_not_asked_for_again(self):
         self.grill_and_plan()
         self.says("7")
         commit = self.git("rev-parse", "claude/7")
-        self.set_state(checkpoint={"phase": "verify", "status": "approved", "commit": commit})
+        self.set_state(checkpoint={"phase": "review", "status": "approved", "commit": commit})
         self.assertIn("run `jig implement 7` first", self.says("7", "--say", "wait, one more thing", code=1))
         self.assertEqual((self.state()["phase"], len(self.calls())), ("build", 1))
-        self.assertIn("May I start the review phase?", self.says("7"))
+        self.assertIn("That was the review phase", self.says("7"))
         self.assertEqual(len(self.stages()), 2)
 
     def test_a_yes_saved_for_an_older_commit_is_asked_for_again(self):
         self.grill_and_plan()
         self.says("7")
-        self.set_state(checkpoint={"phase": "verify", "status": "approved", "commit": "0" * 40})
-        self.assertIn("7 --approved verify", self.says("7"))
+        self.set_state(checkpoint={"phase": "review", "status": "approved", "commit": "0" * 40})
+        self.assertIn("7 --approved review", self.says("7"))
         self.assertEqual((self.state()["phase"], self.state()["checkpoint"]["status"]), ("build", "waiting"))
         self.assertEqual(len(self.calls()), 1)
 
     def test_a_yes_sent_twice_approves_nothing_else(self):
         self.grill_and_plan()
         self.says("7")
-        self.killed("7", "--approved", "verify")
-        self.assertEqual(self.state()["phase"], "verify")
-        self.assertIn("nothing waits", self.says("7", "--approved", "verify", code=1).lower())
+        self.killed("7", "--approved", "review")
+        self.assertEqual(self.state()["phase"], "review")
+        self.assertIn("nothing waits", self.says("7", "--approved", "review", code=1).lower())
         self.says("7")
+        self.says("7", "--say", "please fix finding 1")
         self.assertIn("review", self.says("7", "--approved", "verify", code=1))
-        self.assertEqual((self.state()["phase"], len(self.stages())), ("verify", 2))
+        self.assertEqual((self.state()["phase"], len(self.stages())), ("build", 2))
 
     def test_a_report_nobody_read_is_given_again_without_a_new_turn(self):
         self.grill_and_plan()
@@ -271,7 +272,7 @@ class InASession(CutOff):
             r = subprocess.run([BINARY, "implement", "7"], cwd=self.root, stdout=gone, stderr=subprocess.PIPE,
                                env={**self.env, "CLAUDE_CODE_SESSION_ID": LIVE}, text=True)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("May I start the verify phase?", self.says("7"))
+        self.assertIn("May I start the review phase?", self.says("7"))
         self.assertEqual(len(self.calls()), 1)
 
     def test_only_what_has_not_gone_out_is_left_to_send(self):
@@ -333,25 +334,25 @@ class InASession(CutOff):
         self.grill_and_plan()
         self.says("7")
         later = self.commit()
-        told = self.says("7", "--approved", "verify", code=3)
+        told = self.says("7", "--approved", "review", code=3)
         self.assertIn("has changed since the developer was asked", told)
         self.assertEqual((self.state()["phase"], len(self.calls())), ("build", 1))
-        self.assertEqual(self.state()["checkpoint"], {"phase": "verify", "status": "waiting", "commit": later})
-        self.assertIn("May I start the review phase?", self.says("7", "--approved", "verify"))
+        self.assertEqual(self.state()["checkpoint"], {"phase": "review", "status": "waiting", "commit": later})
+        self.assertIn("That was the review phase", self.says("7", "--approved", "review"))
 
     def test_a_move_an_uncommitted_file_stops_is_finished_in_a_terminal(self):
         self.grill_and_plan()
         self.says("7")
         commit = self.git("rev-parse", "claude/7")
-        self.set_state(checkpoint={"phase": "verify", "status": "approved", "commit": commit})
+        self.set_state(checkpoint={"phase": "review", "status": "approved", "commit": commit})
         with open(os.path.join(self.tree, "left.py"), "w") as f:
             f.write("left\n")
         self.git("add", "left.py", cwd=self.tree)
         self.assertIn("Commit them", self.says("7", code=1))
         self.assertIn("`jig implement 7` in a terminal", self.says("7", "--say", "commit it", code=1))
-        shown = self.terminal("implement", "7", FAKE_NO="review")[1]
-        self.assertEqual(self.state()["phase"], "verify", shown)
-        self.assertEqual(self.git("show", "--format=", "--name-only", "claude/7"), "left.py")
+        shown = self.terminal("implement", "7", FAKE_NO="verify")[1]
+        self.assertEqual(self.state()["phase"], "review", shown)
+        self.assertIn("left.py", self.git("log", "--format=", "--name-only", "claude/7").split())
 
     def test_a_stage_still_running_is_never_joined_by_another(self):
         self.grill_and_plan()

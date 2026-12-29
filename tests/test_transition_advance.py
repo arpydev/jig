@@ -14,7 +14,7 @@ import test_stage  # noqa: E402
 
 setUpModule = jig_binary.setUpModule
 ASK = 3
-STAGES = {"grill": "A", "plan": "A", "build": "B", "deploy": "C", "verify": "C", "review": "D", "retro": "D"}
+STAGES = {"grill": "A", "plan": "A", "build": "B", "review": "C", "deploy": "D", "verify": "D", "retro": "D"}
 
 
 class Moving(test_stage.StageBase):
@@ -110,19 +110,19 @@ class Checkpoint(Moving):
 
     def test_a_layer_waits_at_level_0_and_passes_at_level_2_with_a_line_in_the_decision_log(self):
         self.at("build")
-        self.ready("verify")
-        self.waits("layer", "7", "verify")
+        self.ready("review")
+        self.waits("layer", "7", "review")
         self.level(2)
-        self.assertIn("passed the layer checkpoint without asking", self.moves("7", "verify"))
-        self.assertEqual((self.state()["phase"], self.state()["ended_sessions"]), ("verify", ["s1"]))
+        self.assertIn("passed the layer checkpoint without asking", self.moves("7", "review"))
+        self.assertEqual((self.state()["phase"], self.state()["ended_sessions"]), ("review", ["s1"]))
         self.assertNotIn("checkpoint", self.state())
-        self.assertIn("passed the layer checkpoint without asking: 7 moves from build to verify. "
+        self.assertIn("passed the layer checkpoint without asking: 7 moves from build to review. "
                       "Why: autonomy level 2 allows it\n", self.decisions())
 
     def test_a_jump_waits_for_every_checkpoint_it_would_pass(self):
         self.level(2)
-        for phase, to, checkpoint, extra in (("grill", "verify", "grill", ()), ("plan", "review", "plan", ()),
-                                             ("build", "retro", "outward", ("--no-pr", "a test"))):
+        for phase, to, checkpoint, extra in (("grill", "review", "grill", ()), ("plan", "review", "plan", ()),
+                                             ("build", "verify", "outward", ())):
             with self.subTest(phase=phase, to=to):
                 self.at(phase, checkpoint=None)
                 self.ready(to)
@@ -190,11 +190,11 @@ class Checkpoint(Moving):
 
     def test_a_ledger_nobody_can_read_passes_nothing(self):
         self.at("build")
-        self.ready("verify")
+        self.ready("review")
         with open(os.path.join(os.path.dirname(self.runs), "grades.md"), "w") as f:
             f.write("no level\n")
         before = self.state()
-        r = self.advance("7", "verify")
+        r = self.advance("7", "review")
         self.assertEqual((r.returncode, "has no '**Current autonomy level" in r.stderr), (1, True), r.stderr)
         self.assertEqual(self.state(), before)
 
@@ -255,7 +255,7 @@ class Rules(Moving):
         self.advances("retro", says="this branch has no open pull request (")
         with open(os.path.join(self.runs, "7-plan.json"), "w") as f:
             f.write("{}")
-        self.advances("deploy", says="can't advance to deploy: the proof diagram doesn't match the plan diagram: "
+        self.advances("review", says="can't advance to review: the proof diagram doesn't match the plan diagram: "
                                      "there is none yet")
         self.at("verify", ended_sessions=["s1"])
         self.advances("review", says="this session's stage is over; write the handoff, run `~/.jig/bin/jig advance 7 --check`")
@@ -265,7 +265,7 @@ class Rules(Moving):
         settings = dict(test_stage.SETTINGS, signedOff="exit 4 #")
         with open(os.path.join(self.root, ".claude", "workflow.json"), "w") as f:
             json.dump(settings, f)
-        self.at("review")
+        self.at("verify")
         self.advances("retro", "--no-pr", "docs", says="the project's signedOff check says no:\nexit 4\n")
 
     def test_without_gh_it_says_so_and_a_reason_still_gets_past(self):
@@ -274,13 +274,13 @@ class Rules(Moving):
         for program in ("git", "python3", "sh", "env"):
             os.symlink(shutil.which(program), os.path.join(folder, program))
         self.env["PATH"] = folder
-        self.at("review")
+        self.at("verify")
         self.advances("retro", says="can't run gh: ")
         self.advances("retro", "--no-pr", "docs", code=0, says="7: retro phase (stage D), same session")
 
     def test_reopening_and_checking(self):
         self.at("verify")
-        self.reopens("review", 1, "review is not before the current verify phase; use advance")
+        self.reopens("retro", 1, "retro is not before the current verify phase; use advance")
         self.ready("review")
         self.reopens("plan", 1, "the agreed scope change")
         self.checks(1, "handoff not ready:\n- the first line must say 'next is verify'")
@@ -310,9 +310,9 @@ class Older(Moving):
     """A run saved before `jig` made the move, at each stage, with fields `jig` doesn't know."""
 
     KEPT = {"somebodys": {"nested": [1, None, "é"], "ratio": 0.25}, "retro_baseline": {"/r": {"ahead": 0}}}
-    CHANGED = ("phase", "stage", "ended_sessions", "phases_of", "handoff_time")
-    FROM = (("grill", "plan"), ("plan", "build"), ("build", "deploy"), ("deploy", "verify"), ("verify", "review"),
-            ("review", "retro", "--no-pr", "a test"))
+    CHANGED = ("phase", "stage", "ended_sessions", "phases_of", "handoff_time", "proof")
+    FROM = (("grill", "plan"), ("plan", "build"), ("build", "review"), ("review", "deploy"), ("deploy", "verify"),
+            ("verify", "retro", "--no-pr", "a test"))
 
     def started_before(self, phase):
         """The state the Python driver left at its build stage, moved to <phase>, with the brief's parts saved."""

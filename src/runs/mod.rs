@@ -17,14 +17,14 @@ const STATUSES: [&str; 7] = [
     "pending", "running", "issues", "pass", "conflict", "blocked", "merged",
 ];
 pub const PHASES: [&str; 7] = [
-    "grill", "plan", "build", "deploy", "verify", "review", "retro",
+    "grill", "plan", "build", "review", "deploy", "verify", "retro",
 ];
 
 pub fn stage_of(phase: &str) -> &'static str {
     match phase {
         "grill" | "plan" => "A",
         "build" => "B",
-        "deploy" | "verify" => "C",
+        "review" => "C",
         _ => "D",
     }
 }

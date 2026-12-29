@@ -30,7 +30,7 @@ import re
 import shutil
 import sys
 
-STEPS = ["grill", "domain", "design", "spec", "tickets", "plan", "build", "deploy", "verify", "review", "retro"]
+STEPS = ["grill", "domain", "design", "spec", "tickets", "plan", "build", "review", "deploy", "verify", "retro"]
 TRACKERS = {"github": [], "gitlab": [], "local": ["dir"], "jira": ["site", "keyPattern"], "other": []}
 MODELS = ("session", "sonnet", "opus", "haiku")
 ROLES = {

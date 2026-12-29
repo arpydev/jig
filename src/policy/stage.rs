@@ -4,7 +4,65 @@ use crate::repo::realpath;
 use regex::Regex;
 use serde_json::Value;
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+static OPENS_PR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^gh\s+pr\s+(create|new)\b").unwrap());
+static WORD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"\\])+"#).unwrap());
+
+static HEAD_FLAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:--head(?:=|$)|-[dfew]*H=?)(.*)$").unwrap());
+
+pub struct Opening {
+    pub folder: PathBuf,
+    pub head: Option<String>,
+}
+
+fn branch_named(value: &str) -> Option<String> {
+    let mut value = value.replace(['\'', '"'], "");
+    if !value.contains(['$', '`']) {
+        value = value.trim_end_matches(')').to_string();
+    }
+    let branch = value.rsplit(':').next()?;
+    let unread = branch.is_empty() || branch.contains(['$', '`', '}', ')']);
+    (!unread).then(|| branch.to_string())
+}
+
+fn heads_of(command: &str) -> BTreeSet<Option<String>> {
+    let words: Vec<&str> = WORD.find_iter(command).map(|word| word.as_str()).collect();
+    let mut heads: BTreeSet<Option<String>> = words
+        .iter()
+        .enumerate()
+        .filter_map(|(at, word)| {
+            let joined = HEAD_FLAG.captures(word)?.get(1)?.as_str();
+            let value = if joined.is_empty() {
+                words.get(at + 1)?
+            } else {
+                joined
+            };
+            Some(branch_named(value))
+        })
+        .collect();
+    if heads.is_empty() {
+        heads.insert(None);
+    }
+    heads
+}
+
+pub fn opens_pr(call: &Call) -> Vec<Opening> {
+    let readings = call.steps.iter().flat_map(|step| &step.readings);
+    readings
+        .filter(|(text, _)| OPENS_PR.is_match(text))
+        .flat_map(|(text, folder)| {
+            heads_of(text).into_iter().map(|head| Opening {
+                folder: folder.clone(),
+                head,
+            })
+        })
+        .collect()
+}
 
 const SENDS_OUT: [&[&str]; 4] = [
     &["git", "push"],
@@ -130,7 +188,6 @@ fn hands_over(call: &Call, runs: &Path, ticket: &str) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::path::PathBuf;
 
     fn rule_in(state: &Value, session: &str, call: &Call) -> Option<&'static str> {
         let states = [("7".to_string(), state.clone())];

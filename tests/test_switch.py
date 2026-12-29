@@ -176,16 +176,16 @@ class TicketRun(Switch):
     def finish(self):
         """From the start of the build to the end of the retro, one session per stage."""
         self.stage("builder", "done", "7", "Form layer: tests pass")
-        self.hand_over("builder", "deploy")
-        brief = self.stage("verifier", "start", "7")
+        self.hand_over("builder", "review")
+        brief = self.stage("reviewer", "start", "7")
         for text in ("- Names are trimmed on save.", "- Form layer: tests pass", "Trim in the form"):
             self.assertIn(text, brief)
-        self.stage("verifier", "advance", "7", "verify")
-        self.hand_over("verifier", "review")
-        self.stage("reviewer", "start", "7")
         self.write("data/runs/7-review.md", jig_binary.CLEAN_REVIEW)
-        self.stage("reviewer", "advance", "7", "retro", "--no-pr", "a test")
-        self.assertIn("finished", self.stage("reviewer", "finish", "7"))
+        self.hand_over("reviewer", "deploy")
+        self.stage("verifier", "start", "7")
+        self.stage("verifier", "advance", "7", "verify")
+        self.stage("verifier", "advance", "7", "retro", "--no-pr", "a test")
+        self.assertIn("finished", self.stage("verifier", "finish", "7"))
 
     def started_before(self, phase="build", stage="B", **left):
         """The run as the old stage.py left it for the session at <phase>, all it settled only in its handoff."""
@@ -228,7 +228,7 @@ class TicketRun(Switch):
             self.assertIn(text, brief)
 
     def test_reopening_after_the_build_asks_for_the_work_done_too(self):
-        for phase, stage in (("verify", "C"), ("review", "D")):
+        for phase, stage in (("review", "C"), ("verify", "D")):
             for target in ("grill", "plan", "build"):
                 with self.subTest(phase=phase, target=target):
                     self.started_before(phase, stage)
@@ -251,7 +251,7 @@ class TicketRun(Switch):
         for text in ("- Names are trimmed on save.", "| 1 | Trim in the form |", "Read the callers: nothing else saves a name.",
                      "Open: is a name of only spaces an error?"):
             self.assertIn(text, brief)
-        refused = self.stage("builder", "advance", "7", "deploy", code=1)
+        refused = self.stage("builder", "advance", "7", "review", code=1)
         for text in ("stage.py criteria 7 <file>", "7-plan.md", "stage.py done 7", "a section 'Plan'"):
             self.assertIn(text, refused)
         self.save_plan()

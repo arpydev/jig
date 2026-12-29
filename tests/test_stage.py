@@ -404,7 +404,7 @@ class RetroNeedsPrTest(StageBase):
         self.env.update(PATH=self.bin + os.pathsep + self.env["PATH"], JIG_OVERRIDES_LOG=self.log)
         self.begin()
         self.ok("stay", "7")
-        self.ok("advance", "7", "review")
+        self.ok("advance", "7", "verify")
 
     def fake_gh(self, state):
         path = os.path.join(self.bin, "gh")
@@ -413,6 +413,7 @@ class RetroNeedsPrTest(StageBase):
         os.chmod(path, 0o755)
 
     def test_start_at_review_says_when_the_pr_already_merged(self):
+        self.ok("advance", "7", "review")
         self.fake_gh("MERGED")
         self.assertIn("PR: MERGED. It merged before review", self.ok("start", "7"))
         self.fake_gh("OPEN")
@@ -423,13 +424,13 @@ class RetroNeedsPrTest(StageBase):
     def test_no_pr_refuses_and_names_the_flag(self):
         self.fake_gh(None)
         self.assertIn("--no-pr", self.refused("advance", "7", "retro"))
-        self.assertEqual(self.state()["phase"], "review")
+        self.assertEqual(self.state()["phase"], "verify")
 
     def test_an_open_or_merged_pr_advances(self):
         for state in ("OPEN", "MERGED"):
             self.fake_gh(state)
             self.ok("advance", "7", "retro")
-            self.ok("advance", "7", "review")
+            self.ok("advance", "7", "verify")
 
     def test_a_merged_pr_that_closes_the_ticket_advances_from_main(self):
         path = os.path.join(self.bin, "gh")
@@ -468,8 +469,7 @@ class RetroNeedsPrTest(StageBase):
 
 
 class RetroNeedsSignOffTest(StageBase):
-    """With a signedOff command set, advancing to the retro also needs it to exit 0 for the run,
-    or --not-signed-off with a reason."""
+    """With a signedOff command set, the retro also needs it to exit 0 for the run, or --not-signed-off and a reason."""
 
     def setUp(self):
         super().setUp()
@@ -480,7 +480,7 @@ class RetroNeedsSignOffTest(StageBase):
         self.script("gh", "echo OPEN")
         self.begin()
         self.ok("stay", "7")
-        self.ok("advance", "7", "review")
+        self.ok("advance", "7", "verify")
 
     def script(self, name, body):
         path = os.path.join(self.bin, name)
@@ -508,7 +508,7 @@ class RetroNeedsSignOffTest(StageBase):
         err = self.refused("advance", "7", "retro")
         self.assertIn("7 is still in progress", err)
         self.assertIn("--not-signed-off", err)
-        self.assertEqual(self.state()["phase"], "review")
+        self.assertEqual(self.state()["phase"], "verify")
 
     def test_not_signed_off_with_a_reason_advances_and_logs_it(self):
         self.sign_off(1)
@@ -527,8 +527,8 @@ class FinishTest(StageBase):
 
     def at_retro(self):
         self.begin()
-        self.ok("stay", "7")
-        self.ok("advance", "7", "build")
+        self.at_build()
+        self.ok("advance", "7", "verify")
         self.ok("advance", "7", "retro", "--no-pr", "test run")
 
     def repo(self, name):
