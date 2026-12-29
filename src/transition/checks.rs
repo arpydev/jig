@@ -1,4 +1,5 @@
-use super::{diagram, in_file_name, ticket};
+use super::diagram::{self, Branch};
+use super::{in_file_name, ticket};
 use crate::cli::{Command, Failure, Outcome};
 use crate::repo::{helper, Settings, SKILLS_BESIDE_THE_CALLER};
 use crate::runs::{self, lock, Locked};
@@ -51,7 +52,14 @@ fn run(cwd: &Path, args: &[String]) -> Outcome {
     let runs = Settings::load(cwd)?.runs()?;
     let place = Place::find(&runs, run, id)?;
     let (passed, out) = place.told(&place.check(&place.turn()?)?);
-    let (code, message) = match id.map_or(Ok(None), |id| diagram::problem(&runs, run, Some(id))) {
+    let branch = Branch {
+        folder: &place.folder,
+        rev: "HEAD",
+    };
+    let problem = id.map_or(Ok(None), |id| {
+        diagram::problem(&runs, run, Some(id), &branch)
+    });
+    let (code, message) = match problem {
         Ok(None) if passed => return Ok(out),
         Ok(problem) => (FAILED, problem.unwrap_or_default()),
         Err(why) => (NO_COMPARISON, why),

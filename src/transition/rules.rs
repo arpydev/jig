@@ -1,4 +1,5 @@
-use super::{diagram, MAX_FIXES};
+use super::diagram::{self, Branch};
+use super::MAX_FIXES;
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -61,7 +62,11 @@ pub fn allowed(
             "ticket {id} is {status}; only a PASS ticket merges{or}"
         ));
     }
-    match diagram::problem(runs, run, Some(id)) {
+    let branch = Branch {
+        folder: Path::new(ticket["worktree"].as_str().unwrap_or_default()),
+        rev: "HEAD",
+    };
+    match diagram::problem(runs, run, Some(id), &branch) {
         Ok(None) => Ok(()),
         Ok(Some(problem)) => Err(format!(
             "{id} can't merge, at any autonomy level: {problem}"

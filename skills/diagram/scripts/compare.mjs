@@ -1,19 +1,9 @@
 // @ts-check
-import { readFileSync } from "node:fs";
-import { GraphError, SECTIONS, describe, loadGraph, pair, runCli } from "./graph.mjs";
+import { GraphError, SECTIONS, changeName, describe, factsOf, loadGraph, pair, runCli, unmet } from "./graph.mjs";
 
 /** @import { Graph } from "./graph.mjs" */
 
 const CODE_KINDS = ["python-cli", "call-tree"];
-
-/** @param {string} path */
-function kindOf(path) {
-  try {
-    return JSON.parse(readFileSync(path, "utf8")).kind;
-  } catch {
-    return undefined;
-  }
-}
 
 /** @typedef {{ from: string, to: string, mark?: string }} PlannedEdge */
 
@@ -85,10 +75,32 @@ function compare(plan, proof, code) {
   return lines;
 }
 
+/**
+ * @param {string} planPath
+ * @param {string} proofPath
+ */
+function compareModules(planPath, proofPath) {
+  const plan = loadGraph(planPath);
+  const proof = loadGraph(proofPath);
+  const { crates = [], unverified } = factsOf(proofPath);
+  if (unverified) return [`unverified: ${unverified}`];
+  const unchecked = /** @type {string[]} */ (factsOf(planPath).crates ?? []).filter((c) => !crates.includes(c));
+  return [
+    ...unchecked.map((c) => `missing crate ${c}: the proof didn't check it`),
+    ...unmet(plan, proof).map((f) => `${f.word} ${f.mark} ${changeName(f.kind, f.item)}`),
+  ];
+}
+
 runCli(async () => {
   const [planPath, proofPath] = process.argv.slice(2);
   if (!planPath || !proofPath) throw new GraphError("usage: compare.mjs <plan.json> <proof.json>");
-  const lines = compare(loadGraph(planPath), loadGraph(proofPath), CODE_KINDS.includes(kindOf(proofPath)));
+  const { kind } = factsOf(proofPath);
+  const planned = factsOf(planPath).kind;
+  const lines = (planned === "rust-modules") !== (kind === "rust-modules")
+    ? [`different kinds: the plan is ${planned ?? "unmarked"} and the proof is ${kind ?? "unmarked"}`]
+    : kind === "rust-modules"
+    ? compareModules(planPath, proofPath)
+    : compare(loadGraph(planPath), loadGraph(proofPath), CODE_KINDS.includes(kind));
   for (const line of lines) console.log(line);
   process.exitCode = lines.length ? 1 : 0;
 });

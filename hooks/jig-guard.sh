@@ -4,7 +4,7 @@ jig=${JIG_BIN_DIR:-$HOME/.jig/bin}/jig
 [ "$PWD" -ef . ] || cd /
 if [ -e "$jig" ] && [ ! -s "$jig" ]; then
   status=127
-elif out=$("$jig" --needs 10 guard "$guard" --hook "$0" 2>/dev/null); then
+elif out=$("$jig" --needs 11 guard "$guard" --hook "$0" 2>/dev/null); then
   [ -z "$out" ] || printf '%s\n' "$out"
   exit 0
 else

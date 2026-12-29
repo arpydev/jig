@@ -1,7 +1,8 @@
 // @ts-check
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { COLOURS, GraphError, differences, loadGraph, runCli } from "./graph.mjs";
+import { COLOURS, GraphError, differences, escape, factsOf, loadGraph, runCli } from "./graph.mjs";
+import { modulesReport } from "../kinds/rust-modules/scripts/report.mjs";
 
 /** @import { Graph, Mark, Node } from "./graph.mjs" */
 /** @import { ElkEdgeSection, ElkExtendedEdge, ElkNode } from "elkjs" */
@@ -20,7 +21,6 @@ function loadElk() {
   }
 }
 
-const escape = (/** @type {unknown} */ s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const textWidth = (/** @type {string} */ s) => Math.ceil(s.length * CHAR);
 
 /**
@@ -77,8 +77,9 @@ function flatten(laid) {
 /**
  * @param {Graph} graph
  * @param {ElkNode} laid
+ * @param {string} [name]
  */
-function drawSvg(graph, laid) {
+function drawSvg(graph, laid, name) {
   const { shapes, edges } = flatten(laid);
   const out = [];
   for (const mark of /** @type {Mark[]} */ (Object.keys(COLOURS))) {
@@ -111,7 +112,8 @@ function drawSvg(graph, laid) {
   const { width, height } = /** @type {Placed} */ (laid);
   const w = Math.ceil(width) + 2;
   const h = Math.ceil(height) + 2;
-  return `<svg width="${w}" height="${h}" viewBox="-1 -1 ${w} ${h}" font-family="sans-serif" font-size="${FONT}">${out.join("\n")}</svg>`;
+  const named = name ? ` role="img" aria-label="${escape(name)}"` : "";
+  return `<svg${named} width="${w}" height="${h}" viewBox="-1 -1 ${w} ${h}" font-family="sans-serif" font-size="${FONT}">${out.join("\n")}</svg>`;
 }
 
 /** @param {Graph} graph */
@@ -125,8 +127,9 @@ function drawList(graph) {
 /**
  * @param {Graph} graph
  * @param {string} svg
+ * @param {string} under
  */
-function page(graph, svg) {
+function page(graph, svg, under) {
   const title = escape(graph.title || "Diagram");
   return `<!doctype html>
 <html lang="en">
@@ -135,16 +138,18 @@ function page(graph, svg) {
 <h1>${title}</h1>
 ${svg}
 <h2>Differences</h2>
-${drawList(graph)}
+${under}
 </body>
 </html>
 `;
 }
 
 runCli(async () => {
-  const [input, output] = process.argv.slice(2);
-  if (!input || !output) throw new GraphError("usage: render.mjs <graph.json> <out.html>");
+  const [input, output, plan] = process.argv.slice(2);
+  if (!input || !output) throw new GraphError("usage: render.mjs <graph.json> <out.html> [plan.json]");
   const graph = loadGraph(input);
+  const facts = factsOf(input);
+  const report = plan && facts.kind === "rust-modules" ? modulesReport(graph, loadGraph(plan), facts) : undefined;
   const laid = await loadElk().layout(elkGraph(graph));
-  writeFileSync(output, page(graph, drawSvg(graph, laid)));
+  writeFileSync(output, page(graph, drawSvg(graph, laid, report?.drawing), report?.html ?? drawList(graph)));
 });

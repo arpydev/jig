@@ -70,6 +70,7 @@ Each script answers one question on demand. The opening comment of each gives it
 | `skills/setup-workflow/scripts/parallel_tests.py` | Does every test module pass, run in parallel processes? |
 | `skills/setup-workflow/scripts/verify_skeleton.py` | What should a new verify skill start from? |
 | `skills/implement-spec/scripts/drive.py` | What is the next mechanical step of a spec-to-PR run? |
+| `skills/implement-spec/scripts/diagram_step.py` | Does a run's proof diagram match its plan diagram? Imported by `drive.py`, not run directly. |
 | `skills/implement-spec/scripts/ticket_file.py` | Is a run's tickets file ready, and what should change in it first? Imported by `drive.py`. |
 | `skills/implement-spec/scripts/jig.py` | Is there a `jig` program to hand this command to, and is it new enough? Stops with how to install it. Imported by `drive.py` and `stage.py`, not run directly. |
 | `skills/implement-spec/scripts/red_command.py` | Can this red run have failed only because of its tests, and is a changed file code? Imported by `drive.py` and `summary.py`, not run directly. |

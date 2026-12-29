@@ -2,7 +2,7 @@ use super::asked::{Move, NOT_SIGNED_OFF, NO_PR, SKIP_DIAGRAM};
 use super::Step;
 use crate::repo::{quote, SKILLS_BESIDE_THE_CALLER};
 use crate::runs::place_of;
-use crate::transition::{diagram, git, published_pr, pull_request, triage};
+use crate::transition::{diagram, git, published_pr, pull_request, triage, Branch};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
@@ -85,7 +85,7 @@ impl Step<'_> {
         }
         let mut bends = Vec::new();
         if place_of(phase) >= place_of("deploy") {
-            bends.extend(self.diagram()?);
+            bends.extend(self.diagram(state)?);
         }
         if phase == "retro" && state["phase"] != "retro" {
             let branch = state["owner"]["branch"].as_str();
@@ -100,9 +100,14 @@ impl Step<'_> {
         Ok(bends)
     }
 
-    fn diagram(&self) -> Result<Option<Bend>, String> {
+    fn diagram(&self, state: &Value) -> Result<Option<Bend>, String> {
         let (ticket, phase) = (&self.asked.ticket, self.asked.phase);
-        let Some(problem) = diagram::problem(self.runs, ticket, None).unwrap_or_else(Some) else {
+        let branch = Branch {
+            folder: self.cwd,
+            rev: state["owner"]["branch"].as_str().unwrap_or("HEAD"),
+        };
+        let found = diagram::problem(self.runs, ticket, None, &branch);
+        let Some(problem) = found.unwrap_or_else(Some) else {
             return Ok(None);
         };
         let what = format!("advance {ticket} {phase}: {problem}");

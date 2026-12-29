@@ -160,6 +160,9 @@ A guarantee the host cannot give: the stand-in hook logged a deny or ask and the
 **Unverified**
 A guarantee no probe settled: the run failed, the hook never fired on the probed action, or the effect could not be told.
 
+**Unverified proof**
+A proof diagram of code that couldn't be read well enough to judge it. It blocks as a difference does and never counts as a match.
+
 **Break table**
 A table from `mutate.py`, one row per deliberate break, showing which tests went red. Proves each new test catches something real.
 _Avoid_: mutation report
