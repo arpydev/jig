@@ -34,7 +34,7 @@ GitHub shares one number space across issues and PRs, so a bare `#42` may be eit
 
 Create a GitHub issue. Work found along the way, in a run or in any other session, first has to pass the retro skill's rule for raising a ticket (`skills/retro/SKILL.md`, "The retro").
 
-Give a new issue a release milestone, 2.5 unless it blocks an earlier release.
+Each release is a milestone with one goal, given in its description, and about eight open tickets at most. Give a new issue the release whose goal it serves, or none when no goal fits. A ticket that slips moves to the next release, not the last one. Go over the order of the releases with the developer each time one ships.
 
 ## When a skill says "fetch the relevant ticket"
 
