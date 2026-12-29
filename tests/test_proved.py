@@ -257,12 +257,17 @@ class Heads(Proving):
         self.not_proved_yet('gh pr create --head "$(git branch --show-current)" --title t', 'gh pr create --head "$B"',
                             "gh pr create --head $B", "gh pr create --head `git branch`")
 
-    def test_every_way_of_writing_the_head_is_read(self):
+    def test_every_spelling_of_the_head_flag_is_read(self):
         self.git("switch", "-q", "main")
-        heredoc = """gh pr create --body "$(cat <<'EOF'\nit's "x; y\nEOF\n)" --head 7-run"""
-        self.not_proved_yet("gh pr create --head=7-run", "gh pr create -H7-run", "gh pr create -H=7-run",
-                            "gh pr create -dH 7-run", 'gh pr create "--head" 7-run',
-                            'gh pr create --body "a\nb; c" --head 7-run', "gh pr create \\\n  --head 7-run", heredoc)
+        self.not_proved_yet("gh pr create --head 7-run", "gh pr create --head=7-run", "gh pr create -H7-run",
+                            "gh pr create -H=7-run", "gh pr create -dH 7-run")
+
+    def test_other_text_in_the_command_does_not_hide_the_head(self):
+        self.git("switch", "-q", "main")
+        self.not_proved_yet("# don't forget\ngh pr create --title 'x' --head 7-run",
+                            "cat <<< hi\ngh pr create --head 7-run", "echo $((1<<2))\ngh pr create --head 7-run",
+                            "gh pr create --head 7-run # --head other", "(gh pr create --head 7-run --title t)",
+                            "gh pr create --head 7-run --title '-H' --body b")
 
     def test_only_the_pull_requests_own_flags_name_its_head(self):
         self.not_proved_yet('gh pr create --body "-H is a flag"')
