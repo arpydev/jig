@@ -129,6 +129,18 @@ class CheckedTest(EdgeRepo):
         self.on_base()
         self.planned({})
 
+    def test_every_spelling_of_the_build_script_is_one(self):
+        self.make("kept")
+        self.write("kept/loose.rs", "fn loose() {}\n")
+        self.write("build.rs", "fn main() {}\n")
+        for value in ("true", '"./build.rs"'):
+            with self.subTest(build=value):
+                self.edit("Cargo.toml", "[package]\n", f"[package]\nbuild = {value}\n")
+                self.on_base()
+                self.planned({})
+                self.assertEqual(self.read("before")["graph"]["scripts"], ["shop[build.rs]"])
+                self.edit("Cargo.toml", f"build = {value}\n", "")
+
     def test_the_crates_list_narrows_what_is_checked(self):
         self.planned({"crates": ["tag"]})
         self.assertEqual(self.read("plan")["crates"], ["tag"])
