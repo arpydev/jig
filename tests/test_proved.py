@@ -96,6 +96,12 @@ class Proved(Proving):
                 self.assertIsNone(self.creating(command, session), command)
         self.assertIsNone(self.creating("gh pr create --head somebody-elses"))
 
+    def test_a_head_flag_inside_quoted_text_is_not_the_branch(self):
+        self.at("review")
+        for command in ('gh pr create --title "Add -H flag support" --body b',
+                        "gh pr create --title t --body 'pass --head other to it'"):
+            self.assertIn("verify hasn't been passed", self.creating(command) or "", command)
+
     def test_changed_code_and_skill_text_are_named(self):
         self.prove()
         self.write("skills/x/SKILL.md", "do\n")

@@ -9,23 +9,38 @@ use std::sync::LazyLock;
 
 static OPENS_PR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^gh\s+pr\s+(create|new)\b").unwrap());
-static HEAD: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"\s(?:--head(?:\s+|=)|-H\s*)['"]?([^\s'"]+)"#).unwrap());
+static WORD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"\\])+"#).unwrap());
 
 pub struct Opening {
     pub folder: PathBuf,
     pub head: Option<String>,
 }
 
+fn head_of(command: &str) -> Option<String> {
+    let mut words = WORD.find_iter(command).map(|word| word.as_str());
+    while let Some(word) = words.next() {
+        let value = match word {
+            "--head" | "-H" => words.next(),
+            _ => word
+                .strip_prefix("--head=")
+                .or_else(|| word.strip_prefix("-H")),
+        };
+        if let Some(value) = value {
+            let value = value.trim_matches(['\'', '"']);
+            return value.rsplit(':').next().map(str::to_string);
+        }
+    }
+    None
+}
+
 pub fn opens_pr(call: &Call) -> Vec<Opening> {
     let readings = call.steps.iter().flat_map(|step| &step.readings);
     readings
         .filter(|(text, _)| OPENS_PR.is_match(text))
-        .map(|(text, folder)| {
-            let named = HEAD.captures(text).map(|found| found[1].to_string());
-            let head = named.map(|head| head.rsplit(':').next().unwrap_or_default().to_string());
-            let folder = folder.clone();
-            Opening { folder, head }
+        .map(|(text, folder)| Opening {
+            folder: folder.clone(),
+            head: head_of(text),
         })
         .collect()
 }
