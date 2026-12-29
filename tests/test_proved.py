@@ -262,6 +262,15 @@ class Heads(Proving):
         self.not_proved_yet("gh pr create --head 7-run", "gh pr create --head=7-run", "gh pr create -H7-run",
                             "gh pr create -H=7-run", "gh pr create -dH 7-run")
 
+    def test_an_owner_or_bracket_around_the_branch_does_not_hide_it(self):
+        self.git("switch", "-q", "main")
+        self.not_proved_yet('gh pr create --head "$OWNER:7-run"', 'gh pr create --head "$(gh api user):7-run"',
+                            '(gh pr create --title t -dH 7-run)', 'gh pr create -dH me:"7-run" --title t',
+                            "gh pr create -dH other --head 7-run", "gh pr create --title -dH --head 7-run")
+
+    def test_a_default_in_braces_means_the_folders_branch(self):
+        self.not_proved_yet('gh pr create --head "${B:-x}"')
+
     def test_other_text_in_the_command_does_not_hide_the_head(self):
         self.git("switch", "-q", "main")
         self.not_proved_yet("# don't forget\ngh pr create --title 'x' --head 7-run",

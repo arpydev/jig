@@ -21,36 +21,45 @@ pub struct Opening {
 }
 
 fn branch_named(value: &str) -> Option<String> {
-    let value = value.trim_matches(['\'', '"']);
-    let unread = value.is_empty() || value.contains(['$', '`']);
+    let mut value = value.replace(['\'', '"'], "");
+    if !value.contains(['$', '`']) {
+        value = value.trim_end_matches(')').to_string();
+    }
     let branch = value.rsplit(':').next()?;
+    let unread = branch.is_empty() || branch.contains(['$', '`', '}', ')']);
     (!unread).then(|| branch.to_string())
 }
 
-fn head_of(command: &str) -> Option<String> {
-    let mut words = WORD.find_iter(command).map(|word| word.as_str());
-    while let Some(word) = words.next() {
-        let Some(flag) = HEAD_FLAG.captures(word) else {
-            continue;
-        };
-        let joined = flag.get(1).map_or("", |value| value.as_str());
-        let value = if joined.is_empty() {
-            words.next()?
-        } else {
-            joined
-        };
-        return branch_named(value);
+fn heads_of(command: &str) -> BTreeSet<Option<String>> {
+    let words: Vec<&str> = WORD.find_iter(command).map(|word| word.as_str()).collect();
+    let mut heads: BTreeSet<Option<String>> = words
+        .iter()
+        .enumerate()
+        .filter_map(|(at, word)| {
+            let joined = HEAD_FLAG.captures(word)?.get(1)?.as_str();
+            let value = if joined.is_empty() {
+                words.get(at + 1)?
+            } else {
+                joined
+            };
+            Some(branch_named(value))
+        })
+        .collect();
+    if heads.is_empty() {
+        heads.insert(None);
     }
-    None
+    heads
 }
 
 pub fn opens_pr(call: &Call) -> Vec<Opening> {
     let readings = call.steps.iter().flat_map(|step| &step.readings);
     readings
         .filter(|(text, _)| OPENS_PR.is_match(text))
-        .map(|(text, folder)| Opening {
-            folder: folder.clone(),
-            head: head_of(text),
+        .flat_map(|(text, folder)| {
+            heads_of(text).into_iter().map(|head| Opening {
+                folder: folder.clone(),
+                head,
+            })
         })
         .collect()
 }
