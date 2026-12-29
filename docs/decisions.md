@@ -568,7 +568,7 @@ A ticket run goes build, review, deploy, verify, retro, and the pull request ope
 
 - **Only the `### Findings` block that ends each report is read,** and any other line in it fails. A defect written only above the block is not seen.
 - **A triage file older than the review fails,** when the review has findings: finding numbers restart each review, so old rows would answer new findings.
-- **`--reopen` renames the review and the triage file** to end `-before-reopen`: the work that runs again needs its own review.
+- **`--reopen` at review or earlier renames the review and the triage file** to end `-before-reopen`: the work that runs again needs its own review. A reopen after review keeps them, since no review runs again.
 
 **Why:** patterns for stray formats in free prose kept letting findings through, and a written rule was missed by the agent it bound.
 

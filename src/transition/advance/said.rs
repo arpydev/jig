@@ -1,6 +1,6 @@
 use super::HostRules;
 use crate::repo::{script, skill_file};
-use crate::runs::stage_of;
+use crate::runs::{place_of, stage_of};
 use serde_json::Value;
 use std::path::Path;
 
@@ -12,6 +12,20 @@ pub fn read_now(phase: &str) -> String {
         "retro" => "the retro skill's steps".to_string(),
         _ => reference(&format!("references/{phase}.md")),
     }
+}
+
+pub fn reviews_again(reopened_at: &str) -> bool {
+    place_of(reopened_at) <= place_of("review")
+}
+
+pub fn reopened(ticket: &str, phase: &str) -> String {
+    let letter = stage_of(phase);
+    let later = if reviews_again(phase) {
+        "review and retro included"
+    } else {
+        "retro included, and the saved review stands"
+    };
+    format!("{ticket}: reopened at the {phase} phase (stage {letter}); it runs in a fresh session, then every later phase runs again, {later}.")
 }
 
 pub struct Brief<'a> {

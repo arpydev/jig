@@ -73,6 +73,15 @@ class WholeTicket(Tickets):
         self.assertEqual(self.state()["sessions"][1:], sessions)
         self.assertEqual(len(sessions), len(STAGES) - 1)
 
+    def test_a_verify_report_with_nothing_proved_says_to_save_the_proof_first(self):
+        self.ready_to_go_out()
+        state = self.state()
+        del state["proof"]
+        with open(self.run_file("7-implement.json"), "w") as f:
+            json.dump(state, f)
+        told = self.says("7")
+        self.assertIn("advance 7 retro", told.split("gh pr create")[0])
+
     def test_each_stage_looks_up_the_projects_additions_to_its_phases(self):
         self.at_review()
         with open(self.log + ".steps") as f:

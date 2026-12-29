@@ -122,7 +122,7 @@ class Checkpoint(Moving):
     def test_a_jump_waits_for_every_checkpoint_it_would_pass(self):
         self.level(2)
         for phase, to, checkpoint, extra in (("grill", "review", "grill", ()), ("plan", "review", "plan", ()),
-                                             ("build", "retro", "outward", ("--no-pr", "a test"))):
+                                             ("build", "verify", "outward", ())):
             with self.subTest(phase=phase, to=to):
                 self.at(phase, checkpoint=None)
                 self.ready(to)

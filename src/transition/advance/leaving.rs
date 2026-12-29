@@ -31,7 +31,7 @@ pub fn uncommitted(state: &Value) -> Result<(), String> {
 
 pub fn clean(folder: &Path) -> Result<(), String> {
     match git(folder, &["status", "--porcelain"]) {
-        Ok(changes) if !changes.is_empty() => Err(format!("{} has uncommitted changes, and the next session builds from the branch:\n{changes}\nCommit them, then rerun.", folder.display())),
+        Ok(changes) if !changes.is_empty() => Err(format!("{} has uncommitted changes, which the branch doesn't hold:\n{changes}\nCommit them, then rerun.", folder.display())),
         _ => Ok(()),
     }
 }
@@ -93,6 +93,7 @@ impl Step<'_> {
     }
 
     fn prove(&self, state: &mut Value) -> Result<(), String> {
+        uncommitted(state)?;
         if state["phase"] == "verify" && state["proof"].is_null() {
             state["proof"] = self.proved(state).record()?;
         }

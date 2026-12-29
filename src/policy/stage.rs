@@ -1,4 +1,5 @@
 use super::alone::{carries_on, edits_pr_body, words};
+use super::shell::without_heredocs;
 use super::{Call, Denial};
 use crate::repo::realpath;
 use regex::Regex;
@@ -9,38 +10,78 @@ use std::sync::LazyLock;
 
 static OPENS_PR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^gh\s+pr\s+(create|new)\b").unwrap());
-static WORD: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"\\])+"#).unwrap());
+static WORD: LazyLock<Regex> = LazyLock::new(|| {
+    let redirect = r"\d*>&\d*|&>";
+    let separator = r"[;|&\n]+";
+    let word = r#"(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"\\;|&])+"#;
+    Regex::new(&format!("(?s){redirect}|{separator}|{word}")).unwrap()
+});
+static HEAD_FLAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:--head(?:=|$)|-[dfew]*H=?)(\S*)$").unwrap());
 
 pub struct Opening {
     pub folder: PathBuf,
     pub head: Option<String>,
 }
 
-fn head_of(command: &str) -> Option<String> {
-    let mut words = WORD.find_iter(command).map(|word| word.as_str());
+fn unquoted(word: &str) -> String {
+    word.replace(['\'', '"'], "")
+}
+
+fn branch_named(value: &str) -> Option<String> {
+    let unread = value.is_empty() || value.contains(['$', '`']);
+    let branch = value.rsplit(':').next()?;
+    (!unread).then(|| branch.to_string())
+}
+
+fn head_of(words: &[&str]) -> Option<String> {
+    let mut words = words.iter().map(|word| unquoted(word));
+    let mut head = None;
     while let Some(word) = words.next() {
-        let value = match word {
-            "--head" | "-H" => words.next(),
-            _ => word
-                .strip_prefix("--head=")
-                .or_else(|| word.strip_prefix("-H")),
+        let Some(flag) = HEAD_FLAG.captures(&word) else {
+            continue;
         };
-        if let Some(value) = value {
-            let value = value.trim_matches(['\'', '"']);
-            return value.rsplit(':').next().map(str::to_string);
-        }
+        let value = match &flag[1] {
+            "" => words.next().unwrap_or_default(),
+            joined => joined.to_string(),
+        };
+        head = branch_named(&value);
     }
-    None
+    head
+}
+
+fn creates(words: &[&str]) -> bool {
+    words.windows(3).any(|three| {
+        unquoted(three[0]) == "gh" && three[1] == "pr" && matches!(three[2], "create" | "new")
+    })
+}
+
+fn heads(command: &str) -> Vec<Option<String>> {
+    let command = without_heredocs(command).replace("\\\n", " ");
+    let words: Vec<&str> = WORD.find_iter(&command).map(|word| word.as_str()).collect();
+    let separates = |word: &&str| word.chars().all(|c| ";|&\n".contains(c));
+    let heads: Vec<Option<String>> = words
+        .split(separates)
+        .filter(|words| creates(words))
+        .map(head_of)
+        .collect();
+    if heads.is_empty() {
+        vec![None]
+    } else {
+        heads
+    }
 }
 
 pub fn opens_pr(call: &Call) -> Vec<Opening> {
+    let heads = heads(&call.command);
     let readings = call.steps.iter().flat_map(|step| &step.readings);
     readings
         .filter(|(text, _)| OPENS_PR.is_match(text))
-        .map(|(text, folder)| Opening {
-            folder: folder.clone(),
-            head: head_of(text),
+        .flat_map(|(_, folder)| {
+            heads.iter().map(|head| Opening {
+                folder: folder.clone(),
+                head: head.clone(),
+            })
         })
         .collect()
 }

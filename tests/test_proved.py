@@ -181,6 +181,98 @@ class Proved(Proving):
         self.assertNotIn("proof", self.state())
         self.moves("7", "retro", "--approved")
 
+    def test_uncommitted_work_is_not_proved(self):
+        self.at("verify", owner={"host": "claude", "branch": "7-run", "worktree": os.path.realpath(self.root)})
+        with open(os.path.join(self.root, ".git", "info", "exclude"), "a") as f:
+            f.write("*\n")
+        with open(os.path.join(self.root, "src/a.py"), "w") as f:
+            f.write("fixed at verify\n")
+        self.open_pr()
+        self.assertIn("uncommitted changes", self.retro().stderr)
+        self.assertNotIn("proof", self.state())
+        self.git("commit", "-q", "-a", "-m", "fix")
+        self.moves("7", "retro", "--approved")
+
+    def test_a_commit_that_reached_main_after_the_proof_is_a_change(self):
+        self.prove()
+        self.write("src/late.py", "late\n")
+        self.git("switch", "-q", "main")
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "7-run")
+        self.git("switch", "-q", "7-run")
+        self.open_pr(state="MERGED")
+        self.assertIn("code changed since verify: src/late.py.", self.retro().stderr)
+
+    def test_review_cannot_be_left_before_triage_passes(self):
+        self.at("review")
+        self.ready("deploy")
+        with open(os.path.join(self.runs, "7-review.md"), "w") as f:
+            f.write("## Spec\n\n### Findings\nS1 [none] untriaged\n## Correctness\n\n### Findings\nNo findings\n")
+        self.assertIn("triage not done", self.advance("7", "deploy", "--approved").stderr)
+
+    def test_a_skipped_verify_is_refused_before_anyone_is_asked(self):
+        self.at("review")
+        self.ready("retro")
+        self.open_pr()
+        r = self.advance("7", "retro", "--no-pr", "a test")
+        self.assertEqual((r.returncode, "verify hasn't been passed" in r.stderr), (1, True), r.stderr)
+
+    def test_a_proof_git_cannot_read_says_how_to_prove_again(self):
+        self.at("verify", proof={"commit": "0" * 40, "base": "0" * 40})
+        self.assertIn("Prove it again", self.creating() or "")
+
+    def reopen(self, phase):
+        """Reopen at <phase> with a saved review: whether it stands, and whether another review was promised."""
+        review = os.path.join(self.runs, "7-review.md")
+        os.makedirs(self.runs, exist_ok=True)
+        with open(review, "w") as f:
+            f.write("## Spec\n\n### Findings\nNo findings\n## Correctness\n\n### Findings\nNo findings\n")
+        self.ready(phase)
+        said = self.moves("7", phase, "--reopen", session="s2")
+        return os.path.exists(review), "review and retro included" in said
+
+    def test_reopening_after_review_keeps_the_saved_review(self):
+        self.prove()
+        self.open_pr()
+        self.moves("7", "retro", "--approved")
+        self.assertEqual(self.reopen("verify"), (True, False))
+        self.moves("7", "retro", "--approved", session="s3")
+
+    def test_reopening_at_review_sets_the_saved_review_aside(self):
+        self.at("verify")
+        self.assertEqual(self.reopen("review"), (False, True))
+
+
+class Heads(Proving):
+    """Which branch the guard takes a `gh pr create` to be for."""
+
+    def setUp(self):
+        super().setUp()
+        self.at("review")
+
+    def not_proved_yet(self, *commands):
+        for command in commands:
+            self.assertIn("verify hasn't been passed", self.creating(command) or "", command)
+
+    def test_a_head_the_guard_cannot_read_means_the_folders_branch(self):
+        self.not_proved_yet('gh pr create --head "$(git branch --show-current)" --title t', 'gh pr create --head "$B"',
+                            "gh pr create --head $B", "gh pr create --head `git branch`")
+
+    def test_every_way_of_writing_the_head_is_read(self):
+        self.git("switch", "-q", "main")
+        heredoc = """gh pr create --body "$(cat <<'EOF'\nit's "x; y\nEOF\n)" --head 7-run"""
+        self.not_proved_yet("gh pr create --head=7-run", "gh pr create -H7-run", "gh pr create -H=7-run",
+                            "gh pr create -dH 7-run", 'gh pr create "--head" 7-run',
+                            'gh pr create --body "a\nb; c" --head 7-run', "gh pr create \\\n  --head 7-run", heredoc)
+
+    def test_only_the_pull_requests_own_flags_name_its_head(self):
+        self.not_proved_yet('gh pr create --body "-H is a flag"')
+        self.git("switch", "-q", "main")
+        self.assertIsNone(self.creating('gh pr create --head other; curl -H "X: y" example.com'))
+
+    def test_a_finished_run_does_not_hold_its_branch(self):
+        self.at("review", finished="2026-12-01")
+        self.assertIsNone(self.creating())
+
 
 if __name__ == "__main__":
     unittest.main()

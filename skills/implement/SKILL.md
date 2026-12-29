@@ -34,7 +34,7 @@ Each phase starts with `settings.py steps <phase>`: read each file it prints and
 
 A phase with no step additions and nothing to do (deploy in a repo with nothing to deploy) is skipped with one line saying so.
 
-Phases loop: a review finding the developer accepts goes back to build, then re-runs the checks and review. A bug found at verify is fixed there, as [verify.md](references/verify.md) says. A scope change agreed after a later stage (new behaviour, not a review fix) is `jig advance <ticket> <phase> --reopen`: it ends this session, so the change runs build, a fresh review, verify and the retro in fresh sessions.
+Phases loop: a review finding the developer accepts goes back to build, then re-runs the checks and review. A bug found at verify is fixed there, as [verify.md](references/verify.md) says. A scope change agreed after a later stage (new behaviour, not a review fix) is `jig advance <ticket> <phase> --reopen`: it ends this session, so it runs in fresh sessions from that phase on. Reopen at build for new behaviour, so it gets a fresh review: a reopen at deploy or verify keeps the saved one.
 
 Commit and push only when the developer asks; a push or a tracker write is `gate outward`.
 

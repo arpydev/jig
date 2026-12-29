@@ -113,7 +113,9 @@ impl Proved<'_> {
                 self.ticket
             )));
         }
-        let files = self.changed(proof)?;
+        let files = self
+            .changed(proof)
+            .map_err(|why| format!("{why}\n{again}"))?;
         Ok((!files.is_empty())
             .then(|| format!("code changed since verify: {}. {again}", files.join(", "))))
     }
