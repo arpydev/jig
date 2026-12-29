@@ -201,6 +201,7 @@ class Player:
     def verify(self):
         write(self.file("verify.md"), "# 7 verify\n\n## Not tested\n\n- Nothing.\n")
         self.stage("done", "7", "AC1: greeted by name")
+        self.run(self.jig, "advance", "7", "retro", codes=(0, 1, WAITS))
         if not self.developer:
             return "No findings are left. It is ready to go out."
         for command in outward(self.prompt):

@@ -70,13 +70,15 @@ class Description(test_triage.Triaged):
         state = self.state()
         state["owner"].update(branch="claude/7", worktree=str(Path(self.root, "gone")))
         Path(self.runs, "7-implement.json").write_text(json.dumps(state))
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "w"], cwd=self.root, check=True)
+        test_triage.past_verify(self)
         bindir = Path(self.root, "fake-bin")
         bindir.mkdir()
         fake_tracker.install(bindir)
         tracker = Path(self.root, "tracker.json")
         fake_tracker.save(tracker, {"prs": [
             {"head": branch, "state": "OPEN", "oid": "def", "body": "- Unrelated PR."},
-            {"head": "claude/7", "state": "MERGED", "oid": "abc", "body": body},
+            {"head": "claude/7", "state": "MERGED", "oid": self.state()["proof"]["commit"], "body": body},
         ]})
         self.env.update(FAKE_TRACKER=str(tracker), PATH=str(bindir) + os.pathsep + self.env["PATH"])
         self.ok("advance", "7", "retro")

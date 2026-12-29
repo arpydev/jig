@@ -2,6 +2,7 @@ use super::{log, marker, project, Fault, Request, Verdict};
 use crate::json;
 use crate::policy::{self, Call, Denial};
 use crate::repo::Settings;
+use crate::transition::{git, Proved};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -58,6 +59,26 @@ fn opened_by_jig(session: &str, run_data: Option<&Path>, ticket: &str) -> bool {
     })
 }
 
+fn unproved(call: &Call, states: &[(String, Value)]) -> Option<Denial> {
+    policy::opens_pr(call).into_iter().find_map(|opening| {
+        let current = || git(&opening.folder, &["rev-parse", "--abbrev-ref", "HEAD"]).ok();
+        let branch = opening.head.clone().or_else(current)?;
+        let (ticket, state) = states.iter().find(|(_, state)| {
+            state["owner"]["branch"] == branch.as_str() && state["finished"].is_null()
+        })?;
+        let proved = Proved {
+            folder: &opening.folder,
+            ticket,
+            branch: Some(&branch),
+        };
+        let problem = proved.problem(&state["proof"]).unwrap_or_else(Some)?;
+        Some(Denial {
+            rule: None,
+            reason: format!("can't open the pull request for {ticket}'s branch: {problem}"),
+        })
+    })
+}
+
 fn judge(call: &Call, session: &str, settings: Option<&Settings>) -> Result<Option<Denial>, Fault> {
     let run_data = settings
         .filter(|settings| {
@@ -92,7 +113,7 @@ fn judge(call: &Call, session: &str, settings: Option<&Settings>) -> Result<Opti
     if states.iter().any(|(_, state)| !state.is_object()) {
         return Err(Fault::new("NotAnObject", "read-state"));
     }
-    let denied = freed(&runs, &states);
+    let denied = freed(&runs, &states).or_else(|| unproved(call, &states));
     Ok(denied.or_else(|| policy::stage_denial(call, session, &runs, &states)))
 }
 

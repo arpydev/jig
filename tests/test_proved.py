@@ -1,0 +1,180 @@
+"""Tests for the proof a ticket run saves when it leaves verify: the pull request and the retro are refused when there
+is none, or when code changed since.
+"""
+import os
+import subprocess
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fake_tracker  # noqa: E402
+import jig_binary  # noqa: E402
+from test_transition_advance import Moving  # noqa: E402
+from ticket_project import judged  # noqa: E402
+
+setUpModule = jig_binary.setUpModule
+CREATE = "gh pr create --head 7-run --title t --body-file b.md"
+
+
+class Proving(Moving):
+    """A run at verify on its own branch, one commit of code ahead of main, with a fake `gh`."""
+
+    def setUp(self):
+        super().setUp()
+        self.tracker = os.path.join(self.root, "tracker.json")
+        programs = os.path.join(self.root, "programs")
+        os.makedirs(programs)
+        fake_tracker.install(programs)
+        self.env.update(FAKE_TRACKER=self.tracker, PATH=programs + os.pathsep + self.env["PATH"],
+                        GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+        self.git("switch", "-q", "-c", "main")
+        self.write("shared.py", "one\n\n\n\n\n\n\n\nnine\n")
+        self.git("switch", "-q", "-c", "7-run")
+        self.write("src/a.py", "a\n")
+        self.at("verify", owner={"host": "claude", "branch": "7-run", "worktree": None})
+
+    def git(self, *args):
+        r = subprocess.run(["git", *args], cwd=self.root, env=self.env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def write(self, path, text):
+        os.makedirs(os.path.dirname(os.path.join(self.root, path)), exist_ok=True)
+        with open(os.path.join(self.root, path), "w") as f:
+            f.write(text)
+        self.git("add", path)
+        self.git("commit", "-q", "-m", path)
+
+    def retro(self, *extra):
+        return self.advance("7", "retro", "--approved", *extra)
+
+    def prove(self):
+        """Verify passes: the run asks to leave, which saves the proof before there is a pull request."""
+        r = self.retro()
+        self.assertEqual((r.returncode, "no open pull request" in r.stderr), (1, True), r.stderr)
+
+    def open_pr(self, **fields):
+        fake_tracker.save(self.tracker, {**fake_tracker.EMPTY, "prs": [{"head": "7-run", "body": "", **fields}]})
+
+    def creating(self, command=CREATE, session="s1"):
+        """Why the guard refuses to open the pull request, or None."""
+        decision, reason = judged("stage-guard", session, command, cwd=self.root, env=self.env)
+        return reason if decision == "deny" else None
+
+    def refused_for(self, *names):
+        """Both the pull request and the retro are refused, each naming the files."""
+        reason = self.creating()
+        self.open_pr()
+        r = self.retro()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        for said in (reason, r.stderr):
+            self.assertIn(f"code changed since verify: {', '.join(names)}.", said or "")
+        self.assertEqual(self.state()["phase"], "verify")
+
+    def passes(self):
+        self.assertIsNone(self.creating())
+        self.open_pr()
+        self.moves("7", "retro", "--approved")
+
+
+class Proved(Proving):
+    def test_leaving_verify_records_the_commit_it_proved(self):
+        self.prove()
+        self.assertEqual(self.state()["proof"], {"commit": self.git("rev-parse", "7-run"),
+                                                 "base": self.git("rev-parse", "main")})
+        self.assertEqual(self.state()["phase"], "verify")
+
+    def test_the_pull_request_opens_only_after_verify_from_any_session(self):
+        self.at("review")
+        for session in ("s1", "another"):
+            self.assertIn("verify hasn't been passed", self.creating(session=session) or "")
+        self.at("verify")
+        self.assertIsNotNone(self.creating("gh pr new"), "the folder's branch names the run")
+        self.prove()
+        for command in (CREATE, "gh pr create --fill", "gh pr new -H me:7-run"):
+            for session in ("s1", "another"):
+                self.assertIsNone(self.creating(command, session), command)
+        self.assertIsNone(self.creating("gh pr create --head somebody-elses"))
+
+    def test_changed_code_and_skill_text_are_named(self):
+        self.prove()
+        self.write("skills/x/SKILL.md", "do\n")
+        self.write("src/a.py", "b\n")
+        self.refused_for("skills/x/SKILL.md", "src/a.py")
+
+    def test_docs_and_a_readme_pass(self):
+        self.prove()
+        self.write("docs/guide.md", "words\n")
+        self.write("src/README.md", "words\n")
+        self.passes()
+
+    def test_code_moved_into_docs_is_still_a_change(self):
+        self.prove()
+        os.makedirs(os.path.join(self.root, "docs"))
+        self.git("mv", "src/a.py", "docs/a.py")
+        self.git("commit", "-q", "-m", "moved")
+        self.refused_for("src/a.py")
+
+    def test_only_the_root_docs_folder_passes(self):
+        self.prove()
+        self.write("src/docs/b.py", "b\n")
+        self.refused_for("src/docs/b.py")
+
+    def rebase_on_new_main(self, path, text):
+        self.git("switch", "-q", "main")
+        self.write(path, text)
+        self.git("switch", "-q", "7-run")
+        self.git("rebase", "-q", "main")
+
+    def test_a_rebase_over_other_files_passes(self):
+        self.prove()
+        self.rebase_on_new_main("other.py", "theirs\n")
+        self.passes()
+
+    def test_a_rebase_over_a_file_the_ticket_changes_does_not(self):
+        self.write("shared.py", "mine\n\n\n\n\n\n\n\nnine\n")
+        self.prove()
+        self.rebase_on_new_main("shared.py", "one\n\n\n\n\n\n\n\ntheirs\n")
+        self.refused_for("shared.py")
+
+    def test_a_commit_after_the_merge_is_a_change(self):
+        self.prove()
+        self.open_pr(state="MERGED")
+        self.git("switch", "-q", "main")
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "7-run")
+        self.git("switch", "-q", "7-run")
+        self.write("src/late.py", "late\n")
+        self.assertIn("code changed since verify: src/late.py.", self.retro().stderr)
+
+    def test_a_deleted_branch_is_judged_by_the_pull_requests_last_commit(self):
+        self.prove()
+        proved = self.git("rev-parse", "7-run")
+        self.write("src/a.py", "b\n")
+        changed = self.git("rev-parse", "7-run")
+        self.git("switch", "-q", "main")
+        self.git("branch", "-q", "-D", "7-run")
+        self.open_pr(state="MERGED", oid=changed)
+        self.assertIn("code changed since verify: src/a.py.", self.retro().stderr)
+        self.open_pr(state="MERGED", oid=proved)
+        self.moves("7", "retro", "--approved")
+
+    def test_a_run_that_skips_verify_has_no_proof(self):
+        self.at("review")
+        self.ready("retro")
+        self.open_pr()
+        r = self.retro()
+        self.assertIn("verify hasn't been passed", r.stderr)
+
+    def test_asking_again_keeps_the_old_proof_until_verify_runs_again(self):
+        self.prove()
+        self.write("src/a.py", "b\n")
+        self.open_pr()
+        for extra in ((), ("--no-pr", "a test")):
+            self.assertIn("code changed since verify: src/a.py.", self.retro(*extra).stderr)
+        self.moves("7", "verify")
+        self.assertNotIn("proof", self.state())
+        self.moves("7", "retro", "--approved")
+
+
+if __name__ == "__main__":
+    unittest.main()

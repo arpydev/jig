@@ -1,8 +1,8 @@
 use super::asked::{Move, NOT_SIGNED_OFF, NO_PR, SKIP_DIAGRAM};
-use super::Step;
+use super::{Next, Step};
 use crate::repo::{quote, SKILLS_BESIDE_THE_CALLER};
-use crate::runs::place_of;
-use crate::transition::{diagram, git, published_pr, pull_request, triage, Branch};
+use crate::runs::{place_of, Locked};
+use crate::transition::{diagram, git, published_pr, pull_request, triage, Branch, Proved};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
@@ -77,7 +77,48 @@ impl Step<'_> {
         in_its_worktree(state, self.cwd, &self.settings.main, in_retro)
     }
 
-    pub fn bends(&self, state: &Value) -> Result<Vec<Bend>, String> {
+    fn proved<'a>(&'a self, state: &'a Value) -> Proved<'a> {
+        Proved {
+            folder: self.cwd,
+            ticket: &self.asked.ticket,
+            branch: state["owner"]["branch"].as_str(),
+        }
+    }
+
+    fn check_proof(&self, state: &Value) -> Result<(), String> {
+        let problem = self.proved(state).problem(&state["proof"])?;
+        problem.map_or(Ok(()), |problem| {
+            Err(format!("can't start the retro: {problem}"))
+        })
+    }
+
+    fn prove(&self, state: &mut Value) -> Result<(), String> {
+        if state["phase"] == "verify" && state["proof"].is_null() {
+            state["proof"] = self.proved(state).record()?;
+        }
+        if state["proof"].is_null() {
+            return Ok(());
+        }
+        self.check_proof(state)
+    }
+
+    pub fn leaving_keeping_proof(&self, held: &mut Locked) -> Result<Next, String> {
+        let proof = held.state["proof"].clone();
+        let next = self.leaving(&mut held.state);
+        if next.is_err() && held.state["proof"] != proof {
+            held.save()?;
+        }
+        next
+    }
+
+    pub fn unproved(&self, state: &Value) -> Result<(), String> {
+        if self.asked.phase != "retro" || state["phase"] == "retro" || !state["proof"].is_null() {
+            return Ok(());
+        }
+        self.check_proof(state)
+    }
+
+    pub fn bends(&self, state: &mut Value) -> Result<Vec<Bend>, String> {
         let (ticket, phase) = (&self.asked.ticket, self.asked.phase);
         if state["phase"] == "grill" && phase != "grill" && state["knowledge"].is_null() {
             return Err(format!("can't leave the grill before the knowledge check: run `stage.py knowledge {ticket} <paths the work touches>`"));
@@ -94,6 +135,7 @@ impl Step<'_> {
             bends.extend(self.diagram(state)?);
         }
         if phase == "retro" && state["phase"] != "retro" {
+            self.prove(state)?;
             let branch = state["owner"]["branch"].as_str();
             let no_pr = self.pull_request(branch)?;
             bends.extend(self.signed_off()?);

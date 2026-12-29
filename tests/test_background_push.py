@@ -84,6 +84,8 @@ class BackgroundPush(Tickets):
                 self.assertEqual(self.stage_guard(stage, command), (None, None))
 
     def assert_not_blocked(self, session):
+        head = self.git("rev-parse", "claude/7")
+        self.set_state(proof={"commit": head, "base": head})
         for command in SENDS_OUT:
             with self.subTest(session=session, command=command):
                 self.assertEqual(self.stage_guard(session, command), (None, None))

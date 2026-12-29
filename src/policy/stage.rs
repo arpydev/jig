@@ -4,7 +4,31 @@ use crate::repo::realpath;
 use regex::Regex;
 use serde_json::Value;
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+static OPENS_PR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^gh\s+pr\s+(create|new)\b").unwrap());
+static HEAD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\s(?:--head(?:\s+|=)|-H\s*)['"]?([^\s'"]+)"#).unwrap());
+
+pub struct Opening {
+    pub folder: PathBuf,
+    pub head: Option<String>,
+}
+
+pub fn opens_pr(call: &Call) -> Vec<Opening> {
+    let readings = call.steps.iter().flat_map(|step| &step.readings);
+    readings
+        .filter(|(text, _)| OPENS_PR.is_match(text))
+        .map(|(text, folder)| {
+            let named = HEAD.captures(text).map(|found| found[1].to_string());
+            let head = named.map(|head| head.rsplit(':').next().unwrap_or_default().to_string());
+            let folder = folder.clone();
+            Opening { folder, head }
+        })
+        .collect()
+}
 
 const SENDS_OUT: [&[&str]; 4] = [
     &["git", "push"],
@@ -130,7 +154,6 @@ fn hands_over(call: &Call, runs: &Path, ticket: &str) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::path::PathBuf;
 
     fn rule_in(state: &Value, session: &str, call: &Call) -> Option<&'static str> {
         let states = [("7".to_string(), state.clone())];

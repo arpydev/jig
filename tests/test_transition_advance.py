@@ -310,7 +310,7 @@ class Older(Moving):
     """A run saved before `jig` made the move, at each stage, with fields `jig` doesn't know."""
 
     KEPT = {"somebodys": {"nested": [1, None, "é"], "ratio": 0.25}, "retro_baseline": {"/r": {"ahead": 0}}}
-    CHANGED = ("phase", "stage", "ended_sessions", "phases_of", "handoff_time")
+    CHANGED = ("phase", "stage", "ended_sessions", "phases_of", "handoff_time", "proof")
     FROM = (("grill", "plan"), ("plan", "build"), ("build", "review"), ("review", "deploy"), ("deploy", "verify"),
             ("verify", "retro", "--no-pr", "a test"))
 

@@ -237,9 +237,12 @@ impl Step<'_> {
         let next = if self.asked.reopen {
             self.reopening(&held.state)?
         } else {
-            self.leaving(&mut held.state)?
+            self.leaving_keeping_proof(held)?
         };
         let passed = self.checkpoint(held)?;
+        if !self.asked.reopen {
+            self.unproved(&held.state)?;
+        }
         for bend in &next.bends {
             let mut args = vec!["bend", bend.rule, &bend.reason, &bend.what, self.session];
             args.extend(passed.retried.then_some("--once"));
@@ -343,6 +346,9 @@ impl Step<'_> {
         let old = stage_of(state["phase"].as_str().unwrap_or_default());
         if state["phase"] != phase {
             drop_key(state, "checkpoint");
+        }
+        if place_of(phase) <= place_of("verify") {
+            drop_key(state, "proof");
         }
         state["phase"] = json!(phase);
         state["stage"] = json!(letter);

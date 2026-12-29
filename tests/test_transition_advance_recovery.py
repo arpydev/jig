@@ -71,7 +71,7 @@ class Interrupted(Crash):
                 with self.subTest(way, logged=bool(first)):
                     if os.path.exists(self.log):
                         os.remove(self.log)
-                    self.at("build", ended_sessions=[])
+                    self.at("build", ended_sessions=[], proof=dict.fromkeys(("commit", "base"), self.head()))
                     self.ready("retro")
                     self.killed(way, *RETRO, path=self.dying("python3", "bend", first))
                     state = self.state()
@@ -136,7 +136,7 @@ class Changed(Crash):
 
     def test_a_yes_does_not_cover_a_commit_made_after_it(self):
         self.commit()
-        self.at("build")
+        self.at("build", proof=dict.fromkeys(("commit", "base"), self.head()))
         self.ready("retro")
         self.killed("jig", *RETRO, path=self.dying("python3", "bend"))
         self.commit()

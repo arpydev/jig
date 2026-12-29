@@ -324,10 +324,19 @@ class OtherAnswers(Tickets):
         self.assertIn("override git-guard fine", self.calls()[-2]["prompt"])
 
 
+def past_verify(test):
+    """The proof leaving verify saves, for a run these cases move on from review."""
+    head = subprocess.run(["git", "rev-parse", "-q", "--verify", "HEAD"], cwd=test.root, capture_output=True, text=True)
+    state = {**test.state(), "proof": dict.fromkeys(("commit", "base"), head.stdout.strip())}
+    with open(os.path.join(test.runs, "7-implement.json"), "w") as f:
+        json.dump(state, f)
+
+
 class Retro(Triaged):
     """Criterion 4."""
 
     def advance(self):
+        past_verify(self)
         command = jig_binary.as_session(["advance", "7", "retro", "--approved", "--no-pr", "a test"], "s1")
         return subprocess.run(command, cwd=self.root, env=self.env, capture_output=True, text=True)
 

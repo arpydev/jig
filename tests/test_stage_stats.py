@@ -90,7 +90,8 @@ class SingleTicket(StageBase):
         self.begin()
         self.ok("stay", "7")
         self.write_handoff(GOOD_HANDOFF.replace("next is build", "next is plan"))
-        ends = [("advance", "7", "build"), ("advance", "7", "review"), ("advance", "7", "retro", "--no-pr", "a test"),
+        ends = [("advance", "7", "build"), ("advance", "7", "review"), ("advance", "7", "verify"),
+                ("advance", "7", "retro", "--no-pr", "a test"),
                 ("finish", "7"), ("finish", "7"), ("reopen", "7", "plan")]
         for n, end in enumerate(ends, 1):
             with self.subTest(end=end[0], n=n):
