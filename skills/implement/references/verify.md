@@ -21,6 +21,10 @@ Run every check you can yourself before asking the developer for one: replay rea
 - When a change replaces a rule's implementation (a guard, a parser), run old and new on the same hostile input (unusual or broken JSON, bad bytes, odd paths, empty environment variables) before deleting the old: friendly cases pass while the new one allows what the old refused.
 - A path the developer's environment can't reach (an event from another system, say) is invoked directly and reported as not tested by its real route.
 
+## A bug found here
+
+Fix it in this session: the review has already run, so a fresh agent reviews the fix alone. Run the full checks again (`python3 ~/.claude/skills/setup-workflow/scripts/checks.py`), then prove again each criterion the fix touches.
+
 ## Proving results
 
 - Prove results from stored data, not the UI: query the store and show the rows. A success message shows only that the request returned.
@@ -32,11 +36,11 @@ Run every check you can yourself before asking the developer for one: replay rea
 For a UI change, check [plan.md](plan.md)'s accessibility checks on the running page, since jsdom misses layout and real focus:
 
 - Tab through the changed view: the order makes sense, focus is visible, focus lands right on open and returns on close.
-- Run axe-core on the changed region in the page: add `https://cdn.jsdelivr.net/npm/axe-core@4.14.1/axe.min.js` as a script, then `await axe.run(<region selector>)`. Report each violation with its rule, impact and element; fix serious and critical ones before review. If the page's CSP blocks the script, say so under Not tested.
+- Run axe-core on the changed region in the page: add `https://cdn.jsdelivr.net/npm/axe-core@4.14.1/axe.min.js` as a script, then `await axe.run(<region selector>)`. Report each violation with its rule, impact and element; fix serious and critical ones before the PR. If the page's CSP blocks the script, say so under Not tested.
 
 ## Report
 
-Write the evidence to `<runData>/runs/<ticket>-verify.md` from this template, and report it in chat as a checkpoint report (implement's "Checkpoint report") with the file attached. The review's brief is built from "Not tested", so keep that heading. Ask before removing data from a shared store.
+Write the evidence to `<runData>/runs/<ticket>-verify.md` from this template, and report it in chat as a checkpoint report (implement's "Checkpoint report") with the file attached. The retro's brief is built from "Not tested", so keep that heading. Ask before removing data from a shared store.
 
 ```markdown
 # <ticket> verify
@@ -55,3 +59,18 @@ Write the evidence to `<runData>/runs/<ticket>-verify.md` from this template, an
 
 - <what you added, and where>
 ```
+
+## The pull request
+
+Once the developer accepts the report, with the work committed:
+
+1. Run `~/.jig/bin/jig advance <ticket> retro`. It saves the commit verify proved, then is refused for want of a pull request, which is expected. The guard refuses `gh pr create` until that commit is saved.
+2. Ask to push and open the pull request (`gate outward`), sending `<runData>/runs/<ticket>-pr-body.md` as the body.
+3. When it is open and the developer says to start the retro, run `~/.jig/bin/jig advance <ticket> retro --approved`.
+
+Code changed since that commit is refused by file name, at both the pull request and the retro (`docs/` and READMEs pass): run `~/.jig/bin/jig advance <ticket> verify` and prove it again.
+
+- **PR that won't bind**: when `bind_pr` refuses, read CI once with `gh pr view` and tell the developer nothing is watching it; a retry has not helped yet.
+- **Local-only changes**: list any in the working tree (personal endpoints, local config) and keep them out of what is committed.
+- **Stacked branch**: once the base PR's checks are green and it merges, rebase with `git rebase --onto <main> <base> <branch>`. State the command.
+- **PR description**: the commit's verb bullets only, no headings, diagrams or "Generated with Claude" line. Add one bullet per known limit or test left out on purpose only when a reviewer would otherwise report it as missing. Leave `<runData>/runs/<ticket>-pr.md` out of the body.
