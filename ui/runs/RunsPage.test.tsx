@@ -359,7 +359,7 @@ describe('while the page is open', () => {
     await vi.advanceTimersByTimeAsync(3 * EVERY);
     expect(fetched.mock.calls.length).toBe(asked);
     const addresses = new Set(fetched.mock.calls.map((call) => call.join()));
-    expect(addresses).toEqual(new Set([`${HOME}runs.json`, `${HOME}runs/42/status.json`, `${HOME}runs/42/sessions.json`]));
+    expect(addresses).toEqual(new Set(['runs.json', 'runs/42/status.json', 'runs/42/sessions.json', 'runs/42/action.json'].map((at) => HOME + at)));
   });
 });
 

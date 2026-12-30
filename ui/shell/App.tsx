@@ -2,6 +2,7 @@ import '@mantine/core/styles.css';
 import './global.css';
 import { MantineProvider, Text } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
+import { takeKey } from '../actions/key';
 import { Allowance } from './Allowance';
 import { RunsPage } from '../runs/RunsPage';
 import { RoadmapPage } from '../roadmap/RoadmapPage';
@@ -130,6 +131,7 @@ function Layout() {
 }
 
 export function App() {
+  useState(takeKey);
   return (
     <MantineProvider theme={theme} cssVariablesResolver={cssVariables} defaultColorScheme="auto">
       <Layout />
