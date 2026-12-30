@@ -53,6 +53,11 @@ class WithABrowser(Case):
             "roadmap-dark-390.png": "390,1234", "roadmap-dark-1280.png": "1280,1234"})
         self.assertIn(self.shots, r.stdout)
 
+    def test_an_agent_can_still_check_the_page(self):
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "s1", "CODEX_THREAD_ID": "t1"}):
+            r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_a_page_no_link_leads_to_can_be_named(self):
         r = self.check(pages=["components"])
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

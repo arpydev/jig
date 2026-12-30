@@ -14,9 +14,10 @@ pub enum Guard {
     Outbound,
     Docs,
     Comment,
+    Page,
 }
 
-pub const ALL: [Guard; 8] = [
+pub const ALL: [Guard; 9] = [
     Guard::Stage,
     Guard::Run,
     Guard::Zsh,
@@ -25,6 +26,7 @@ pub const ALL: [Guard; 8] = [
     Guard::Outbound,
     Guard::Docs,
     Guard::Comment,
+    Guard::Page,
 ];
 
 impl Guard {
@@ -38,6 +40,7 @@ impl Guard {
             Guard::Outbound => "outbound",
             Guard::Docs => "docs",
             Guard::Comment => "comment",
+            Guard::Page => "page",
         }
     }
 
@@ -100,6 +103,10 @@ fn verdict(request: &Request, guard: Guard) -> Result<Verdict, Fault> {
         Guard::Docs => docs::verdict(&call()?),
         Guard::Comment => comment::verdict(request, &call()?),
         Guard::Outbound => outbound::verdict(request, &call()?),
+        Guard::Page => {
+            let call = call()?;
+            Ok(Verdict::of(policy::page_denial(&call.command, &call.sent)))
+        }
         Guard::Zsh | Guard::Inline | Guard::Git => shell_verdict(guard, &call()?),
     }
 }

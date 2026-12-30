@@ -5,6 +5,7 @@ mod free;
 pub mod git;
 mod inline;
 mod outbound;
+mod page;
 mod run;
 mod said;
 mod shell;
@@ -17,6 +18,7 @@ pub use docs::{doc_kind, docs_denial};
 pub use free::{free_denial, named_holder_denial};
 pub use inline::inline_denial;
 pub use outbound::{built_in, failures, overridden, publishes, question};
+pub use page::page_denial;
 pub use run::{change_denial, commit_denial, grill_denial, joined, message_denial, Place};
 pub use said::{adhoc, lifting, overrides, Lifting};
 pub use shell::segments;
@@ -69,6 +71,7 @@ pub struct Call {
     pub messages_session: bool,
     pub brief: Option<String>,
     pub words: Option<Vec<String>>,
+    pub sent: Vec<String>,
     pub offers_session: bool,
     pub run_watches: bool,
 }

@@ -24,6 +24,14 @@ pub fn run(roster: &'static Hosts, cwd: &Path, args: &[String]) -> Outcome {
     if !args.is_empty() {
         return Err(Failure::Usage);
     }
+    let set = |name: &&str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    let mut variables = roster.iter().map(|host| host.session_variable());
+    if let Some(variable) = variables.find(set) {
+        return Err(format!(
+            "jig ui is for the developer, and {variable} is set, so an agent is running this. Run it in your own terminal."
+        )
+        .into());
+    }
     let main = repo::main_checkout(cwd)
         .ok_or_else(|| format!("not a git repository: {}", cwd.display()))?;
     let site = Site::new(main, roster);

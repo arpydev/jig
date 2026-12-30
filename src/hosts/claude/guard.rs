@@ -24,6 +24,21 @@ const RUN_WATCHES: [&str; 7] = [
     "SendMessage",
     START_SESSION,
 ];
+const ONLY_CARRIES_TEXT: [&str; 13] = [
+    "Read",
+    "Write",
+    "Edit",
+    "NotebookEdit",
+    "Grep",
+    "Glob",
+    "Agent",
+    "Task",
+    "AskUserQuestion",
+    "ReportFindings",
+    "SendUserFile",
+    "mcp__ccd_turn__wrap_up",
+    "mcp__ccd_turn__update_plan",
+];
 static ATLASSIAN_WRITE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"^mcp__.*atlassian.*__(createJiraIssue|editJiraIssue|addCommentToJiraIssue|addOrEditJiraIssueComment|transitionJiraIssue|createIssueLink|executeWrite|executeDestructive|createConfluenceContent|updateConfluenceContent|createConfluencePage|updateConfluencePage|createConfluenceFooterComment|createConfluenceInlineComment)$",
@@ -186,6 +201,17 @@ impl Tool<'_> {
         })
     }
 
+    fn sent(&self) -> Vec<String> {
+        let carries = ONLY_CARRIES_TEXT.contains(&self.name)
+            || SEND_TOOLS.contains(&self.name)
+            || self.name == START_SESSION;
+        let mut sent = Vec::new();
+        if !carries {
+            texts(&Value::Object(self.input.clone()), &mut sent);
+        }
+        sent
+    }
+
     fn writes_text(&self) -> Option<PathBuf> {
         ["Write", "Edit"]
             .contains(&self.name)
@@ -247,6 +273,7 @@ impl Tool<'_> {
             messages_session: self.messages_session(),
             brief: brief.map(|words| words.join("\n")),
             offers_session: HANDOFF_TOOLS.contains(&self.name),
+            sent: self.sent(),
             command,
             words,
         }

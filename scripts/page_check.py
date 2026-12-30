@@ -34,6 +34,7 @@ CORE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UI = os.path.join(CORE, "ui")
 AXE = os.path.join(UI, "node_modules", "axe-core", "axe.min.js")
 THEMES = ("light", "dark")
+SESSIONS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")
 WIDTHS = (1280, 390)
 HEIGHT = 800
 NAMES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge")
@@ -93,7 +94,8 @@ def build():
 @contextlib.contextmanager
 def served(jig):
     """The host, home page and key cookie of a running `jig ui`."""
-    with subprocess.Popen([jig, "ui"], stdout=subprocess.PIPE, text=True, env={**os.environ, "BROWSER": "true"}) as ui:
+    env = {name: value for name, value in os.environ.items() if name not in SESSIONS}
+    with subprocess.Popen([jig, "ui"], stdout=subprocess.PIPE, text=True, env={**env, "BROWSER": "true"}) as ui:
         try:
             link = re.search(r"http://\S+", ui.stdout.readline())
             if not link:
