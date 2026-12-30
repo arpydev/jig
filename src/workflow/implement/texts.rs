@@ -107,6 +107,28 @@ impl Ticket<'_> {
         )
     }
 
+    fn without_auto(&self, phase: &str) -> String {
+        if AUTO.contains(&phase) {
+            return String::new();
+        }
+        format!(
+            " The {phase} phase doesn't run in auto mode: if this stage was refused commands it needs, `jig implement {}` in a terminal carries it on.",
+            self.run.name
+        )
+    }
+
+    pub fn report_to_developer(&self, state: &Value, result: &str) -> Result<String, String> {
+        let (name, phase) = (self.run.name, phase_of(state));
+        let needs = match waiting_phase(state)? {
+            Some(next) => format!("The {next} phase waits for your yes."),
+            None => "The stage waits for your answer.".to_string(),
+        };
+        let refused = self.without_auto(phase);
+        Ok(format!(
+            "{result}\n\nThat was the {phase} phase of {name}. {needs} Answer it, or give any other answer, with `jig implement {name}` in a terminal.{refused}\n"
+        ))
+    }
+
     pub fn report(&self, state: &Value, result: &str) -> Result<String, String> {
         let (jig, name, phase) = (jig(), self.run.name, phase_of(state));
         let needs = match waiting_phase(state)? {
@@ -114,11 +136,7 @@ impl Ticket<'_> {
             None if phase == "verify" => format!("{}\nWhen the pull request is open and the developer says to start the retro, run `{jig} implement {name} --approved retro`.", self.outward(state, true)),
             None => "The stage waits for the developer's answer.".to_string(),
         };
-        let refused = if AUTO.contains(&phase) {
-            String::new()
-        } else {
-            format!(" The {phase} phase doesn't run in auto mode: if this stage was refused commands it needs, `jig implement {name}` in a terminal carries it on.")
-        };
+        let refused = self.without_auto(phase);
         Ok(format!(
             "{result}\n\nThat was the {phase} phase of {name}. Show the developer the report, and never answer for them. {needs} For any other answer, run `{jig} implement {name} --say '<their words>'`.{refused}\n"
         ))

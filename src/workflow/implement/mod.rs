@@ -1,3 +1,4 @@
+mod detached;
 mod outward;
 mod relay;
 mod texts;
@@ -83,6 +84,15 @@ fn skips_the_review(text: &str) -> bool {
 
 pub fn resume(run: Run, rules: &'static HostRules) -> Outcome {
     Ticket { run, rules }.carry_on(None)
+}
+
+pub fn resume_detached(run: Run, rules: &'static HostRules) -> Outcome {
+    if let Some(session) = calling_session()? {
+        if run.workflow.launcher.in_background(&session)? {
+            return Err(FROM_THE_BACKGROUND.to_string().into());
+        }
+    }
+    Ticket { run, rules }.detached()
 }
 
 pub fn advance(
@@ -208,7 +218,7 @@ impl Ticket<'_> {
         }
         let works_here = !is_over && names(&state, "sessions").contains(&session.as_str());
         if !early && !works_here {
-            return self.relay(answer);
+            return self.relay(answer, Ticket::report);
         }
         if answer.is_some() {
             return Err(format!(

@@ -23,8 +23,10 @@ fn again(ask: &Ask, launch: &Launch) -> String {
     format!("{INTERRUPTED}\n\n{}{}", ask.text, launch.last_answer())
 }
 
-impl Ticket<'_> {
-    pub fn relay(&self, mut answer: Option<Answer>) -> Outcome {
+pub type Report<'a> = fn(&Ticket<'a>, &Value, &str) -> Result<String, String>;
+
+impl<'a> Ticket<'a> {
+    pub fn relay(&self, mut answer: Option<Answer>, report: Report<'a>) -> Outcome {
         let mut said = String::new();
         loop {
             let state = self.state()?;
@@ -59,7 +61,7 @@ impl Ticket<'_> {
                 }
                 Next::Report => {
                     let result = launch.result.as_deref().unwrap_or_default();
-                    return Ok(self.report(&state, result)?);
+                    return Ok(report(self, &state, result)?);
                 }
             }
         }
