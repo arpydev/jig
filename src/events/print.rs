@@ -66,7 +66,7 @@ fn of_run(log: &Log, state: &Value) -> Result<Vec<Value>, String> {
     Ok(events)
 }
 
-fn place_after(events: &[Value], after: Option<&str>) -> Option<usize> {
+pub fn place_after(events: &[Value], after: Option<&str>) -> Option<usize> {
     let Some(after) = after else {
         return Some(0);
     };

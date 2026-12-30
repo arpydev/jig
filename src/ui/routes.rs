@@ -99,6 +99,11 @@ fn escaped(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
+fn event_named(address: &str) -> Option<&str> {
+    let event = address.strip_prefix("after/")?.strip_suffix(".json")?;
+    (!event.is_empty() && !event.contains('/')).then_some(event)
+}
+
 pub struct Site {
     project: String,
     checkout: PathBuf,
@@ -141,13 +146,17 @@ impl Site {
     }
 
     fn session_page(&self, run: &str, address: &str) -> Reply {
-        if address.is_empty() || address.contains('/') {
-            return missing();
+        let read = |session: &str, after: Option<&str>| {
+            conversation::session(self.roster, &self.checkout, run, &decoded(session), after)
+        };
+        if let Some((session, rest)) = address.split_once('/') {
+            return event_named(rest).map_or_else(missing, |event| {
+                read(session, Some(decoded(event).as_str()))
+            });
         }
         match address.strip_suffix(".json") {
-            Some(session) => {
-                conversation::session(self.roster, &self.checkout, run, &decoded(session))
-            }
+            _ if address.is_empty() => missing(),
+            Some(session) => read(session, None),
             None => self.shell(),
         }
     }
