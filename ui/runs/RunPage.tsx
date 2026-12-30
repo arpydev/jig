@@ -212,7 +212,7 @@ export function RunPage({ folder, listed: found, back, selected, onSelect }: Pro
         <Conversation
           key={selected}
           session={selected}
-          source={`${folder}/sessions/${encodeURIComponent(selected)}.json`}
+          source={`${folder}/sessions/${encodeURIComponent(selected)}`}
         />
       )}
       {data && <Details status={data} />}

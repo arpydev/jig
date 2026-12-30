@@ -1,11 +1,13 @@
 use super::routes::Reply;
-use crate::events::{self, Log};
+use crate::events::{self, place_after, Log};
 use crate::launch::Hosts;
 use crate::repo::Settings;
 use crate::runs::{self, Kind};
-use crate::status::{run_state, tree, Node};
+use crate::status::{finished_at, run_state, tree, Node};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+
+const TO_THE_SECOND: usize = "2026-01-01T00:00:00".len();
 
 struct Run {
     kind: Kind,
@@ -95,15 +97,35 @@ pub fn sessions(roster: &Hosts, checkout: &Path, run: &str) -> Reply {
     reply(caught_up(roster, checkout, run).and_then(|run| listed(&run)))
 }
 
-fn conversation(run: &Run, session: &str) -> Result<Value, String> {
+fn drop_later(events: &mut Vec<Value>, finish: &str) {
+    let finish = finish.get(..TO_THE_SECOND).unwrap_or(finish);
+    events.retain(|event| {
+        let time = event["time"].as_str().unwrap_or_default();
+        time.get(..finish.len()).unwrap_or(time) <= finish
+    });
+}
+
+fn conversation(run: &Run, session: &str, after: Option<&str>) -> Result<Value, String> {
     let nodes = tree(&run.log, run.kind, &run.saved, run.state)?;
     if !nodes.iter().any(|node| node.session == session) {
         return Err(format!("no session {session} in this run"));
     }
-    let events = run.log.of_session(session)?.unwrap_or_default();
-    Ok(json!({"session": session, "events": events}))
+    let mut events = run.log.of_session(session)?.unwrap_or_default();
+    if let Some(finish) = finished_at(&run.saved).and_then(Value::as_str) {
+        drop_later(&mut events, finish);
+    }
+    let place = place_after(&events, after);
+    let after = after.filter(|_| place.is_some());
+    let new = events.get(place.unwrap_or(0)..).unwrap_or_default();
+    Ok(json!({"session": session, "after": after, "events": new}))
 }
 
-pub fn session(roster: &Hosts, checkout: &Path, run: &str, session: &str) -> Reply {
-    reply(caught_up(roster, checkout, run).and_then(|run| conversation(&run, session)))
+pub fn session(
+    roster: &Hosts,
+    checkout: &Path,
+    run: &str,
+    session: &str,
+    after: Option<&str>,
+) -> Reply {
+    reply(caught_up(roster, checkout, run).and_then(|run| conversation(&run, session, after)))
 }

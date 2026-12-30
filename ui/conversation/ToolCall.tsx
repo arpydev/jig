@@ -1,5 +1,5 @@
 import { Text, UnstyledButton, VisuallyHidden } from '@mantine/core';
-import { useId, useState } from 'react';
+import { memo, useId, useState } from 'react';
 import { Code } from './Code';
 import { diffLines } from './diff';
 import type { Action, Result } from './events';
@@ -76,7 +76,7 @@ function Output({ result }: { result?: Result }) {
 
 const titleOf = ({ kind, detail }: Action) => `${KINDS[kind] ?? 'Tool'}: ${detail.split('\n')[0].slice(0, 120)}`;
 
-export function ToolCall({ action, result }: { action?: Action; result?: Result }) {
+export const ToolCall = memo(function ToolCall({ action, result }: { action?: Action; result?: Result }) {
   const [open, setOpen] = useState(false);
   const inside = useId();
   return (
@@ -101,4 +101,4 @@ export function ToolCall({ action, result }: { action?: Action; result?: Result 
       </div>
     </div>
   );
-}
+});

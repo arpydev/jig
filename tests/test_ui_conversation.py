@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import unittest
+from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_runs import STEPS, spec, ticket  # noqa: E402
@@ -140,6 +141,54 @@ class Sessions(Repo):
                      "runs/none/sessions/s1.json"):
             with self.subTest(path):
                 self.assertEqual(self.get(self.home_page + path)[0], 404)
+
+    def after(self, session, event):
+        return self.read(f"runs/7/sessions/{session}/after/{quote(event, safe='')}.json")
+
+    def test_two_sessions_streaming_together_each_carry_on_with_only_their_own_new_events(self):
+        self.run_of("s1", "s2")
+        seen = {"s1": [], "s2": []}
+        for turn in range(3):
+            for session in seen:
+                self.events(session, dict(SAID, id=f"{session}-{turn}:0", text=f"{session} says {turn}"),
+                            {"event": "action", "id": f"{session}-c{turn}", "call": f"{session}-c{turn}",
+                             "kind": "command", "detail": "ls"})
+            for session, had in seen.items():
+                last = had[-1] if had else None
+                shown = self.after(session, last) if last else self.read(f"runs/7/sessions/{session}.json")
+                self.assertEqual(shown["after"], last)
+                had += [event["id"] for event in shown["events"]]
+        for session, had in seen.items():
+            self.assertEqual(had, [f"{session}-{kind}" for turn in range(3) for kind in (f"{turn}:0", f"c{turn}")])
+            self.assertEqual(self.after(session, had[-1])["events"], [])
+
+    def test_carrying_on_from_an_event_it_does_not_have_gives_the_whole_conversation(self):
+        self.run_of("s1", "s2")
+        self.events("s1", SAID)
+        self.events("s2", SAID)
+        shown = self.after("s1", "s2:0")
+        self.assertEqual((shown["after"], [event["id"] for event in shown["events"]]), (None, ["s1:0"]))
+        for path in ("runs/7/sessions/none/after/s1:0.json", "runs/7/sessions/s1/after/s1:0",
+                     "runs/7/sessions/s1/after/.json", "runs/7/sessions/s1/after/a/b.json"):
+            with self.subTest(path):
+                self.assertEqual(self.get(self.home_page + path)[0], 404)
+
+    def test_a_finished_run_shows_nothing_its_sessions_did_after_it_finished(self):
+        times = ["2026-12-01T10:00:00.000Z", "2026-12-01T10:00:05.900Z", "2026-12-01T10:00:06.000Z",
+                 "2026-12-02T09:00:00Z"]
+        rows = [dict(SAID, id=str(at), time=time) for at, time in enumerate(times)]
+        self.events("s1", *rows[:2])
+        for finish, kept in (({"finishedAt": "2026-12-01T10:00:05+00:00", "finished": "2026-12-01"}, 2),
+                             ({"finished": "2026-12-01"}, 3), ({}, 4)):
+            with self.subTest(finish):
+                self.run_of("s1", **finish)
+                if len(rows) > 2:
+                    self.events("s1", *rows[2:])
+                    del rows[2:]
+                shown = [event["id"] for event in self.read("runs/7/sessions/s1.json")["events"]]
+                self.assertEqual(shown, ["0", "1", "2", "3"][:kept])
+                carried_on = [event["id"] for event in self.after("s1", "0")["events"]]
+                self.assertEqual(carried_on, shown[1:])
 
     def test_a_session_has_a_page(self):
         self.run_of("s1")

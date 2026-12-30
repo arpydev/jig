@@ -13,6 +13,7 @@ pub use command::{command, ABOUT, ARGS};
 pub use copy::copy;
 pub use family::Member;
 pub use log::Log;
+pub use print::place_after;
 use serde_json::{json, Map, Value};
 
 const CAP: usize = 16_000;
