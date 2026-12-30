@@ -63,7 +63,7 @@ class Server(unittest.TestCase):
 
     def key(self):
         status, headers, _ = self.get(f"{self.project}?code={self.code}")
-        self.assertEqual((status, headers["Location"]), (303, self.project))
+        self.assertEqual((status, headers["Location"].partition("#")[0]), (303, self.project))
         cookie = headers["Set-Cookie"]
         self.assertIn("HttpOnly", cookie)
         self.assertIn("SameSite=Strict", cookie)

@@ -1,3 +1,4 @@
+mod actions;
 mod checks;
 mod conversation;
 mod roadmap;
@@ -60,12 +61,16 @@ fn answer(head: &Head, gate: &Mutex<Gate>, site: &Site) -> Reply {
         origin: head.values("Origin"),
         cookie: head.values("Cookie"),
         fetched_from: head.values("Sec-Fetch-Site"),
+        action_key: head.values("Jig-Action-Key"),
     };
     let refused = gate
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .check(&asked);
-    refused.unwrap_or_else(|| site.reply(path(asked.url)))
+    refused.unwrap_or_else(|| match asked.method {
+        "POST" => site.act(path(asked.url)),
+        _ => site.reply(path(asked.url)),
+    })
 }
 
 fn path(url: &str) -> &str {
