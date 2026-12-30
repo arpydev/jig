@@ -15,6 +15,7 @@ let answer: () => Promise<Response>;
 let listed = run('42', { state: 'ready' });
 let phase = 'plan';
 let presses: RequestInit[];
+let gone: boolean;
 
 const json = (body: object) => new Response(JSON.stringify(body), { status: 200 });
 const running = { state: 'running' };
@@ -26,6 +27,7 @@ beforeEach(() => {
   listed = run('42', { state: 'ready' });
   phase = 'plan';
   presses = [];
+  gone = false;
   answer = async () => {
     action = running;
     return json(action);
@@ -36,6 +38,7 @@ beforeEach(() => {
       presses.push(init);
       return answer();
     }
+    if (gone) throw new TypeError('gone');
     const saved: Record<string, object> = {
       'runs.json': { runs: [listed] },
       'runs/42/status.json': ticketStatus({ phase }),
@@ -149,8 +152,12 @@ describe('one press, one action', () => {
     answer = async () => {
       throw new TypeError('gone');
     };
-    await user().click(await button());
+    const control = await button();
+    gone = true;
+    await user().click(control);
+    await later();
     expect(said()).toBe(STOPPED);
+    gone = false;
     await later();
     await later();
     expect(said()).toBe('');
@@ -165,8 +172,11 @@ describe('one press, one action', () => {
     };
     const control = await button();
     action = { state: 'idle' };
+    gone = true;
     await user().click(control);
+    await later();
     expect(said()).toBe(STOPPED);
+    gone = false;
     await later();
     await later();
     expect(said()).toBe('Resuming run 42…');
