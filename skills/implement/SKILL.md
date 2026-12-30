@@ -61,12 +61,11 @@ Every checkpoint report is a glance: at most 150 words, fragments, scannable in 
 2. At most five one-line changes or findings.
 3. The one decision the developer owns, last.
 
-Tables, evidence, break tables and long lists go in a run file (`<runData>/runs/<ticket>-<phase>.md`), attached to the report (`SendUserFile` where the host has it), since a link into the run folder may not open. The wrap-up recap already says where things stand, so the report adds only what the recap leaves out. The `brevity-guard` hook flags a closing message over 150 words on the next turn.
+Tables, evidence, break tables and long lists go in a run file (`<runData>/runs/<ticket>-<phase>.md`), attached to the report (`SendUserFile` where the host has it), since a link into the run folder may not open. The wrap-up recap already says where things stand, so the report adds only what the recap leaves out.
 
 ## Throughout
 
 - Facts you can look up are your job; decisions are the developer's. Read the code before asking.
 - Claim a cause only once you have traced it. For a bug raised from an alert, count the alert's production chain (the pack's count-only log script) before the grill agrees the cause, since code reading alone can fix the wrong case.
-- Say what isn't verified.
 - When a finding of yours was wrong, correct it openly.
 - A skill rule is a default, not a reason to skip the right fix: when one blocks it, say so and ask. A guard's deny names `override <guard>`, which only the developer can type; log the bend as **Rule bent** in the friction log.
