@@ -1,3 +1,4 @@
+mod detached;
 mod outward;
 mod relay;
 mod texts;
@@ -81,8 +82,22 @@ fn skips_the_review(text: &str) -> bool {
         .any(|(name, _)| crate::transition::triage_answers(name))
 }
 
+fn not_from_the_background(launcher: &Launcher, session: &str) -> Result<(), String> {
+    if launcher.in_background(session)? {
+        return Err(FROM_THE_BACKGROUND.to_string());
+    }
+    Ok(())
+}
+
 pub fn resume(run: Run, rules: &'static HostRules) -> Outcome {
     Ticket { run, rules }.carry_on(None)
+}
+
+pub fn resume_detached(run: Run, rules: &'static HostRules) -> Outcome {
+    if let Some(session) = calling_session()? {
+        not_from_the_background(&run.workflow.launcher, &session)?;
+    }
+    Ticket { run, rules }.detached()
 }
 
 pub fn advance(
@@ -93,9 +108,7 @@ pub fn advance(
 ) -> Outcome {
     if args.iter().any(|arg| arg == "--approved") {
         if let (Some(session), Ok(settings)) = (calling_session()?, Settings::load(cwd)) {
-            if Launcher::new(roster, &settings)?.in_background(&session)? {
-                return Err(FROM_THE_BACKGROUND.to_string().into());
-            }
+            not_from_the_background(&Launcher::new(roster, &settings)?, &session)?;
         }
     }
     transition::advance(rules, cwd, args)
@@ -120,6 +133,14 @@ pub fn stops_here(
 }
 
 impl Ticket<'_> {
+    fn name(&self) -> &str {
+        self.run.name
+    }
+
+    fn launcher(&self) -> &Launcher {
+        &self.run.workflow.launcher
+    }
+
     fn state(&self) -> Result<Value, String> {
         let runs = self.run.workflow.settings.runs()?;
         match runs::saved(&runs, self.run.name)? {
@@ -147,9 +168,7 @@ impl Ticket<'_> {
             }
             return self.in_terminal();
         };
-        if launcher.in_background(&here.1)? {
-            return Err(FROM_THE_BACKGROUND.to_string().into());
-        }
+        not_from_the_background(launcher, &here.1)?;
         self.in_session(&here, answer)
     }
 
@@ -208,7 +227,7 @@ impl Ticket<'_> {
         }
         let works_here = !is_over && names(&state, "sessions").contains(&session.as_str());
         if !early && !works_here {
-            return self.relay(answer);
+            return self.relay(answer, Ticket::report);
         }
         if answer.is_some() {
             return Err(format!(

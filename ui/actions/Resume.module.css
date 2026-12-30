@@ -1,0 +1,18 @@
+.action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--mantine-spacing-sm);
+}
+
+.said,
+.refused {
+  flex: 1 1 20rem;
+  white-space: pre-wrap;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.875rem;
+}
+
+.refused {
+  color: var(--mantine-color-error);
+}

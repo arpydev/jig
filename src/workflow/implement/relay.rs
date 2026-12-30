@@ -23,8 +23,10 @@ fn again(ask: &Ask, launch: &Launch) -> String {
     format!("{INTERRUPTED}\n\n{}{}", ask.text, launch.last_answer())
 }
 
-impl Ticket<'_> {
-    pub fn relay(&self, mut answer: Option<Answer>) -> Outcome {
+pub type Report<'a> = fn(&Ticket<'a>, &Value, &str) -> Result<String, String>;
+
+impl<'a> Ticket<'a> {
+    pub fn relay(&self, mut answer: Option<Answer>, report: Report<'a>) -> Outcome {
         let mut said = String::new();
         loop {
             let state = self.state()?;
@@ -59,7 +61,7 @@ impl Ticket<'_> {
                 }
                 Next::Report => {
                     let result = launch.result.as_deref().unwrap_or_default();
-                    return Ok(self.report(&state, result)?);
+                    return Ok(report(self, &state, result)?);
                 }
             }
         }
@@ -159,7 +161,7 @@ impl Ticket<'_> {
         args.extend(names(&state["checkpoint"], "with"));
         args.extend(yes.then_some("--approved"));
         let args: Vec<String> = args.into_iter().map(str::to_string).collect();
-        let session = launch.session.as_ref().unwrap_or(&launch.id);
+        let session = launch.session_id();
         let settings = &self.run.workflow.settings;
         match advance_for(self.rules, settings, &self.folder(state), session, &args) {
             Err(Failure::Stopped(WAITS, _)) if !yes => Ok(()),

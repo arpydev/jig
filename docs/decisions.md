@@ -40,15 +40,41 @@ The page is React with TypeScript and Vite, styled with Mantine. Its colours liv
 
 ### `jig ui` serves the page from the binary (#187)
 
-The server is hand-written on `std`, with `httparse` reading the request head, chosen over `axum` and `tiny_http`. Each connection gets a thread and carries one request; only so many are held at once, a connection that doesn't send its whole head in time is closed, and the head has a size limit. No route takes a body yet, so none is read as one; the tickets that add POST routes read it by a capped `Content-Length` only. Release CI builds the page and Cargo puts it into the binary, so an installed `jig` needs no Node and no second download. No built file is in git. Where `install.sh` builds `jig` from source it builds the page first when npm is there; a `jig` built without the page works, and `jig ui` says how to build it.
+The server is hand-written on `std`, with `httparse` reading the request head, chosen over `axum` and `tiny_http`. Each connection gets a thread and carries one request; only so many are held at once, a connection that doesn't send its whole head in time is closed, and the head has a size limit. No route takes a body, so none is read as one, the POST that resumes a run included; a ticket that adds one reads it by a capped `Content-Length` only. Release CI builds the page and Cargo puts it into the binary, so an installed `jig` needs no Node and no second download. No built file is in git. Where `install.sh` builds `jig` from source it builds the page first when npm is there; a `jig` built without the page works, and `jig ui` says how to build it.
 
 **Why:** one local user needs no async runtime. `tiny_http` was used first and dropped: it reads a whole body before letting a request go, however large the body claims to be, and working round that let about a thousand requests without a key stop the command. And built files in git go stale and hide changes in review.
 
 ### A one-time code opens the page (#187)
 
-`jig ui` listens on this machine only, on a free port, and opens a link with a code. The page swaps it for a cookie that scripts can't read and other sites can't send, and the code stops working. Each start makes a new key. Requests from another host name or origin, or that the browser marks as from another page, are refused, and no address takes a file path. Cookies ignore ports, so the browser also sends the key's cookie to any other server on this machine; that is accepted while the page only reads. The link, code included, is passed to the browser as an argument, so another user of this machine can read it in the process list and use it first, and the developer then gets a refusal. That is accepted on the same terms, and both are looked at again when the page can act (#197).
+`jig ui` listens on this machine only, on a free port, and opens a link with a code. The page swaps it for a cookie that scripts can't read and other sites can't send, and the code stops working. Each start makes a new key. Requests from another host name or origin, or that the browser marks as from another page, are refused, and no address takes a file path. Cookies ignore ports, so the browser also sends the key's cookie to any other server on this machine; so the cookie alone only reads ([an action needs a second key](#the-page-resumes-a-run-through-one-command-197)). The link, code included, is passed to the browser as an argument, so another user of this machine can read it in the process list.
 
 **Why:** any web page the developer visits can send requests to a port on their machine, so being local isn't enough.
+
+### The page resumes a run through one command (#197)
+
+Every unfinished run's page has a Resume button. It makes `jig ui` run `jig resume --background <run>` and show what the command said. The page holds no workflow rule: the command decides, and its refusal is shown as given. One action runs per run at a time, the page never sends one again by itself, and what an action said is kept in memory only, until the run moves on without the page. The command runs in its own process group, so stopping `jig ui` leaves the stage running and its report saved.
+
+A background resume passes no yes. It refuses the grill and plan phases, which need a conversation, spec runs, a host with no background mode, and a run held by a session that hasn't ended its stage and that `jig` can't reopen.
+
+**Why:** the terminal and the page can't disagree when they share the command, and the developer is the only one who approves a checkpoint.
+
+### Agents are kept out of the page (#197)
+
+`jig ui` refuses to start when a host's session ID is set. `page-guard` refuses an agent's shell command that runs `jig ui`, and any tool call other than a file or message one whose text holds the page's address, its code, the cookie's name or the second key. No override lifts either. An action needs a second key as well as the cookie: the one-time link gives it to the page after `#`, which browsers never send, the page keeps it in the browser's storage for that address, and sends it in a header.
+
+These are advisory. Each of these routes stays open:
+
+- a script that runs `jig ui` with the session ID removed;
+- `scripts/page_check.py`, which starts `jig ui` that way to check the page;
+- reading the browser's files;
+- reading the process list, which shows the link with its code;
+- driving the screen;
+- an agent tool that types into the developer's own terminal, which has no session ID;
+- a command or request disguised so the guard doesn't recognise it, such as `eval "jig ui"`.
+
+Another user of this machine who reads the link there and opens it first can resume runs. The developer is then refused, and told to stop `jig ui`.
+
+**Why:** an agent that could press the button would act as the developer, and nothing on one machine under one user can fully stop it.
 
 ### Three panes and a session tree (#187)
 

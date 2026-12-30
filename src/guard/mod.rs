@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 pub const ARGS: &str =
-    "<call|stage|run|zsh|inline|git|outbound|docs|comment> [--judge] [--typed|--not-typed] [--hook <path>]";
+    "<call|stage|run|zsh|inline|git|outbound|docs|comment|page> [--judge] [--typed|--not-typed] [--hook <path>]";
 pub const ABOUT: &str = "Answers a guard's hook for the event on stdin. --judge prints the rule and reason, and spends no override. --typed says the developer typed the prompt, --not-typed that they didn't.";
 
 type Answer = fn(event: &str, decision: Option<(&str, &str)>, warning: Option<&str>) -> String;

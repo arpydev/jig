@@ -12,7 +12,7 @@ use crate::schedule;
 pub use list::{listing, run_state, COMMAND as RUNS};
 use serde_json::{Map, Value};
 pub use sessions::{tree, Node};
-pub use state::finished_at;
+pub use state::{finished_at, live_sessions};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 pub use ticket::checkpoint_after;

@@ -24,6 +24,21 @@ const RUN_WATCHES: [&str; 7] = [
     "SendMessage",
     START_SESSION,
 ];
+const ONLY_CARRIES_TEXT: [&str; 13] = [
+    "Read",
+    "Write",
+    "Edit",
+    "NotebookEdit",
+    "Grep",
+    "Glob",
+    "Agent",
+    "Task",
+    "AskUserQuestion",
+    "ReportFindings",
+    "SendUserFile",
+    "mcp__ccd_turn__wrap_up",
+    "mcp__ccd_turn__update_plan",
+];
 static ATLASSIAN_WRITE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"^mcp__.*atlassian.*__(createJiraIssue|editJiraIssue|addCommentToJiraIssue|addOrEditJiraIssueComment|transitionJiraIssue|createIssueLink|executeWrite|executeDestructive|createConfluenceContent|updateConfluenceContent|createConfluencePage|updateConfluencePage|createConfluenceFooterComment|createConfluenceInlineComment)$",
@@ -151,9 +166,9 @@ impl Tool<'_> {
             .then(|| self.path(&["file_path", "notebook_path"]))
     }
 
-    fn command(&self) -> String {
+    fn command_of(&self, tools: &[&str]) -> String {
         let command = self.input.get("command").and_then(Value::as_str);
-        let command = command.filter(|_| self.name == "Bash");
+        let command = command.filter(|_| tools.contains(&self.name));
         command.unwrap_or_default().to_string()
     }
 
@@ -184,6 +199,17 @@ impl Tool<'_> {
             texts(&Value::Object(self.input.clone()), &mut words);
             words
         })
+    }
+
+    fn sent(&self) -> Vec<String> {
+        let carries = ONLY_CARRIES_TEXT.contains(&self.name)
+            || SEND_TOOLS.contains(&self.name)
+            || self.name == START_SESSION;
+        let mut sent = Vec::new();
+        if !carries {
+            texts(&Value::Object(self.input.clone()), &mut sent);
+        }
+        sent
     }
 
     fn writes_text(&self) -> Option<PathBuf> {
@@ -229,7 +255,7 @@ impl Tool<'_> {
     }
 
     fn call(&self) -> Call {
-        let command = self.command();
+        let command = self.command_of(&["Bash"]);
         let words = self.words();
         let brief = words.as_ref().filter(|_| self.name == START_SESSION);
         Call {
@@ -247,6 +273,8 @@ impl Tool<'_> {
             messages_session: self.messages_session(),
             brief: brief.map(|words| words.join("\n")),
             offers_session: HANDOFF_TOOLS.contains(&self.name),
+            runs: self.command_of(&["Bash", "Monitor"]),
+            sent: self.sent(),
             command,
             words,
         }

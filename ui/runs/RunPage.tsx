@@ -1,5 +1,6 @@
 import { Stack, Text } from '@mantine/core';
 import { useId, type ReactNode } from 'react';
+import { Resume } from '../actions/Resume';
 import { Conversation } from '../conversation/Conversation';
 import { StateBadge } from '../shell/Badges';
 import { PageLink } from '../shell/PageLink';
@@ -201,6 +202,9 @@ export function RunPage({ folder, listed: found, back, selected, onSelect }: Pro
         All runs
       </PageLink>
       {run && <Summary run={run} />}
+      {!!found?.length && (
+        <Resume folder={folder} run={found[0].run} unfinished={found.some((each) => stateOf(each) !== 'finished')} />
+      )}
       {problem && (
         <div role="alert" className={classes.problem}>
           <strong>{data ? 'Showing what was last read.' : "This run can't be shown."}</strong> {problem}

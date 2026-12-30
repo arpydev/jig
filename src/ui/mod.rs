@@ -1,3 +1,4 @@
+mod actions;
 mod checks;
 mod conversation;
 mod roadmap;
@@ -23,6 +24,14 @@ pub const ABOUT: &str =
 pub fn run(roster: &'static Hosts, cwd: &Path, args: &[String]) -> Outcome {
     if !args.is_empty() {
         return Err(Failure::Usage);
+    }
+    let set = |name: &&str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    let mut variables = roster.iter().map(|host| host.session_variable());
+    if let Some(variable) = variables.find(set) {
+        return Err(format!(
+            "jig ui is for the developer, and {variable} is set, so an agent is running this. Run it in your own terminal."
+        )
+        .into());
     }
     let main = repo::main_checkout(cwd)
         .ok_or_else(|| format!("not a git repository: {}", cwd.display()))?;
@@ -52,12 +61,16 @@ fn answer(head: &Head, gate: &Mutex<Gate>, site: &Site) -> Reply {
         origin: head.values("Origin"),
         cookie: head.values("Cookie"),
         fetched_from: head.values("Sec-Fetch-Site"),
+        action_key: head.values("Jig-Action-Key"),
     };
     let refused = gate
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .check(&asked);
-    refused.unwrap_or_else(|| site.reply(path(asked.url)))
+    refused.unwrap_or_else(|| match asked.method {
+        "POST" => site.act(path(asked.url)),
+        _ => site.reply(path(asked.url)),
+    })
 }
 
 fn path(url: &str) -> &str {

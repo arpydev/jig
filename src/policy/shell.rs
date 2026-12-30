@@ -145,6 +145,11 @@ impl Lexer {
 }
 
 pub fn tokens(command: &str) -> Vec<String> {
+    closed_tokens(command)
+        .unwrap_or_else(|| command.split_whitespace().map(str::to_string).collect())
+}
+
+pub fn closed_tokens(command: &str) -> Option<Vec<String>> {
     let mut lexer = Lexer {
         state: State::Between,
         token: String::new(),
@@ -155,10 +160,10 @@ pub fn tokens(command: &str) -> Vec<String> {
         lexer.feed(c);
     }
     if matches!(lexer.state, State::Quoted(_) | State::Escaped(_)) {
-        return command.split_whitespace().map(str::to_string).collect();
+        return None;
     }
     lexer.end();
-    lexer.tokens
+    Some(lexer.tokens)
 }
 
 #[cfg(test)]

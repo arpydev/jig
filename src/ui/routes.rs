@@ -1,3 +1,4 @@
+use super::actions::Actions;
 use super::{conversation, roadmap, runs};
 use crate::launch::Hosts;
 use std::fmt::Write as _;
@@ -104,7 +105,18 @@ fn event_named(address: &str) -> Option<&str> {
     (!event.is_empty() && !event.contains('/')).then_some(event)
 }
 
+fn acted_on(path: &str) -> Option<(&str, &str)> {
+    let (project, rest) = path.strip_prefix("/p/")?.split_once('/')?;
+    let run = rest.strip_prefix("runs/")?.strip_suffix("/resume")?;
+    (!run.is_empty() && !run.contains('/')).then_some((project, run))
+}
+
+pub fn is_action(path: &str) -> bool {
+    acted_on(path).is_some()
+}
+
 pub struct Site {
+    actions: Actions,
     project: String,
     checkout: PathBuf,
     files: Files,
@@ -115,6 +127,7 @@ impl Site {
     pub fn new(checkout: PathBuf, roster: &'static Hosts) -> Site {
         let name = checkout.file_name().unwrap_or_default();
         Site {
+            actions: Actions::default(),
             project: name.to_string_lossy().into(),
             checkout,
             files: page::FILES,
@@ -130,10 +143,20 @@ impl Site {
         runs::list(&self.checkout)
     }
 
+    pub fn act(&self, path: &str) -> Reply {
+        match acted_on(path) {
+            Some((project, run)) if decoded(project) == self.project => {
+                self.actions.resume(&self.checkout, &decoded(run))
+            }
+            _ => missing(),
+        }
+    }
+
     fn run_page(&self, address: &str) -> Reply {
         match address.split_once('/') {
             None if !address.is_empty() => self.shell(),
             Some((run, "status.json")) => runs::one(&self.checkout, &decoded(run)),
+            Some((run, "action.json")) => self.actions.status(&self.checkout, &decoded(run)),
             Some((run, "sessions.json")) => {
                 conversation::sessions(self.roster, &self.checkout, &decoded(run))
             }
@@ -241,6 +264,7 @@ mod tests {
 
     fn site(files: Files) -> Site {
         Site {
+            actions: Actions::default(),
             project: "shop".to_string(),
             checkout: PathBuf::new(),
             roster: &[],

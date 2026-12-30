@@ -1,4 +1,4 @@
-use super::routes::Reply;
+use super::routes::{self, Reply};
 use std::fs::File;
 use std::io::Read as _;
 
@@ -9,12 +9,14 @@ pub struct Asked<'a> {
     pub origin: Vec<&'a str>,
     pub cookie: Vec<&'a str>,
     pub fetched_from: Vec<&'a str>,
+    pub action_key: Vec<&'a str>,
 }
 
 pub struct Gate {
     host: String,
     cookie: String,
     key: String,
+    action_key: String,
     code: String,
     spent: bool,
 }
@@ -37,6 +39,7 @@ impl Gate {
             host: format!("127.0.0.1:{port}"),
             cookie: format!("jig_key_{port}"),
             key: secret()?,
+            action_key: secret()?,
             code: secret()?,
             spent: false,
         })
@@ -56,18 +59,47 @@ impl Gate {
         if asked.host != [self.host.as_str()] || elsewhere {
             return Some(refused(403, "jig ui answers only its own address."));
         }
-        if asked.method != "GET" {
-            return Some(refused(405, "jig ui only reads."));
+        match asked.method {
+            "GET" => self.reads(asked),
+            "POST" if routes::is_action(asked.url) => self.acts(asked),
+            _ => Some(refused(405, "jig ui has no such action.")),
         }
+    }
+
+    fn reads(&mut self, asked: &Asked) -> Option<Reply> {
         if self.holds_key(&asked.cookie) {
             return None;
         }
-        Some(self.swap(asked.url).unwrap_or_else(|| {
-            refused(
-                403,
-                "Open the link `jig ui` printed. It works once: run `jig ui` again for a new one.",
-            )
-        }))
+        Some(
+            self.swap(asked.url)
+                .unwrap_or_else(|| self.locked(asked.url)),
+        )
+    }
+
+    fn acts(&self, asked: &Asked) -> Option<Reply> {
+        let keyed = asked.action_key == [self.action_key.as_str()];
+        if keyed && self.holds_key(&asked.cookie) {
+            return None;
+        }
+        Some(refused(
+            403,
+            "An action needs the page `jig ui` opened: run `jig ui` again and use the link it prints.",
+        ))
+    }
+
+    fn locked(&self, url: &str) -> Reply {
+        let used = self.spent && url.ends_with(&format!("?code={}", self.code));
+        let warned = if used {
+            " If you didn't open it yourself, stop `jig ui`."
+        } else {
+            ""
+        };
+        refused(
+            403,
+            &format!(
+                "Open the link `jig ui` printed. It works once: run `jig ui` again for a new one.{warned}"
+            ),
+        )
     }
 
     fn holds_key(&self, cookies: &[&str]) -> bool {
@@ -90,7 +122,8 @@ impl Gate {
             self.cookie, self.key
         );
         let mut reply = Reply::text(303, String::new());
-        reply.headers.push(("Location", path.to_string()));
+        let opened = format!("{path}#key={}", self.action_key);
+        reply.headers.push(("Location", opened));
         reply.headers.push(("Set-Cookie", cookie));
         Some(reply)
     }
