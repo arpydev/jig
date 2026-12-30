@@ -65,6 +65,7 @@ pub struct Call {
     pub writes_text: Option<PathBuf>,
     pub shell: Shell,
     pub command: String,
+    pub runs: String,
     pub steps: Vec<Step>,
     pub commits_in: Vec<PathBuf>,
     pub grill: Option<String>,

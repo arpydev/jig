@@ -156,7 +156,7 @@ impl Site {
         match address.split_once('/') {
             None if !address.is_empty() => self.shell(),
             Some((run, "status.json")) => runs::one(&self.checkout, &decoded(run)),
-            Some((run, "action.json")) => self.actions.status(&decoded(run)),
+            Some((run, "action.json")) => self.actions.status(&self.checkout, &decoded(run)),
             Some((run, "sessions.json")) => {
                 conversation::sessions(self.roster, &self.checkout, &decoded(run))
             }

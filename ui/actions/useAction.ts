@@ -4,6 +4,8 @@ import { actionKey } from './key';
 
 export type Action = { state: 'idle' } | { state: 'running' } | { state: 'done'; ok: boolean; said: string };
 
+const same = (one: Action, other?: Action) => JSON.stringify(one) === JSON.stringify(other);
+
 const refused = (said: string): Action => ({ state: 'done', ok: false, said });
 
 export function useAction(folder: string, name: string) {
@@ -11,6 +13,12 @@ export function useAction(folder: string, name: string) {
   const [sending, setSending] = useState(false);
   const busy = useRef(false);
   const presses = useRef(0);
+  const server = useRef<Action | undefined>({ state: 'idle' });
+
+  const showServer = (read: Action) => {
+    server.current = read;
+    setAction(read);
+  };
 
   useEffect(
     () =>
@@ -20,7 +28,8 @@ export function useAction(folder: string, name: string) {
           const response = await fetch(`${folder}/action.json`);
           if (!response.ok) return;
           const read: Action = await response.json();
-          if (!left() && !busy.current && before === presses.current) setAction(read);
+          const current = !left() && !busy.current && before === presses.current;
+          if (current && !same(read, server.current)) showServer(read);
         } catch {
           return;
         }
@@ -34,8 +43,10 @@ export function useAction(folder: string, name: string) {
         method: 'POST',
         headers: { 'Jig-Action-Key': actionKey() },
       });
-      setAction(response.ok ? await response.json() : refused((await response.text()).trim()));
+      if (response.ok) showServer(await response.json());
+      else setAction(refused((await response.text()).trim()));
     } catch {
+      server.current = undefined;
       setAction(refused(STOPPED));
     }
   };

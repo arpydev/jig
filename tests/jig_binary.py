@@ -42,7 +42,7 @@ def setUpModule():
             os.replace(BINARY + ".new", BINARY)
 
 
-LAUNCHED = {"run-guard": "run", "stage-guard": "stage",
+LAUNCHED = {"run-guard": "run", "stage-guard": "stage", "page-guard": "page",
             **{f"{name}-guard.py": name for name in ("zsh", "inline", "git", "outbound", "docs", "comment")}}
 
 

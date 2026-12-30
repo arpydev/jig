@@ -105,7 +105,7 @@ fn verdict(request: &Request, guard: Guard) -> Result<Verdict, Fault> {
         Guard::Outbound => outbound::verdict(request, &call()?),
         Guard::Page => {
             let call = call()?;
-            Ok(Verdict::of(policy::page_denial(&call.command, &call.sent)))
+            Ok(Verdict::of(policy::page_denial(&call.runs, &call.sent)))
         }
         Guard::Zsh | Guard::Inline | Guard::Git => shell_verdict(guard, &call()?),
     }

@@ -52,7 +52,7 @@ The server is hand-written on `std`, with `httparse` reading the request head, c
 
 ### The page resumes a run through one command (#197)
 
-Every unfinished run's page has a Resume button. It makes `jig ui` run `jig resume --background <run>` and show what the command said. The page holds no workflow rule: the command decides, and its refusal is shown as given. One action runs per run at a time, the page never sends one again by itself, and what an action said is kept in memory only. The command runs in its own process group, so stopping `jig ui` leaves the stage running and its report saved.
+Every unfinished run's page has a Resume button. It makes `jig ui` run `jig resume --background <run>` and show what the command said. The page holds no workflow rule: the command decides, and its refusal is shown as given. One action runs per run at a time, the page never sends one again by itself, and what an action said is kept in memory only, until the run moves on without the page. The command runs in its own process group, so stopping `jig ui` leaves the stage running and its report saved.
 
 A background resume passes no yes. It refuses the grill and plan phases, which need a conversation, spec runs, a host with no background mode, and a run held by a session that hasn't ended its stage and that `jig` can't reopen.
 
@@ -60,7 +60,7 @@ A background resume passes no yes. It refuses the grill and plan phases, which n
 
 ### Agents are kept out of the page (#197)
 
-`jig ui` refuses to start when a host's session ID is set. `page-guard` refuses an agent's shell command that runs `jig ui`, and any tool call other than a file or message one whose text holds the page's address, its key's name or its code. No override lifts either. An action needs a second key as well as the cookie: the one-time link gives it to the page after `#`, which browsers never send, the page keeps it in the browser's storage for that address, and sends it in a header.
+`jig ui` refuses to start when a host's session ID is set. `page-guard` refuses an agent's shell command that runs `jig ui`, and any tool call other than a file or message one whose text holds the page's address, its code, the cookie's name or the second key. No override lifts either. An action needs a second key as well as the cookie: the one-time link gives it to the page after `#`, which browsers never send, the page keeps it in the browser's storage for that address, and sends it in a header.
 
 These are advisory. Each of these routes stays open:
 
@@ -69,7 +69,7 @@ These are advisory. Each of these routes stays open:
 - reading the browser's files;
 - reading the process list, which shows the link with its code;
 - driving the screen;
-- a request disguised so the guard doesn't recognise it.
+- a command or request disguised so the guard doesn't recognise it, such as `eval "jig ui"`.
 
 Another user of this machine who reads the link there and opens it first can resume runs. The developer is then refused, and told to stop `jig ui`.
 

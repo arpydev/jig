@@ -166,9 +166,9 @@ impl Tool<'_> {
             .then(|| self.path(&["file_path", "notebook_path"]))
     }
 
-    fn command(&self) -> String {
+    fn command_of(&self, tools: &[&str]) -> String {
         let command = self.input.get("command").and_then(Value::as_str);
-        let command = command.filter(|_| self.name == "Bash");
+        let command = command.filter(|_| tools.contains(&self.name));
         command.unwrap_or_default().to_string()
     }
 
@@ -255,7 +255,7 @@ impl Tool<'_> {
     }
 
     fn call(&self) -> Call {
-        let command = self.command();
+        let command = self.command_of(&["Bash"]);
         let words = self.words();
         let brief = words.as_ref().filter(|_| self.name == START_SESSION);
         Call {
@@ -273,6 +273,7 @@ impl Tool<'_> {
             messages_session: self.messages_session(),
             brief: brief.map(|words| words.join("\n")),
             offers_session: HANDOFF_TOOLS.contains(&self.name),
+            runs: self.command_of(&["Bash", "Monitor"]),
             sent: self.sent(),
             command,
             words,

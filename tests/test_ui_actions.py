@@ -10,7 +10,7 @@ import unittest
 from urllib.parse import urlsplit
 
 from fake_host import BINARY, build
-from ticket_project import Tickets
+from ticket_project import Tickets, judged
 
 
 def setUpModule():
@@ -93,6 +93,32 @@ class Resume(Page):
         self.press()
         self.assertEqual((self.ended(), self.state(), len(self.calls())), (first, before, 1))
 
+    def test_a_result_goes_once_the_run_has_moved_on_without_the_page(self):
+        self.grill_and_plan()
+        self.serve()
+        self.press()
+        self.assertEqual(self.ended()["state"], "done")
+        self.says("7", "--approved", "review")
+        self.assertEqual(self.action(), {"state": "idle"})
+
+    def test_a_refusal_goes_once_the_session_it_names_has_ended(self):
+        self.ticket_run(phase="build", sessions=("theirs",))
+        self.serve()
+        self.press()
+        self.assertIn("held by session theirs", self.ended()["said"])
+        self.set_state(ended_sessions=["theirs"])
+        self.assertEqual(self.action(), {"state": "idle"})
+
+    def test_a_result_outlives_a_moment_when_the_run_cannot_be_read(self):
+        self.ticket_run(phase="build", sessions=("theirs",))
+        self.serve()
+        self.press()
+        first, file = self.ended(), self.run_file("7-implement.json")
+        os.rename(file, file + ".away")
+        self.assertEqual(self.action(), first)
+        os.rename(file + ".away", file)
+        self.assertEqual(self.action(), first)
+
     def test_a_run_resumed_in_the_terminal_first_is_refused(self):
         self.ticket_run(phase="build", sessions=())
         self.serve()
@@ -163,9 +189,19 @@ class Keys(Page):
             with self.subTest(case):
                 self.assertEqual(self.ask("POST", press, **headers)[0], 403)
         self.assertEqual(self.ask("GET", press, **keyed)[0], 404, "an action by reading")
+        status, _, body = self.ask("PUT", press, **keyed)
+        self.assertEqual((status, body), (405, "jig ui has no such action.\n"))
         self.assertEqual(self.ask("POST", "/p/other/runs/7/resume", **keyed)[0], 404, "another project")
         self.assertEqual(self.action(), {"state": "idle"})
         self.assertEqual(self.calls(), [])
+
+    def test_the_guard_knows_the_link_cookie_and_key_this_page_uses(self):
+        self.serve()
+        port = self.address.split(":")[1]
+        for call in (f"open http://{self.address}{self.home_page}", f"open '{self.used.partition('?')[2]}'",
+                     f"curl -b '{self.cookie}' localhost:{port}", f"open '#key={self.key}'"):
+            with self.subTest(call):
+                self.assertEqual(judged("page-guard", "s1", call, env=self.env)[0], "deny")
 
     def test_a_used_link_says_to_stop_if_you_did_not_open_it(self):
         self.serve()

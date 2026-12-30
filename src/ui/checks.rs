@@ -62,7 +62,7 @@ impl Gate {
         match asked.method {
             "GET" => self.reads(asked),
             "POST" if routes::is_action(asked.url) => self.acts(asked),
-            _ => Some(refused(405, "jig ui only reads.")),
+            _ => Some(refused(405, "jig ui has no such action.")),
         }
     }
 

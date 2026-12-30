@@ -31,6 +31,10 @@ class Refused(Tickets):
         self.ticket_run(phase="build", sessions=(), next_host="codex")
         self.refused("codex can't run a stage in the background", "in a terminal")
 
+    def test_a_host_that_stops_at_review(self):
+        self.ticket_run(phase="review", sessions=(), owner={"host": "codex"})
+        self.refused("Codex doesn't run the review phase", "jig implement --host claude 7")
+
     def test_a_run_held_by_a_session_jig_cannot_reopen(self):
         self.ticket_run(phase="build", sessions=("theirs",))
         self.refused("theirs", "hasn't ended its stage", "`jig implement 7` in a terminal")
