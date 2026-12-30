@@ -69,6 +69,7 @@ These are advisory. Each of these routes stays open:
 - reading the browser's files;
 - reading the process list, which shows the link with its code;
 - driving the screen;
+- an agent tool that types into the developer's own terminal, which has no session ID;
 - a command or request disguised so the guard doesn't recognise it, such as `eval "jig ui"`.
 
 Another user of this machine who reads the link there and opens it first can resume runs. The developer is then refused, and told to stop `jig ui`.
