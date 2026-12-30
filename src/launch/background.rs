@@ -11,6 +11,10 @@ pub struct Turn<'a> {
 }
 
 impl Launch {
+    pub fn session_id(&self) -> &str {
+        self.session.as_ref().unwrap_or(&self.id)
+    }
+
     pub fn folder_is_gone(&self) -> bool {
         !self.ask.worktree.is_dir()
     }

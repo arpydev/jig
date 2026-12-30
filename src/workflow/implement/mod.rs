@@ -130,6 +130,14 @@ pub fn stops_here(
 }
 
 impl Ticket<'_> {
+    fn name(&self) -> &str {
+        self.run.name
+    }
+
+    fn launcher(&self) -> &Launcher {
+        &self.run.workflow.launcher
+    }
+
     fn state(&self) -> Result<Value, String> {
         let runs = self.run.workflow.settings.runs()?;
         match runs::saved(&runs, self.run.name)? {

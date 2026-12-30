@@ -161,7 +161,7 @@ impl<'a> Ticket<'a> {
         args.extend(names(&state["checkpoint"], "with"));
         args.extend(yes.then_some("--approved"));
         let args: Vec<String> = args.into_iter().map(str::to_string).collect();
-        let session = launch.session.as_ref().unwrap_or(&launch.id);
+        let session = launch.session_id();
         let settings = &self.run.workflow.settings;
         match advance_for(self.rules, settings, &self.folder(state), session, &args) {
             Err(Failure::Stopped(WAITS, _)) if !yes => Ok(()),

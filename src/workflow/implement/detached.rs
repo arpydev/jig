@@ -1,8 +1,7 @@
 use super::{phase_of, stops_here, Ticket};
 use crate::cli::Outcome;
-use crate::launch::STAGE;
 use crate::runs::stage_of;
-use crate::status::live_sessions;
+use crate::status;
 use serde_json::Value;
 
 use super::texts::How;
@@ -25,26 +24,22 @@ impl Ticket<'_> {
             return Ok(());
         }
         Err(format!(
-            "the {phase} phase of {0} needs a conversation with you, so no {STAGE} stage runs in the background: run `jig {STAGE} {0}` in a terminal",
-            self.run.name
+            "the {phase} phase of {0} needs a conversation with you, so no stage runs in the background: run `jig implement {0}` in a terminal",
+            self.name()
         ))
     }
 
     fn held_elsewhere(&self, state: &Value) -> Result<(), String> {
         let ask = self.ask(state, How::Background)?;
-        let open = self
-            .run
-            .workflow
-            .launcher
-            .stage_open(&self.work(state, &ask))?;
-        let reopens = open.map(|launch| launch.session.unwrap_or(launch.id));
-        let mut held = live_sessions(state).into_iter();
+        let open = self.launcher().stage_open(&self.work(state, &ask))?;
+        let reopens = open.map(|launch| launch.session_id().to_string());
+        let mut held = status::live_sessions(state).into_iter();
         let Some(other) = held.find(|held| reopens.as_deref() != Some(held)) else {
             return Ok(());
         };
         Err(format!(
-            "run {0} is held by session {other}, which hasn't ended its stage and which jig can't reopen: finish it there, or run `jig {STAGE} {0}` in a terminal",
-            self.run.name
+            "run {0} is held by session {other}, which hasn't ended its stage and which jig can't reopen: finish it there, or run `jig implement {0}` in a terminal",
+            self.name()
         ))
     }
 }
