@@ -84,7 +84,7 @@ Reading a run's sessions first copies its new events, so `jig ui` writes to the 
 
 ### An open conversation asks for what is new (#195)
 
-An open conversation asks every two seconds for the events after the last one it has, and adds them at the end. When that event is no longer there, it gets the whole conversation again. New messages are announced politely, without moving focus or the page; tool calls are not announced. A finished run's conversations leave out events later than its finish time, or its finish date where an old run saved no time. They stay in the event files.
+An open conversation asks every two seconds for the events after the last one it has, and adds them at the end. When that event is no longer there, it gets the whole conversation again. New messages are announced politely, without moving focus or the page; tool calls are not announced. A finished run's conversations leave out events later than its finish time, or its finish date where an old run saved no time. They stay in the event files. An old spec run that saved neither is shown whole.
 
 **Why:** the Runs page already reads this way, so it needs no second kind of connection, and a lost one carries on by itself. Streaming would be up to two seconds quicker, but holds a connection open for each page.
 

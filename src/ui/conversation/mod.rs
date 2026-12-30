@@ -99,7 +99,12 @@ pub fn sessions(roster: &Hosts, checkout: &Path, run: &str) -> Reply {
 
 fn drop_later(events: &mut Vec<Value>, finish: &str) {
     let finish = finish.get(..TO_THE_SECOND).unwrap_or(finish);
+    let mut has_read = false;
     events.retain(|event| {
+        has_read |= event["event"] != "gap";
+        if !has_read {
+            return true;
+        }
         let time = event["time"].as_str().unwrap_or_default();
         time.get(..finish.len()).unwrap_or(time) <= finish
     });

@@ -190,6 +190,15 @@ class Sessions(Repo):
                 carried_on = [event["id"] for event in self.after("s1", "0")["events"]]
                 self.assertEqual(carried_on, shown[1:])
 
+    def test_a_finished_run_still_says_why_a_session_could_not_be_read(self):
+        self.run_of("s1", "s2", finishedAt="2026-12-01T10:00:05+00:00")
+        late = {"event": "gap", "reason": "no transcript", "time": "2026-12-03T10:00:00Z"}
+        self.events("s1", late)
+        self.events("s2", SAID, late)
+        shown = [[event["event"] for event in self.read(f"runs/7/sessions/{session}.json")["events"]]
+                 for session in ("s1", "s2")]
+        self.assertEqual(shown, [["gap"], ["message"]])
+
     def test_a_session_has_a_page(self):
         self.run_of("s1")
         home = self.get(self.home_page)
