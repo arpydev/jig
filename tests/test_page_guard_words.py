@@ -75,6 +75,14 @@ class PageGuardWords(Waiting):
     def test_a_receipt_lifts_nothing_for_other_words(self):
         self.assertEqual(self.given("adhoc", then=lambda p: p + " and more"), (False, []))
 
+    def test_words_of_a_cut_off_turn_lift_nothing_afterwards(self):
+        self.message("adhoc", state="read")
+        self.receipt("adhoc")
+        launch = self.launch()["id"]
+        self.says("7", "--say", "go on", FAKE_CUT="1", FAKE_TICKET="", code=1)
+        self.submit(f"Jig launch {launch}\n\nMy answer:\nadhoc")
+        self.assertEqual(self.lifted(), (False, []))
+
     def test_unsent_or_missed_words_lift_nothing(self):
         prompt = f"Jig launch {self.launch()['id']}\n\nMy answer:\nadhoc"
         for state in ("sent", "missed", "answered"):

@@ -129,13 +129,13 @@ impl Launcher {
                 }
             }
             Event::Failed(reason) => {
-                talk.later_turn_open = false;
                 talk.last = Some(match talk.last.take() {
-                    Some(Event::Finished(report)) => {
+                    Some(Event::Finished(report)) if talk.later_turn_open => {
                         Event::Finished(format!("{report}\n\n{LATER_TURN_LOST}: {reason}"))
                     }
                     _ => Event::Failed(reason),
                 });
+                talk.later_turn_open = false;
                 talk.input = None;
             }
             _ => {}

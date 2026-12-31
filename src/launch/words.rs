@@ -206,10 +206,14 @@ impl Launcher {
     }
 
     pub(super) fn leave_behind(&self, launch: &str, but: Option<&str>) -> Result<(), String> {
-        let open = [Delivery::Sent, Delivery::PassedIn];
         for mut message in self.records.messages(launch) {
-            if open.contains(&message.delivery) && but != Some(message.id.as_str()) {
-                message.moved_to(Delivery::Missed, &self.records)?;
+            let next = match message.delivery {
+                Delivery::Sent | Delivery::PassedIn => Delivery::Missed,
+                Delivery::Read => Delivery::Answered,
+                _ => continue,
+            };
+            if but != Some(message.id.as_str()) {
+                message.moved_to(next, &self.records)?;
             }
         }
         Ok(())
@@ -219,7 +223,8 @@ impl Launcher {
         for mut message in self.records.messages(launch) {
             let was = message.delivery;
             message.delivery = match was {
-                Delivery::PassedIn | Delivery::Read if succeeded => Delivery::Answered,
+                Delivery::Read => Delivery::Answered,
+                Delivery::PassedIn if succeeded => Delivery::Answered,
                 Delivery::Sent | Delivery::PassedIn => Delivery::Missed,
                 done => done,
             };

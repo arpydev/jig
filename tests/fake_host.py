@@ -128,7 +128,7 @@ def talk(lines, words, session):
     their own; FAKE_DEAF leaves without reading them."""
     late = "FAKE_LATE" in os.environ
     if "FAKE_DEAF" in os.environ:
-        return print("\n".join(lines), flush=True)
+        return print("\n".join(lines + ([answer_to(session)] if "FAKE_FAIL" in os.environ else [])), flush=True)
     early = words.ready()
     cut = "FAKE_DROP" in os.environ
     result = next((i for i, line in enumerate(lines) if '"type":"result"' in line), len(lines))
