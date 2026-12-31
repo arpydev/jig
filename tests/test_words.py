@@ -1,27 +1,120 @@
 """Tests for words sent to a ticket's background stage, on the fake host and the real `jig`."""
+import json
+import os
 import unittest
 
-from fake_host import build
+from fake_host import build, write
 from ticket_project import Tickets
+
+MESSAGE = "aaaaaaaa-0000-4000-8000-000000000001"
 
 
 def setUpModule():
     build()
 
 
-class TurnNumbers(Tickets):
-    def turn(self):
-        [turn] = [r.get("turn") for r in self.records() if r["id"] == self.calls()[-1]["session"]]
-        return turn
+class Waiting(Tickets):
+    """A run whose background build stage ended at the review checkpoint."""
 
-    def test_a_turn_is_numbered_when_its_result_is_saved_and_not_when_it_is_cut_off(self):
+    def setUp(self):
+        super().setUp()
         self.grill_and_plan()
         self.says("7")
+
+    def launch(self):
+        [record] = [r for r in self.records() if r["id"] == self.calls()[-1]["session"]]
+        return record
+
+    def turn(self):
+        return self.launch().get("turn")
+
+    def message_file(self, name=MESSAGE):
+        return os.path.join(self.data, "launches", "words", f"{name}.json")
+
+    def message(self, words, name=MESSAGE, **changes):
+        launch = self.launch()
+        message = {"version": 1, "id": name, "launch": launch["id"], "turn": launch["turn"], "words": words,
+                   "state": "sent", **changes}
+        write(self.message_file(name), json.dumps(message))
+        return name
+
+    def state_of(self, name=MESSAGE):
+        with open(self.message_file(name)) as f:
+            return json.load(f)["state"]
+
+    def answer(self, name=MESSAGE, run="7", **env):
+        return self.piped("resume", "--background", "--answer", name, run, **env)
+
+    def refused(self, says, **env):
+        calls, state = len(self.calls()), self.state()
+        r = self.answer(**env)
+        self.assertEqual((r.returncode, r.stdout, len(self.calls())), (1, "", calls), r.stderr)
+        self.assertIn(says, r.stderr)
+        self.assertEqual(self.state(), state)
+
+
+class TurnNumbers(Waiting):
+    def test_a_turn_is_numbered_when_its_result_is_saved_and_not_when_it_is_cut_off(self):
         self.assertEqual(self.turn(), 1)
         self.says("7", "--say", "why that way?")
         self.assertEqual(self.turn(), 2)
         self.says("7", "--say", "and now?", FAKE_CUT="1", FAKE_TICKET="", code=1)
         self.assertEqual(self.turn(), 2)
+
+
+class Replies(Waiting):
+    def test_a_yes_is_passed_on_as_words_and_approves_nothing(self):
+        self.message("yes")
+        before = self.state()
+        r = self.answer(FAKE_TICKET="")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("\nyes", self.calls()[-1]["prompt"])
+        self.assertEqual((self.state()["phase"], self.state()["checkpoint"]), (before["phase"], before["checkpoint"]))
+        self.assertEqual((self.state_of(), self.turn()), ("answered", 2))
+
+    def test_a_message_is_sent_once(self):
+        self.message("why that way?")
+        self.answer(FAKE_TICKET="")
+        self.refused("already")
+        self.assertEqual(self.state_of(), "answered")
+
+    def test_a_replaced_question_is_refused(self):
+        self.message("why that way?", turn=0)
+        self.refused("has moved on")
+        self.assertEqual(self.state_of(), "missed")
+
+    def test_an_answer_goes_to_its_own_run_only(self):
+        self.message("why that way?")
+        other = {**self.launch(), "id": "bbbbbbbb-0000-4000-8000-000000000002", "run": "8",
+                 "session": "bbbbbbbb-0000-4000-8000-000000000002"}
+        write(os.path.join(self.data, "launches", f"{other['id']}.json"), json.dumps(other))
+        write(self.run_file("8-implement.json"), json.dumps({**self.state(), "run": "8", "sessions": [other["id"]]}))
+        calls = len(self.calls())
+        r = self.answer(run="8", FAKE_TICKET="")
+        self.assertEqual((r.returncode, len(self.calls())), (1, calls), r.stdout + r.stderr)
+        self.assertIn("has moved on", r.stderr)
+
+    def test_no_agent_session_can_send_one(self):
+        self.message("yes")
+        self.refused("page", CLAUDE_CODE_SESSION_ID="some-session", CLAUDECODE="1")
+        self.assertEqual(self.state_of(), "sent")
+
+    def test_words_of_a_cut_off_turn_are_kept_and_never_sent_again_by_themselves(self):
+        self.message("why that way?")
+        r = self.answer(FAKE_CUT="1", FAKE_TICKET="")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual((self.state_of(), self.turn()), ("missed", 1))
+        self.says("7", FAKE_TICKET="")
+        self.assertNotIn("why that way?", self.calls()[-1]["prompt"])
+        self.assertEqual(self.state_of(), "missed")
+
+    def test_words_are_sent_again_to_a_cut_off_stage(self):
+        self.says("7", "--say", "go on", FAKE_CUT="1", FAKE_TICKET="", code=1)
+        self.message("why that way?")
+        r = self.answer(FAKE_TICKET="")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("\nwhy that way?", self.calls()[-1]["prompt"])
+        self.assertEqual(self.state_of(), "answered")
 
 
 if __name__ == "__main__":

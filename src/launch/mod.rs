@@ -8,6 +8,7 @@ mod options;
 mod process;
 mod record;
 mod session;
+mod words;
 
 pub use again::{InRun, Session, INTERRUPTED};
 pub use background::Turn;
@@ -15,6 +16,7 @@ pub use command::{run, ABOUT, ARGS};
 pub use event::{Action, Event};
 pub use options::parse;
 pub use record::{wrote_brief, Launch};
+pub use words::{Delivery, Message};
 
 use crate::cli::{Failure, Outcome};
 use crate::events;

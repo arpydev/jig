@@ -179,7 +179,7 @@ impl Launch {
 }
 
 pub struct Records {
-    folder: PathBuf,
+    pub(super) folder: PathBuf,
     pub runs: PathBuf,
 }
 

@@ -2,7 +2,7 @@ use super::texts::How;
 use super::{phase_of, Answer, Ticket};
 use crate::cli::{Failure, Outcome};
 use crate::gate::waiting_phase;
-use crate::launch::{Ask, InRun, Launch, Turn, INTERRUPTED};
+use crate::launch::{Ask, InRun, Launch, Message, Turn, INTERRUPTED};
 use crate::transition::{advance_for, WAITS};
 use crate::workflow::run::{finished, names};
 use serde_json::Value;
@@ -23,6 +23,30 @@ fn again(ask: &Ask, launch: &Launch) -> String {
     format!("{INTERRUPTED}\n\n{}{}", ask.text, launch.last_answer())
 }
 
+const MOVED: &str =
+    "the run has moved on from the question these words answer, so they were not sent";
+
+fn page<'a>(answer: Option<&Answer<'a>>) -> Option<&'a Message> {
+    match answer {
+        Some(Answer::Page(message)) => Some(message),
+        _ => None,
+    }
+}
+
+fn reply<'b>(ask: &Ask, launch: &Launch, message: &Message) -> Result<Next<'b>, String> {
+    if message.launch != launch.id || launch.turn != Some(message.turn) {
+        return Err(MOVED.to_string());
+    }
+    let words = format!("My answer:\n{}", message.words);
+    if launch.result.is_some() {
+        return Ok(Next::Tell(words, None));
+    }
+    Ok(Next::Tell(
+        format!("{}\n\n{words}", again(ask, launch)),
+        None,
+    ))
+}
+
 pub type Report<'a> = fn(&Ticket<'a>, &Value, &str) -> Result<String, String>;
 
 impl<'a> Ticket<'a> {
@@ -39,6 +63,9 @@ impl<'a> Ticket<'a> {
             let work = self.work(&state, &ask);
             let open = launcher.stage_open(&work)?;
             let Some(launch) = open else {
+                if page(answer.as_ref()).is_some() {
+                    return Err(MOVED.to_string().into());
+                }
                 if answer.is_some() {
                     return Err(self.nothing_waits().into());
                 }
@@ -46,6 +73,7 @@ impl<'a> Ticket<'a> {
                 self.stop_if_taken_over(&state, &self.state()?)?;
                 continue;
             };
+            let message = page(answer.as_ref()).map(|message| message.id.as_str());
             match self.next(&state, &ask, &launch, answer.take())? {
                 Next::Approve(phase, yes) => self.approve(&state, &launch, phase, yes)?,
                 Next::Tell(words, answer) => {
@@ -55,6 +83,7 @@ impl<'a> Ticket<'a> {
                         ask: &ask,
                         words: &words,
                         answer,
+                        message,
                     };
                     said = launcher.next_turn(&launch, &turn)?;
                     self.stop_if_taken_over(&state, &self.state()?)?;
@@ -103,6 +132,9 @@ impl<'a> Ticket<'a> {
         launch: &Launch,
         answer: Option<Answer<'b>>,
     ) -> Result<Next<'b>, String> {
+        if let (Some(message), None) = (page(answer.as_ref()), half_moved(state)) {
+            return reply(ask, launch, message);
+        }
         if launch.result.is_none() {
             return match answer {
                 None => Ok(Next::Tell(again(ask, launch), None)),
@@ -114,11 +146,12 @@ impl<'a> Ticket<'a> {
         }
         let waiting = waiting_phase(state)?;
         match (answer, half_moved(state)) {
-            (Some(Answer::Say(_)), Some(phase)) => Err(format!(
+            (Some(Answer::Say(_) | Answer::Page(_)), Some(phase)) => Err(format!(
                 "your yes to the {phase} phase is saved, and the move isn't finished: run `jig implement {0}` first. If that is refused as well, the developer finishes it with `jig implement {0}` in a terminal, where the stage can be told what to do",
                 self.run.name
             )),
             (_, Some(phase)) => Ok(Next::Approve(phase, false)),
+            (Some(Answer::Page(message)), None) => reply(ask, launch, message),
             (Some(Answer::Yes(phase)), None) => self.yes(state, waiting, phase),
             (Some(Answer::Say(text)), None) => {
                 Ok(Next::Tell(format!("My answer: {text}"), Some(text)))

@@ -7,7 +7,7 @@ use super::retro::check_transcripts;
 use super::run::{finished, names, Run};
 use super::Workflow;
 use crate::cli::{Failure, Outcome};
-use crate::launch::{parse, Ask, Hosts, InRun, Launcher, Session};
+use crate::launch::{parse, Ask, Delivery, Hosts, InRun, Launcher, Message, Session};
 use crate::repo::Settings;
 use crate::runs::{self, calling_session, place_of, stage_of, Kind, PHASES};
 use crate::transition::{self, HostRules};
@@ -19,11 +19,13 @@ pub const ARGS: &str = "[--host <host>] <ticket> [--approved <phase> | --say \"<
 pub const ABOUT: &str = "Carries one ticket from grill to retro, each stage in a fresh session: opened one after another in a terminal, or run in the background from a running session. Stops for your yes at each checkpoint; --approved passes on your yes to a phase, --say any other answer.";
 
 const ONLY_TYPED: &str = "`override no-review` counts only as the developer types it, so --say can't pass it on: they type it in this conversation, and `~/.jig/bin/jig triage <ticket>` is run here";
+const ONLY_THE_PAGE: &str = "words sent from the page can't be passed on by an agent's session: the developer sends them on the page";
 const FROM_THE_BACKGROUND: &str = "this session runs a stage in the background, so it can't pass on the developer's yes or start another stage: end the turn with your report, and they answer in the conversation they started the ticket in";
 
 pub enum Answer<'a> {
     Yes(&'a str),
     Say(&'a str),
+    Page(&'a Message),
 }
 
 pub struct Ticket<'a> {
@@ -97,7 +99,24 @@ pub fn resume_detached(run: Run, rules: &'static HostRules) -> Outcome {
     if let Some(session) = calling_session()? {
         not_from_the_background(&run.workflow.launcher, &session)?;
     }
-    Ticket { run, rules }.detached()
+    Ticket { run, rules }.detached(None)
+}
+
+pub fn send(run: Run, rules: &'static HostRules, id: &str) -> Outcome {
+    if calling_session()?.is_some() {
+        return Err(ONLY_THE_PAGE.to_string().into());
+    }
+    let ticket = Ticket { run, rules };
+    let launcher = ticket.launcher();
+    let message = launcher.message(id)?;
+    if message.delivery != Delivery::Sent {
+        return Err(format!("message {id} was already passed on").into());
+    }
+    let sent = ticket.detached(Some(&message));
+    if sent.is_err() {
+        launcher.refuse(id)?;
+    }
+    sent
 }
 
 pub fn advance(

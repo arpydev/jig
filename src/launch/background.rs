@@ -8,6 +8,7 @@ pub struct Turn<'a> {
     pub ask: &'a Ask,
     pub words: &'a str,
     pub answer: Option<&'a str>,
+    pub message: Option<&'a str>,
 }
 
 impl Launch {
@@ -92,7 +93,7 @@ impl Launcher {
         if let Some(answer) = turn.answer {
             launch.said = Some(answer.to_string());
         }
-        if launch.folder_is_gone() {
+        if launch.folder_is_gone() && turn.message.is_none() {
             return self.next_turn_elsewhere(host, launch, turn.ask, lock);
         }
         let session = self.known_session(host, &launch)?;
@@ -104,7 +105,15 @@ impl Launcher {
         let command = host.resume(&launch, &session, None);
         launch.session = Some(session);
         let prompt = format!("{}\n\n{}", launch.marker(), turn.words);
-        self.run(host, launch, command, prompt, lock)
+        if let Some(message) = turn.message {
+            self.pass_in(message)?;
+        }
+        let id = launch.id.clone();
+        let done = self.run(host, launch, command, prompt, lock);
+        if done.is_err() {
+            self.settle(&id, false)?;
+        }
+        done
     }
 
     fn next_turn_elsewhere(
@@ -142,6 +151,7 @@ impl Launcher {
                 launch.said = None;
                 launch.turn = launch.turn.map(|turn| turn + 1);
                 self.records.save(&launch)?;
+                self.settle(&launch.id, true)?;
                 return Ok(result);
             }
             Event::Failed(reason) => reason,
