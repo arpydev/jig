@@ -113,6 +113,24 @@ describe('replying by keyboard', () => {
     expect(document.activeElement).toBe(text);
   });
 
+  it('keeps focus in the box when the conversation arrives after typing has started', async () => {
+    let arrive = () => {};
+    const held = new Promise<void>((resolve) => (arrive = resolve));
+    const fetched = fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.endsWith(`/sessions/${BUILD}.json`)) await held;
+      return fetched(url, init);
+    });
+    open();
+    const keys = user();
+    const text = await field();
+    await keys.type(text, 'half');
+    await act(async () => arrive());
+    await later();
+    expect(screen.queryByText('Reading the conversation…')).toBeNull();
+    expect(document.activeElement).toBe(text);
+  });
+
   it('sends nothing when there are only spaces', async () => {
     open();
     const keys = user();

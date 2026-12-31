@@ -62,7 +62,7 @@ export function usePlace(count: number | undefined, heading: Held, end: Held) {
     if (found) found.scrollIntoView({ behavior: 'auto', block: 'start' });
     else mark.scrollIntoView({ block: 'end' });
     const focused = found ?? messages(mark).at(-1) ?? heading.current;
-    (focused as HTMLElement | null)?.focus({ preventScroll: true });
+    if (!mark.contains(document.activeElement)) (focused as HTMLElement | null)?.focus({ preventScroll: true });
     let landed = found ? rect(found).top : undefined;
 
     let timer: ReturnType<typeof setTimeout> | undefined;
