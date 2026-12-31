@@ -8,6 +8,7 @@ mod options;
 mod process;
 mod record;
 mod session;
+mod stream;
 mod words;
 
 pub use again::{InRun, Session, INTERRUPTED};
@@ -73,6 +74,9 @@ pub trait Host: Sync {
     fn start(&self, launch: &Launch) -> Command;
     fn resume(&self, launch: &Launch, session: &str, say: Option<&str>) -> Command;
     fn works_in_background(&self) -> bool;
+    fn input_line(&self, _launch: &Launch, _text: &str) -> Option<String> {
+        None
+    }
     fn sessions(&self, launch: &Launch) -> Result<Vec<String>, String>;
     fn reader(&self) -> Reader;
     fn events(&self, session: &str, position: &dyn Fn(&str) -> u64) -> Vec<events::Batch>;

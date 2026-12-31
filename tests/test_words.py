@@ -1,9 +1,10 @@
 """Tests for words sent to a ticket's background stage, on the fake host and the real `jig`."""
 import json
 import os
+import subprocess
 import unittest
 
-from fake_host import build, write
+from fake_host import BINARY, build, write
 from ticket_project import Tickets
 
 MESSAGE = "aaaaaaaa-0000-4000-8000-000000000001"
@@ -115,6 +116,54 @@ class Replies(Waiting):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("\nwhy that way?", self.calls()[-1]["prompt"])
         self.assertEqual(self.state_of(), "answered")
+
+
+LATER = "aaaaaaaa-0000-4000-8000-000000000002"
+
+
+class Interjections(Waiting):
+    """Words sent while a reply's turn is running."""
+
+    def working(self, **env):
+        """A reply's turn, held open: returns the running jig and the function that lets the host carry on."""
+        self.message("why that way?")
+        calls, hold = len(self.calls()), os.path.join(self.tmp, "go on")
+        process = subprocess.Popen([BINARY, "resume", "--background", "--answer", MESSAGE, "7"], cwd=self.root,
+                                   env={**self.env, "FAKE_TICKET": "", "FAKE_HOLD": hold, **env}, text=True,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(process.kill)
+        self.wait_for(lambda: len(self.calls()) > calls)
+        return process, lambda: write(hold, "")
+
+    def interject(self, process, go_on):
+        self.message("use the other name", LATER)
+        self.wait_for(lambda: self.state_of(LATER) != "sent")
+        go_on()
+        out, err = process.communicate(timeout=30)
+        self.assertEqual(process.returncode, 0, out + err)
+        return out
+
+    def test_words_are_read_in_the_running_turn(self):
+        out = self.interject(*self.working())
+        self.assertNotIn("LATE ANSWER", out)
+        self.assertEqual((self.state_of(), self.state_of(LATER), self.turn()), ("answered", "answered", 2))
+
+    def test_words_that_start_one_more_turn_keep_both_answers(self):
+        out = self.interject(*self.working(FAKE_LATE="1"))
+        report = self.launch()["result"]
+        self.assertRegex(report, r"(?s).+\n\nLATE ANSWER$")
+        self.assertIn(report, out)
+        self.assertEqual(self.state_of(LATER), "answered")
+
+    def test_words_the_session_never_read_are_missed(self):
+        self.interject(*self.working(FAKE_DEAF="1"))
+        self.assertEqual((self.state_of(), self.state_of(LATER)), ("answered", "missed"))
+
+    def test_words_left_behind_are_not_picked_up_by_a_later_turn(self):
+        self.message("use the other name", LATER)
+        self.says("7", "--say", "go on", FAKE_TICKET="")
+        self.assertEqual(self.state_of(LATER), "missed")
+        self.assertNotIn("use the other name", self.calls()[-1]["prompt"])
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 use super::record::Records;
-use super::Launcher;
+use super::{Launch, Launcher};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
@@ -58,6 +58,17 @@ impl Message {
     }
 }
 
+impl Message {
+    pub fn answer(&self) -> String {
+        format!("My answer:\n{}", self.words)
+    }
+
+    fn moved_to(&mut self, delivery: Delivery, records: &Records) -> Result<(), String> {
+        self.delivery = delivery;
+        records.keep(self)
+    }
+}
+
 impl Records {
     fn words(&self) -> PathBuf {
         self.folder.join("words")
@@ -106,15 +117,39 @@ impl Launcher {
         if message.delivery != Delivery::Sent {
             return Err(format!("message {id} was already passed on"));
         }
-        message.delivery = Delivery::PassedIn;
-        self.records.keep(&message)
+        message.moved_to(Delivery::PassedIn, &self.records)
     }
 
     pub fn refuse(&self, id: &str) -> Result<(), String> {
         let mut message = self.records.message(id)?;
         if message.delivery == Delivery::Sent {
-            message.delivery = Delivery::Missed;
-            self.records.keep(&message)?;
+            message.moved_to(Delivery::Missed, &self.records)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn read(&self, id: &str) -> Result<(), String> {
+        let mut message = self.records.message(id)?;
+        message.moved_to(Delivery::Read, &self.records)
+    }
+
+    pub(super) fn miss(&self, id: &str) -> Result<(), String> {
+        let mut message = self.records.message(id)?;
+        message.moved_to(Delivery::Missed, &self.records)
+    }
+
+    pub(super) fn sent_to(&self, launch: &Launch) -> Vec<Message> {
+        let mut messages = self.records.messages(&launch.id);
+        messages.retain(|m| m.delivery == Delivery::Sent && launch.turn == Some(m.turn));
+        messages
+    }
+
+    pub(super) fn leave_behind(&self, launch: &str, but: Option<&str>) -> Result<(), String> {
+        let open = [Delivery::Sent, Delivery::PassedIn, Delivery::Read];
+        for mut message in self.records.messages(launch) {
+            if open.contains(&message.delivery) && but != Some(message.id.as_str()) {
+                message.moved_to(Delivery::Missed, &self.records)?;
+            }
         }
         Ok(())
     }

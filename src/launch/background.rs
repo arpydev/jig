@@ -105,6 +105,7 @@ impl Launcher {
         let command = host.resume(&launch, &session, None);
         launch.session = Some(session);
         let prompt = format!("{}\n\n{}", launch.marker(), turn.words);
+        self.leave_behind(&launch.id, turn.message)?;
         if let Some(message) = turn.message {
             self.pass_in(message)?;
         }

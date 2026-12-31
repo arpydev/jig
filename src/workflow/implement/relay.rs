@@ -37,7 +37,7 @@ fn reply<'b>(ask: &Ask, launch: &Launch, message: &Message) -> Result<Next<'b>, 
     if message.launch != launch.id || launch.turn != Some(message.turn) {
         return Err(MOVED.to_string());
     }
-    let words = format!("My answer:\n{}", message.words);
+    let words = message.answer();
     if launch.result.is_some() {
         return Ok(Next::Tell(words, None));
     }

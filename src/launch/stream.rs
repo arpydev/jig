@@ -1,0 +1,138 @@
+use super::{Event, Host, Launch, Launcher, Reader};
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::process::{ChildStdin, ChildStdout};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::Duration;
+
+const LOOK_EVERY: Duration = Duration::from_millis(200);
+
+struct Talk {
+    input: Option<ChildStdin>,
+    unread: Vec<(String, String)>,
+    report: Vec<String>,
+    last: Option<Event>,
+}
+
+fn write(input: &mut ChildStdin, line: &str) -> bool {
+    writeln!(input, "{line}")
+        .and_then(|()| input.flush())
+        .is_ok()
+}
+
+fn lines_of(output: ChildStdout) -> Receiver<std::io::Result<Vec<u8>>> {
+    let (send, lines) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(output).split(b'\n') {
+            if send.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    lines
+}
+
+impl Launcher {
+    pub(super) fn converse(
+        &self,
+        host: &dyn Host,
+        (mut input, output): (ChildStdin, ChildStdout),
+        prompt: &str,
+        launch: &mut Launch,
+    ) -> Result<Option<Event>, String> {
+        let lines = lines_of(output);
+        if let Some(line) = host.input_line(launch, prompt) {
+            write(&mut input, &line);
+        }
+        let mut talk = Talk {
+            input: Some(input),
+            unread: Vec::new(),
+            report: Vec::new(),
+            last: None,
+        };
+        self.listen(host, &lines, launch, &mut talk)?;
+        for (id, _) in &talk.unread {
+            self.miss(id)?;
+        }
+        Ok(talk.last)
+    }
+
+    fn listen(
+        &self,
+        host: &dyn Host,
+        lines: &Receiver<std::io::Result<Vec<u8>>>,
+        launch: &mut Launch,
+        talk: &mut Talk,
+    ) -> Result<(), String> {
+        let mut reader: Reader = host.reader();
+        loop {
+            self.pass_new(host, launch, talk)?;
+            let line = match lines.recv_timeout(LOOK_EVERY) {
+                Ok(line) => line,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            };
+            let line = line.map_err(|e| format!("can't read {}'s output: {e}", launch.host))?;
+            for event in reader(&String::from_utf8_lossy(&line)) {
+                self.hear(host, launch, talk, event)?;
+            }
+        }
+    }
+
+    fn pass_new(&self, host: &dyn Host, launch: &Launch, talk: &mut Talk) -> Result<(), String> {
+        let Some(input) = talk.input.as_mut() else {
+            return Ok(());
+        };
+        for message in self.sent_to(launch) {
+            let text = format!("{}\n\n{}", launch.marker(), message.answer());
+            let line = host.input_line(launch, &text);
+            if !line.is_some_and(|line| write(input, &line)) {
+                break;
+            }
+            self.pass_in(&message.id)?;
+            talk.unread.push((message.id, text));
+        }
+        Ok(())
+    }
+
+    fn hear(
+        &self,
+        host: &dyn Host,
+        launch: &mut Launch,
+        talk: &mut Talk,
+        event: Event,
+    ) -> Result<(), String> {
+        match event {
+            Event::Session(id) => {
+                launch.session = Some(id);
+                self.records.save(launch)?;
+            }
+            Event::Heard(text) => self.heard(talk, &text)?,
+            Event::Finished(result) => {
+                talk.report.push(result);
+                talk.last = Some(Event::Finished(talk.report.join("\n\n")));
+                self.pass_new(host, launch, talk)?;
+                if talk.unread.is_empty() {
+                    talk.input = None;
+                }
+            }
+            Event::Failed(_) => {
+                talk.last = Some(event);
+                talk.input = None;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn heard(&self, talk: &mut Talk, text: &str) -> Result<(), String> {
+        let Some(at) = talk.unread.iter().position(|(_, sent)| sent == text) else {
+            return Ok(());
+        };
+        let (id, _) = talk.unread.remove(at);
+        let starts_another_turn = matches!(talk.last, Some(Event::Finished(_)));
+        if starts_another_turn {
+            talk.last = None;
+        }
+        self.read(&id)
+    }
+}

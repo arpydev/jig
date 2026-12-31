@@ -17,6 +17,7 @@ pub enum Event {
     Session(String),
     Message(String),
     Action(Action, String),
+    Heard(String),
     Finished(String),
     Failed(String),
 }
@@ -36,6 +37,7 @@ impl Event {
                 };
                 json!({"event": "action", "kind": kind, "detail": detail})
             }
+            Event::Heard(text) => json!({"event": "heard", "text": text}),
             Event::Finished(result) => json!({"event": "finished", "result": result}),
             Event::Failed(reason) => json!({"event": "failed", "reason": reason}),
         }
