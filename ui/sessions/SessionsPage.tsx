@@ -1,6 +1,7 @@
 import { Text } from '@mantine/core';
 import { useCallback, useState, type ReactNode, type Ref } from 'react';
 import { Conversation } from '../conversation/Conversation';
+import { ReplyBox } from '../conversation/ReplyBox';
 import type { Run } from '../runs/runs';
 import { useSaved, type Saved } from '../runs/useSaved';
 import { Allowance } from '../shell/Allowance';
@@ -60,6 +61,8 @@ export function SessionsPage({ base, run, session, shown, content, heading, onGo
   const ofRun = read?.run === run ? read : undefined;
   const chosen = ofRun?.data?.sessions.find((each) => each.session === session);
   const chosenRun = listing.data?.runs.find((each) => each.run === run);
+  const addressOf = (id: string) => `${folder(run)}/sessions/${encodeURIComponent(id)}`;
+  const name = chosen ? nameOf(chosen) : shortId(session);
   return (
     <>
       <section
@@ -95,9 +98,17 @@ export function SessionsPage({ base, run, session, shown, content, heading, onGo
         {session ? (
           <Conversation
             key={`${run}/${session}`}
-            name={chosen ? nameOf(chosen) : shortId(session)}
-            source={`${base}${folder(run)}/sessions/${encodeURIComponent(session)}`}
-          />
+            name={name}
+            source={base + addressOf(session)}
+          >
+            <ReplyBox
+              folder={base + folder(run)}
+              session={session}
+              name={name}
+              hrefOf={(id) => base + addressOf(id)}
+              onOpen={(id) => onChoose(addressOf(id))}
+            />
+          </Conversation>
         ) : (
           <Text c="dimmed">Choose a session to read it.</Text>
         )}

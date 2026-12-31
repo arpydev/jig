@@ -1,0 +1,214 @@
+import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import axe from 'axe-core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { run, saved, ticketStatus } from '../runs/sample';
+import { EVERY } from '../runs/useSaved';
+import { App } from '../shell/App';
+
+const HOME = '/p/sample-app/';
+const KEY = '0123456789abcdef0123456789abcdef';
+const BUILD = 'build-session';
+const GRILL = 'grill-session';
+const MOVED = 'the run has moved on from the question these words answer, so they were not sent';
+
+type Message = { id: string; words: string; state: 'on its way' | 'not read' };
+
+const takes = (change: object = {}) => ({
+  takes: 'reply',
+  question: { launch: 'launch-1', turn: 1 },
+  session: BUILD,
+  why: null,
+  command: null,
+  messages: [] as Message[],
+  ...change,
+});
+const message = (state: Message['state'], words = 'why that way?', id = 'm1') => ({ id, words, state });
+
+let box: ReturnType<typeof takes>;
+let answer: (body: { words: string }) => Response;
+let sent: { headers: unknown; body: object }[];
+
+const json = (body: object) => new Response(JSON.stringify(body), { status: 200 });
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  box = takes();
+  sent = [];
+  answer = ({ words }) => {
+    box = { ...box, messages: [message('on its way', words)] };
+    return json(box);
+  };
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const path = url.slice(HOME.length);
+    if (init?.method === 'POST') {
+      expect(path).toBe('runs/42/words');
+      const body = JSON.parse(init.body as string);
+      sent.push({ headers: init.headers, body });
+      return answer(body);
+    }
+    const files: Record<string, object> = {
+      'runs.json': { runs: [run('42', { state: 'waiting' })] },
+      'runs/42/status.json': ticketStatus(),
+      'runs/42/sessions.json': { sessions: [saved(GRILL, { phases: ['grill'] }), saved(BUILD, { phases: ['build'] })] },
+      [`runs/42/sessions/${BUILD}.json`]: { session: BUILD, after: null, events: [] },
+      [`runs/42/sessions/${GRILL}.json`]: { session: GRILL, after: null, events: [] },
+      'runs/42/words.json': box,
+    };
+    return path in files ? json(files[path]) : new Response('nothing saved there', { status: 404 });
+  });
+});
+afterEach(() => void vi.useRealTimers());
+
+const open = (session = BUILD) => {
+  history.replaceState(null, '', `${HOME}runs/42/sessions/${session}#key=${KEY}`);
+  return render(<App />);
+};
+const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+const later = () => act(() => vi.advanceTimersByTimeAsync(EVERY + 10));
+const field = (name = /^Reply to /) => screen.findByRole<HTMLTextAreaElement>('textbox', { name });
+const send = () => screen.getByRole('button', { name: 'Send' });
+const state = () => screen.getByRole('status', { name: 'Message state' }).textContent;
+const again = () => screen.queryByRole('button', { name: 'Send again' });
+
+const violations = async () => {
+  const found = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+  return found.violations.map(({ id, nodes }) => `${id}: ${nodes[0].html}`);
+};
+
+const tabTo = async (keys: ReturnType<typeof user>, control: () => HTMLElement) => {
+  for (let step = 0; step < 40 && document.activeElement !== control(); step += 1) await keys.tab();
+  expect(document.activeElement).toBe(control());
+};
+
+describe('replying by keyboard', () => {
+  it('is reached by tabbing, sends on Ctrl+Enter only, and keeps focus while the words are on their way', async () => {
+    open();
+    const keys = user();
+    const text = await field();
+    await tabTo(keys, () => text);
+    await keys.keyboard('why that{Enter}way?');
+    expect(sent).toEqual([]);
+    await keys.keyboard('{Control>}{Enter}{/Control}');
+    expect(sent).toEqual([
+      { headers: { 'Jig-Action-Key': KEY }, body: { words: 'why that\nway?', launch: 'launch-1', turn: 1 } },
+    ]);
+    expect(text.value).toBe('');
+    expect(state()).toBe('On its way');
+    expect(document.activeElement).toBe(text);
+    await later();
+    expect(document.activeElement).toBe(text);
+    expect(await violations()).toEqual([]);
+  });
+
+  it('sends by the button, described by the words, and moves focus back to the box', async () => {
+    open();
+    const keys = user();
+    const text = await field();
+    await keys.type(text, 'go on then');
+    await tabTo(keys, send);
+    expect(send().getAttribute('aria-describedby')).toBe(text.id);
+    await keys.keyboard(' ');
+    expect(sent).toHaveLength(1);
+    expect(document.activeElement).toBe(text);
+  });
+
+  it('sends nothing when there are only spaces', async () => {
+    open();
+    const keys = user();
+    await keys.type(await field(), '   {Control>}{Enter}{/Control}');
+    expect(sent).toEqual([]);
+  });
+});
+
+describe('what became of the words', () => {
+  it('shows them until the session has them, then says they were read', async () => {
+    box = takes({ messages: [message('on its way')] });
+    open();
+    await field();
+    expect(screen.getByText('why that way?')).toBeTruthy();
+    expect(state()).toBe('On its way');
+    expect(again()).toBeNull();
+    box = takes();
+    await later();
+    expect(screen.queryByText('why that way?')).toBeNull();
+    expect(state()).toBe('Read');
+  });
+
+  it('keeps words that were not read, and sends them again only when asked', async () => {
+    box = takes({ messages: [message('not read')] });
+    answer = () => {
+      box = takes({ messages: [message('on its way', 'why that way?', 'm2')] });
+      return json(box);
+    };
+    open();
+    const keys = user();
+    const text = await field();
+    await later();
+    expect([state(), sent]).toEqual(['Not read', []]);
+    await tabTo(keys, () => again()!);
+    const described = again()!.getAttribute('aria-describedby')!;
+    expect(document.getElementById(described)?.textContent).toBe('why that way?');
+    expect(await violations()).toEqual([]);
+    await keys.keyboard('{Enter}');
+    expect(sent.map(({ body }) => body)).toEqual([
+      { words: 'why that way?', launch: 'launch-1', turn: 1, replaces: 'm1' },
+    ]);
+    expect(again()).toBeNull();
+    expect(document.activeElement).toBe(text);
+  });
+
+  it('says why a send was refused, keeping the words in the box', async () => {
+    answer = () => new Response(`${MOVED}\n`, { status: 409 });
+    open();
+    const keys = user();
+    const text = await field();
+    await keys.type(text, 'yes{Control>}{Enter}{/Control}');
+    expect(state()).toBe(MOVED);
+    expect(text.value).toBe('yes');
+    box = takes({ question: { launch: 'launch-1', turn: 2 } });
+    await later();
+    await keys.type(text, '{Control>}{Enter}{/Control}');
+    expect(sent.at(-1)!.body).toMatchObject({ turn: 2 });
+  });
+
+  it('keeps unsent words over a reload', async () => {
+    const first = open();
+    await user().type(await field(), 'half a thought');
+    first.unmount();
+    open();
+    expect((await field()).value).toBe('half a thought');
+  });
+});
+
+describe('where the box is', () => {
+  it('asks to interject while the session is working', async () => {
+    box = takes({ takes: 'interject' });
+    open();
+    expect((await field(/^Interject in /)).value).toBe('');
+  });
+
+  it('links an earlier session to the current one instead', async () => {
+    open(GRILL);
+    const link = await screen.findByRole('link', { name: 'Answer in the current session' });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await user().click(link);
+    expect(location.pathname).toBe(`${HOME}runs/42/sessions/${BUILD}`);
+    expect(await field()).toBeTruthy();
+  });
+
+  it('gives no box when the run takes no words, and says why and what to run', async () => {
+    box = takes({
+      takes: 'no',
+      question: null,
+      session: null,
+      why: 'this stage of 42 runs in a terminal',
+      command: 'jig implement 42',
+    });
+    open(GRILL);
+    expect(await screen.findByText(/this stage of 42 runs in a terminal/)).toBeTruthy();
+    expect(screen.getByText('jig implement 42')).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(await violations()).toEqual([]);
+  });
+});
