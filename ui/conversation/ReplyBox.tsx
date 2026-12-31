@@ -1,5 +1,5 @@
 import { Button, Text, Textarea } from '@mantine/core';
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { PageLink } from '../shell/PageLink';
 import classes from './ReplyBox.module.css';
 import { useWords, type Box, type Message } from './useWords';
@@ -11,8 +11,6 @@ type Props = {
   hrefOf: (session: string) => string;
   onOpen: (session: string) => void;
 };
-
-const NEAR = 80;
 
 const stateOf = ({ messages }: Box, read?: boolean) => {
   if (messages.some(({ state }) => state === 'not read')) return 'Not read';
@@ -31,18 +29,6 @@ function useDraft(key: string) {
     if ((localStorage.getItem(key) ?? '') === sent) write('');
   };
   return { text, write, clear };
-}
-
-function useShown(ready: boolean) {
-  const shown = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const box = shown.current;
-    const main = box?.closest('main');
-    if (!ready || !box || !main || location.hash) return;
-    const bottom = Math.min(innerHeight, main.getBoundingClientRect().bottom);
-    if (box.getBoundingClientRect().top <= bottom + NEAR) box.scrollIntoView({ block: 'nearest' });
-  }, [ready]);
-  return shown;
 }
 
 function Sent({ message, onAgain }: { message: Message; onAgain?: () => void }) {
@@ -68,7 +54,6 @@ function Sent({ message, onAgain }: { message: Message; onAgain?: () => void }) 
 export function ReplyBox({ folder, session, name, hrefOf, onOpen }: Props) {
   const { box, problem, read, refused, sending, send } = useWords(folder);
   const draft = useDraft(`jig-draft:${folder}`);
-  const shown = useShown(!!box);
   const field = useRef<HTMLTextAreaElement>(null);
   const id = useId();
   const takes = !!box && box.takes !== 'no';
@@ -91,7 +76,7 @@ export function ReplyBox({ folder, session, name, hrefOf, onOpen }: Props) {
   };
 
   return (
-    <div ref={shown} className={classes.box}>
+    <div className={classes.box}>
       {!box && problem && <Text c="dimmed">The reply box can't be shown.</Text>}
       {elsewhere && (
         <Text size="sm">

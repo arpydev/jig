@@ -4,6 +4,7 @@ import { entries, type Entry, type Message, type SavedEvent } from './events';
 import { Markdown } from './Markdown';
 import { ToolCall } from './ToolCall';
 import { useLive } from './useLive';
+import { usePinned } from './usePinned';
 import { usePlace } from './usePlace';
 import classes from './Conversation.module.css';
 
@@ -67,7 +68,9 @@ export function Conversation({ source, name, children }: Props) {
   const shown = useMemo(() => entries(events ?? []), [events]);
   const heading = useRef<HTMLHeadingElement>(null);
   const end = useRef<HTMLDivElement>(null);
+  const footer = useRef<HTMLDivElement>(null);
   const missing = usePlace(events?.length, heading, end);
+  usePinned(footer);
   const id = useId();
   return (
     <section aria-labelledby={id} className={classes.conversation}>
@@ -82,8 +85,11 @@ export function Conversation({ source, name, children }: Props) {
       {shown.map((entry) => (
         <Item key={entry.type === 'message' ? entry.message.id : entry.id} entry={entry} />
       ))}
-      <div ref={end}>{children}</div>
+      <div ref={end} />
       {events && problem && <Text role="alert">Showing what was last read. {problem}</Text>}
+      <div ref={footer} className={classes.footer}>
+        {children}
+      </div>
     </section>
   );
 }
