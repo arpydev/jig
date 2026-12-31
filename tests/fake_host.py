@@ -2,7 +2,10 @@
 
 Installed as `claude` or `codex`, it logs each call, saves a session where the real host does, and in
 unattended mode replays a stream recorded from that host (tests/fixtures/hosts). FAKE_* variables change it:
-FAKE_STREAM names the recording, FAKE_UNSAVED saves no session, FAKE_HANG waits after saving, FAKE_HOLD
+FAKE_LATE and FAKE_DEAF say when words
+streamed in are read, FAKE_DROP leaves once they
+are read with no result for them, FAKE_STAY names a file
+to wait for between reading them and the result, FAKE_FAIL makes a later turn report a failure (see `talk`), FAKE_STREAM names the recording, FAKE_UNSAVED saves no session, FAKE_HANG waits after saving, FAKE_HOLD
 names a file it waits for, FAKE_CUT stops
 before the result, FAKE_SILENT prints nothing, FAKE_EXIT sets the exit code, FAKE_LOCKS names a launches folder
 it makes read-only before printing, then waits. FAKE_TICKET has fake_ticket.py work the ticket in it."""
@@ -74,10 +77,80 @@ def save_session(host, session, prompt):
         f.write(text)
 
 
+class Input:
+    """A host's streamed input: one user row a line, read as the real host reads it, until jig closes it."""
+
+    def __init__(self):
+        self.held, self.open = b"", True
+
+    def _fill(self, wait):
+        while self.open and select.select([0], [], [], wait)[0]:
+            chunk = os.read(0, 65536)
+            self.held, self.open = self.held + chunk, bool(chunk)
+            wait = 0
+
+    def _take(self):
+        *whole, self.held = self.held.split(b"\n")
+        return [json.loads(line)["message"]["content"] for line in whole]
+
+    def first(self):
+        while self.open and b"\n" not in self.held:
+            self._fill(None)
+        line, self.held = self.held.split(b"\n", 1)
+        return json.loads(line)["message"]["content"]
+
+    def ready(self):
+        """What has arrived by now, without waiting."""
+        self._fill(0)
+        return self._take()
+
+    def rest(self):
+        """Each later line, until jig closes the input."""
+        while self.open or b"\n" in self.held:
+            if b"\n" not in self.held:
+                self._fill(None)
+            yield from self._take()
+
+
+def replay(text):
+    return json.dumps({"type": "user", "message": {"role": "user", "content": text}, "parent_tool_use_id": None,
+                       "isReplay": True})
+
+
+def answer_to(session):
+    failed = "FAKE_FAIL" in os.environ
+    return json.dumps({"type": "result", "subtype": "error" if failed else "success", "is_error": failed,
+                       "result": "LATE ANSWER", "session_id": session})
+
+
+def talk(lines, words, session):
+    """Print a streamed turn. Words already in are read mid-turn, or with FAKE_LATE after the result, in a turn of
+    their own; FAKE_DEAF leaves without reading them."""
+    late = "FAKE_LATE" in os.environ
+    if "FAKE_DEAF" in os.environ:
+        return print("\n".join(lines + ([answer_to(session)] if "FAKE_FAIL" in os.environ else [])), flush=True)
+    early = words.ready()
+    cut = "FAKE_DROP" in os.environ
+    result = next((i for i, line in enumerate(lines) if '"type":"result"' in line), len(lines))
+    if not late:
+        print("\n".join(lines[:result] + [replay(text) for text in early]), flush=True)
+        while "FAKE_STAY" in os.environ and not os.path.exists(os.environ["FAKE_STAY"]):
+            time.sleep(0.05)
+        lines = [] if cut else lines[result:]
+    print("\n".join(lines), flush=True)
+    for text in early if late else []:
+        print("\n".join([replay(text)] + ([] if cut else [answer_to(session)])), flush=True)
+    if cut:
+        return
+    for text in words.rest():
+        print("\n".join([replay(text), answer_to(session)]), flush=True)
+
+
 def host_main():
     host, args, log = os.path.basename(sys.argv[0]), sys.argv[1:], os.environ["FAKE_LOG"]
     headless = "-p" in args or "exec" in args
-    prompt = sys.stdin.read() if headless else args[-1]
+    words = Input() if "--input-format" in args else None
+    prompt = words.first() if words else sys.stdin.read() if headless else args[-1]
     session = fake_session(host, args, log)
     call = {"host": host, "args": args, "prompt": prompt, "cwd": os.getcwd(), "session": session, "pid": os.getpid(),
             "inherited": [v for v in (*SESSION_VARS.values(), "JIG_SESSION_ID") if v in os.environ]}
@@ -102,7 +175,10 @@ def host_main():
             with open(os.path.join(os.environ["FAKE_LOCKS"], ".lock")) as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 os.chmod(os.environ["FAKE_LOCKS"], 0o500)
-        print("" if "FAKE_SILENT" in os.environ else "\n".join(lines), flush=True)
+        if words and "FAKE_SILENT" not in os.environ and "FAKE_CUT" not in os.environ:
+            talk([replay(prompt), *lines], words, session)
+        else:
+            print("" if "FAKE_SILENT" in os.environ else "\n".join(lines), flush=True)
         if "FAKE_LOCKS" in os.environ:
             time.sleep(60)
     sys.exit(int(os.environ.get("FAKE_EXIT", "0")))

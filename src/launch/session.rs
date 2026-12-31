@@ -72,8 +72,7 @@ impl Launcher {
         }
         drop(lock);
         if piped {
-            feed(&mut child, prompt);
-            self.follow(host, launch, child)
+            self.follow(host, launch, child, prompt)
         } else {
             self.attend(host, launch, child)
         }
@@ -110,11 +109,33 @@ impl Launcher {
         Ok(())
     }
 
-    fn follow(&self, host: &dyn Host, mut launch: Launch, mut child: Child) -> Outcome {
+    fn heed(
+        &self,
+        host: &dyn Host,
+        launch: &mut Launch,
+        child: &mut Child,
+        prompt: String,
+    ) -> Result<Option<Event>, String> {
+        if host.input_line(launch, &prompt).is_some() {
+            let streams = child.stdin.take().zip(child.stdout.take());
+            let said = streams.map(|streams| self.converse(host, streams, &prompt, launch));
+            return Ok(said.transpose()?.flatten());
+        }
+        feed(child, prompt);
         let output = child.stdout.take();
-        let relayed = output.map(|output| self.relay(output, &mut host.reader(), &mut launch));
-        let last = match relayed.transpose() {
-            Ok(last) => last.flatten(),
+        let relayed = output.map(|output| self.relay(output, &mut host.reader(), launch));
+        Ok(relayed.transpose()?.flatten())
+    }
+
+    fn follow(
+        &self,
+        host: &dyn Host,
+        mut launch: Launch,
+        mut child: Child,
+        prompt: String,
+    ) -> Outcome {
+        let last = match self.heed(host, &mut launch, &mut child, prompt) {
+            Ok(last) => last,
             Err(problem) => return stop(&mut child, &launch, problem),
         };
         let status = child.wait().map_err(|e| e.to_string())?;

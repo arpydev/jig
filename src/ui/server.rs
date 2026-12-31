@@ -9,6 +9,7 @@ const AT_ONCE: usize = 64;
 const PATIENCE: Duration = Duration::from_secs(5);
 const LINGER: Duration = Duration::from_secs(1);
 const HEAD_LIMIT: usize = 32 * 1024;
+const BODY_LIMIT: usize = 64 * 1024;
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
                       img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; \
                       form-action 'none'; frame-ancestors 'none'";
@@ -29,9 +30,38 @@ impl<'a> Head<'a> {
     }
 }
 
+pub struct Body<'a> {
+    early: Vec<u8>,
+    stream: &'a mut TcpStream,
+    until: Instant,
+}
+
+impl Body<'_> {
+    pub fn read(&mut self, head: &Head) -> Result<Vec<u8>, Reply> {
+        let cut = || Reply::text(400, "The request has no whole body.\n".to_string());
+        let declared = head.values("Content-Length");
+        let length = declared.first().and_then(|length| length.parse().ok());
+        let length: usize = length.ok_or_else(cut)?;
+        if length > BODY_LIMIT {
+            return Err(Reply::text(413, "The words are too long.\n".to_string()));
+        }
+        let mut body = std::mem::take(&mut self.early);
+        let mut chunk = [0u8; 4096];
+        while body.len() < length {
+            let read = read_by(self.stream, &mut chunk, self.until);
+            let read = read.ok().filter(|n| *n > 0).ok_or_else(cut)?;
+            body.extend_from_slice(&chunk[..read]);
+        }
+        body.truncate(length);
+        Ok(body)
+    }
+}
+
+type Answer = dyn Fn(&Head, &mut Body) -> Reply;
+
 pub fn serve<F>(listener: &TcpListener, answer: F) -> !
 where
-    F: Fn(&Head) -> Reply + Send + Sync + 'static,
+    F: Fn(&Head, &mut Body) -> Reply + Send + Sync + 'static,
 {
     let answer = Arc::new(answer);
     loop {
@@ -47,7 +77,7 @@ where
     }
 }
 
-fn converse(mut stream: TcpStream, answer: &dyn Fn(&Head) -> Reply) {
+fn converse(mut stream: TcpStream, answer: &Answer) {
     let Some(reply) = read_request(&mut stream, answer) else {
         return;
     };
@@ -56,7 +86,7 @@ fn converse(mut stream: TcpStream, answer: &dyn Fn(&Head) -> Reply) {
     }
 }
 
-fn read_request(stream: &mut TcpStream, answer: &dyn Fn(&Head) -> Reply) -> Option<Reply> {
+fn read_request(stream: &mut TcpStream, answer: &Answer) -> Option<Reply> {
     let until = Instant::now() + PATIENCE;
     let mut head = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -66,12 +96,18 @@ fn read_request(stream: &mut TcpStream, answer: &dyn Fn(&Head) -> Reply) -> Opti
         let mut headers = [httparse::EMPTY_HEADER; 64];
         let mut request = httparse::Request::new(&mut headers);
         match request.parse(&head) {
-            Ok(httparse::Status::Complete(_)) => {
-                return Some(answer(&Head {
+            Ok(httparse::Status::Complete(end)) => {
+                let asked = Head {
                     method: request.method?,
                     url: request.path?,
                     headers: request.headers,
-                }))
+                };
+                let mut body = Body {
+                    early: head[end..].to_vec(),
+                    stream,
+                    until,
+                };
+                return Some(answer(&asked, &mut body));
             }
             Ok(httparse::Status::Partial) => {}
             Err(httparse::Error::TooManyHeaders) => break,
@@ -116,7 +152,7 @@ fn close_without_losing_the_reply(mut stream: TcpStream) {
     }
     let until = Instant::now() + LINGER;
     let mut unread = [0u8; 4096];
-    for _ in 0..16 {
+    for _ in 0..32 {
         if !matches!(read_by(&mut stream, &mut unread, until), Ok(1..)) {
             return;
         }

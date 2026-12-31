@@ -77,10 +77,12 @@ fn scratch() -> io::Result<File> {
     Ok(file)
 }
 
-fn start(checkout: &Path, run: &str) -> io::Result<(Child, File)> {
+fn start(checkout: &Path, run: &str, answer: Option<&str>) -> io::Result<(Child, File)> {
     let said = scratch()?;
     let child = Command::new(env::current_exe()?)
-        .args(["resume", "--background", "--", run])
+        .args(["resume", "--background"])
+        .args(answer.into_iter().flat_map(|message| ["--answer", message]))
+        .args(["--", run])
         .current_dir(checkout)
         .stdin(Stdio::null())
         .stdout(said.try_clone()?)
@@ -101,18 +103,28 @@ fn finished(mut child: Child, mut said: File) -> io::Result<(bool, String)> {
 
 impl Actions {
     pub fn resume(&self, checkout: &Path, run: &str) -> Reply {
+        self.begin(checkout, run, None);
+        told(held(&self.runs).get(run))
+    }
+
+    pub fn running(&self, run: &str) -> bool {
+        matches!(held(&self.runs).get(run), Some(Action::Running))
+    }
+
+    pub fn begin(&self, checkout: &Path, run: &str, answer: Option<&str>) -> bool {
         let mut runs = held(&self.runs);
-        if !matches!(runs.get(run), Some(Action::Running)) {
-            let action = match start(checkout, run) {
-                Ok((child, said)) => {
-                    self.wait(checkout.to_path_buf(), run.to_string(), child, said);
-                    Action::Running
-                }
-                Err(why) => done(checkout, run, Err(why)),
-            };
-            runs.insert(run.to_string(), action);
+        if matches!(runs.get(run), Some(Action::Running)) {
+            return false;
         }
-        told(runs.get(run))
+        let action = match start(checkout, run, answer) {
+            Ok((child, said)) => {
+                self.wait(checkout.to_path_buf(), run.to_string(), child, said);
+                Action::Running
+            }
+            Err(why) => done(checkout, run, Err(why)),
+        };
+        runs.insert(run.to_string(), action);
+        true
     }
 
     pub fn status(&self, checkout: &Path, run: &str) -> Reply {
@@ -132,5 +144,18 @@ impl Actions {
             let action = done(&checkout, &run, finished(child, said));
             held(&runs).insert(run, action);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nothing_more_starts_while_a_run_has_an_action_running() {
+        let actions = Actions::default();
+        held(&actions.runs).insert("7".to_string(), Action::Running);
+        assert!(!actions.begin(Path::new("nowhere"), "7", Some("aa")));
+        assert!(actions.running("7") && !actions.running("8"));
     }
 }

@@ -5,13 +5,15 @@ mod roadmap;
 mod routes;
 mod runs;
 mod server;
+mod words;
 
 use crate::cli::{say, Failure, Outcome};
 use crate::launch::Hosts;
 use crate::repo;
+use crate::transition::HostRules;
 use checks::Gate;
 use routes::{Reply, Site};
-use server::Head;
+use server::{Body, Head};
 use std::net::TcpListener;
 use std::os::unix::process::CommandExt as _;
 use std::path::Path;
@@ -21,7 +23,12 @@ use std::sync::{Mutex, PoisonError};
 pub const ABOUT: &str =
     "Serves the project's page to this machine only, until you stop it with Ctrl-C.";
 
-pub fn run(roster: &'static Hosts, cwd: &Path, args: &[String]) -> Outcome {
+pub fn run(
+    roster: &'static Hosts,
+    rules: &'static HostRules,
+    cwd: &Path,
+    args: &[String],
+) -> Outcome {
     if !args.is_empty() {
         return Err(Failure::Usage);
     }
@@ -35,7 +42,7 @@ pub fn run(roster: &'static Hosts, cwd: &Path, args: &[String]) -> Outcome {
     }
     let main = repo::main_checkout(cwd)
         .ok_or_else(|| format!("not a git repository: {}", cwd.display()))?;
-    let site = Site::new(main, roster);
+    let site = Site::new(main, roster, rules);
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("can't listen: {e}"))?;
     let port = listener
         .local_addr()
@@ -50,10 +57,12 @@ pub fn run(roster: &'static Hosts, cwd: &Path, args: &[String]) -> Outcome {
     say(&format!("jig ui: {link}\n{}", site.note()))?;
     open(&link);
     let gate = Mutex::new(gate);
-    server::serve(&listener, move |head| answer(head, &gate, &site))
+    server::serve(&listener, move |head, body| {
+        answer(head, body, &gate, &site)
+    })
 }
 
-fn answer(head: &Head, gate: &Mutex<Gate>, site: &Site) -> Reply {
+fn answer(head: &Head, body: &mut Body, gate: &Mutex<Gate>, site: &Site) -> Reply {
     let asked = checks::Asked {
         method: head.method,
         url: head.url,
@@ -68,7 +77,7 @@ fn answer(head: &Head, gate: &Mutex<Gate>, site: &Site) -> Reply {
         .unwrap_or_else(PoisonError::into_inner)
         .check(&asked);
     refused.unwrap_or_else(|| match asked.method {
-        "POST" => site.act(path(asked.url)),
+        "POST" => site.act(path(asked.url), head, body),
         _ => site.reply(path(asked.url)),
     })
 }

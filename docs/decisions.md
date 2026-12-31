@@ -40,7 +40,7 @@ The page is React with TypeScript and Vite, styled with Mantine. Its colours liv
 
 ### `jig ui` serves the page from the binary (#187)
 
-The server is hand-written on `std`, with `httparse` reading the request head, chosen over `axum` and `tiny_http`. Each connection gets a thread and carries one request; only so many are held at once, a connection that doesn't send its whole head in time is closed, and the head has a size limit. No route takes a body, so none is read as one, the POST that resumes a run included; a ticket that adds one reads it by a capped `Content-Length` only. Release CI builds the page and Cargo puts it into the binary, so an installed `jig` needs no Node and no second download. No built file is in git. Where `install.sh` builds `jig` from source it builds the page first when npm is there; a `jig` built without the page works, and `jig ui` says how to build it.
+The server is hand-written on `std`, with `httparse` reading the request head, chosen over `axum` and `tiny_http`. Each connection gets a thread and carries one request; only so many are held at once, a connection that doesn't send its whole head in time is closed, and the head has a size limit. Only the route that sends words takes a body, read after the request's checks, by its `Content-Length` and up to 64 KB; no other route reads one. Release CI builds the page and Cargo puts it into the binary, so an installed `jig` needs no Node and no second download. No built file is in git. Where `install.sh` builds `jig` from source it builds the page first when npm is there; a `jig` built without the page works, and `jig ui` says how to build it.
 
 **Why:** one local user needs no async runtime. `tiny_http` was used first and dropped: it reads a whole body before letting a request go, however large the body claims to be, and working round that let about a thousand requests without a key stop the command. And built files in git go stale and hide changes in review.
 
@@ -57,6 +57,17 @@ Every unfinished run's page has a Resume button. It makes `jig ui` run `jig resu
 A background resume passes no yes. It refuses the grill and plan phases, which need a conversation, spec runs, a host with no background mode, and a run held by a session that hasn't ended its stage and that `jig` can't reopen.
 
 **Why:** the terminal and the page can't disagree when they share the command, and the developer is the only one who approves a checkpoint.
+
+### Words sent from the page (#198)
+
+The Sessions page sends words to a run's current session: a reply when it has ended its turn, an interjection while it works. One rule says which, or why neither with the terminal command, and the page and the command both ask it, so only a ticket's background stage on a host that reads input takes words.
+
+- A question is a launch and its turn number, so words answer only the question the page showed. A stage an older `jig` started has no number and takes no interjection.
+- A reply is `jig resume --background --answer <message> <run>`. It is never a yes to a checkpoint, and an agent's session can't run it.
+- An interjection goes into the running stage's open input. The `jig` that started the stage passes it on, and closes the input after a result with nothing unread. Words still unread then are marked not read, and no later turn picks them up. A late one that starts another turn adds its answer to the report.
+- Each message is a file with one state (sent, passed in, read, answered or missed), so a restart or reload loses nothing and nothing is sent twice. The page never sends words again by itself.
+
+**Why:** the developer answers where they read, without opening the conversation in a terminal.
 
 ### Agents are kept out of the page (#197)
 
@@ -668,6 +679,7 @@ The prompt hook's event doesn't say who wrote the prompt, and Claude's transcrip
 - A brief `jig` opens a terminal stage with is marked as typed, so it is recognised by its first line.
 - Codex marks who started a thread, not who wrote each prompt: the words count only in a thread the developer started.
 - Another host gives its own row reader.
+- Words sent from [`jig ui`](#words-sent-from-the-page-198) are marked by no row. When the developer presses Send, the page leaves a receipt in the session's marker, and the prompt hook lifts a guard only when the session is given that exact message, using the receipt up. The command leaves none, so the same words from an agent lift nothing, and words that are never read lift nothing.
 
 - A headless or scripted Claude can be fed a row that claims a human wrote it. It is refused by its entrypoint: an SDK's, one inherited from a parent session, or an `sdk` prompt outside the desktop app. So an `sdk` prompt from any other front end, such as an editor extension, lifts nothing.
 

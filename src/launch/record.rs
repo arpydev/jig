@@ -9,11 +9,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const VERSION: u64 = 1;
 const MARKER: &str = "Jig launch ";
 
+pub(super) fn launch_of(text: &str) -> Option<&str> {
+    let id = text.strip_prefix(MARKER)?.lines().next()?;
+    let known = !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+    known.then_some(id)
+}
+
 pub fn wrote_brief(text: &str) -> bool {
-    let id = text
-        .strip_prefix(MARKER)
-        .and_then(|rest| rest.lines().next());
-    id.is_some_and(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))
+    launch_of(text).is_some()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -42,10 +45,11 @@ pub struct Launch {
     pub process: Option<Process>,
     pub result: Option<String>,
     pub said: Option<String>,
+    pub turn: Option<u64>,
     pub turn_ended: Option<PathBuf>,
 }
 
-fn new_id() -> Result<String, String> {
+pub(super) fn new_id() -> Result<String, String> {
     let mut bytes = [0u8; 16];
     File::open("/dev/urandom")
         .and_then(|mut f| f.read_exact(&mut bytes))
@@ -93,6 +97,7 @@ impl Launch {
             process: None,
             result: None,
             said: None,
+            turn: Some(0),
             turn_ended: None,
         })
     }
@@ -138,6 +143,7 @@ impl Launch {
             "model": self.ask.model,
             "phase": self.ask.phase,
             "said": self.said,
+            "turn": self.turn,
         })
     }
 
@@ -169,13 +175,14 @@ impl Launch {
                 }),
             result: text(&value["result"]),
             said: text(&value["said"]),
+            turn: value["turn"].as_u64(),
             turn_ended: None,
         })
     }
 }
 
 pub struct Records {
-    folder: PathBuf,
+    pub(super) folder: PathBuf,
     pub runs: PathBuf,
 }
 

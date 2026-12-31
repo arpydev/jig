@@ -1,11 +1,13 @@
 use super::{log, marker, Fault, Request};
-use crate::launch::wrote_brief;
+use crate::launch::{given, wrote_brief, Message};
 use crate::policy::{self, Lifting};
+use crate::repo::Settings;
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::Path;
 
 const FIELD: &str = "unconfirmed";
+const RECEIPTS: &str = "receipts";
 const MOST: usize = 5;
 const UNSURE: &str =
     "Jig: the words that lift a guard weren't taken, as jig couldn't confirm you typed them.";
@@ -178,10 +180,59 @@ fn add(request: &Request, marker: &mut Map<String, Value>, said: &Lifting) {
     keep(marker, held);
 }
 
+pub fn receipt(session: &str, message: &Message) -> Result<(), String> {
+    if policy::lifting(&message.words) == Lifting::default() {
+        return Ok(());
+    }
+    let receipt = json!({"id": message.id, "words": message.words});
+    marker::update(session, |marker| {
+        let receipts = marker.entry(RECEIPTS).or_insert_with(|| json!([]));
+        if let Some(receipts) = receipts.as_array_mut() {
+            receipts.push(receipt);
+        }
+    })
+    .map_err(|_| format!("can't write the marker of session {session}"))
+}
+
+fn redeemed(
+    request: &Request,
+    marker: &Map<String, Value>,
+    prompt: &str,
+) -> Option<(Value, Message)> {
+    let receipts = marker.get(RECEIPTS)?.as_array()?;
+    if receipts.is_empty() {
+        return None;
+    }
+    let run_data = Settings::load(&request.folder).ok()?.run_data().ok()?;
+    receipts.iter().find_map(|receipt| {
+        let message = given(&run_data, receipt["id"].as_str()?)?;
+        let same = receipt["words"] == message.words && message.is_the_prompt(prompt);
+        same.then(|| (receipt.clone(), message))
+    })
+}
+
+fn redeem(request: &Request, session: &str, prompt: &str) -> Result<(), Fault> {
+    let prompt = prompt.trim();
+    let Some((receipt, message)) = redeemed(request, &marker::saved(session), prompt) else {
+        return Ok(());
+    };
+    marker::update(session, |marker| {
+        let Some(receipts) = marker.get_mut(RECEIPTS).and_then(Value::as_array_mut) else {
+            return;
+        };
+        let Some(at) = receipts.iter().position(|kept| *kept == receipt) else {
+            return;
+        };
+        receipts.remove(at);
+        release(marker, &policy::lifting(&message.words));
+    })
+}
+
 pub fn hold(request: &Request, session: &str) -> Result<Option<&'static str>, Fault> {
     let prompt = request.event["prompt"].as_str().unwrap_or_default();
     let own = (request.host.own)(prompt);
     if wrote_brief(own.trim_start()) {
+        redeem(request, session, &own)?;
         return Ok(None);
     }
     let said = policy::lifting(&own);

@@ -8,6 +8,8 @@ mod options;
 mod process;
 mod record;
 mod session;
+mod stream;
+mod words;
 
 pub use again::{InRun, Session, INTERRUPTED};
 pub use background::Turn;
@@ -15,6 +17,7 @@ pub use command::{run, ABOUT, ARGS};
 pub use event::{Action, Event};
 pub use options::parse;
 pub use record::{wrote_brief, Launch};
+pub use words::{given, said_on_page, Delivery, Message};
 
 use crate::cli::{Failure, Outcome};
 use crate::events;
@@ -71,6 +74,9 @@ pub trait Host: Sync {
     fn start(&self, launch: &Launch) -> Command;
     fn resume(&self, launch: &Launch, session: &str, say: Option<&str>) -> Command;
     fn works_in_background(&self) -> bool;
+    fn input_line(&self, _launch: &Launch, _text: &str) -> Option<String> {
+        None
+    }
     fn sessions(&self, launch: &Launch) -> Result<Vec<String>, String>;
     fn reader(&self) -> Reader;
     fn events(&self, session: &str, position: &dyn Fn(&str) -> u64) -> Vec<events::Batch>;
@@ -183,7 +189,7 @@ impl Launcher {
         self.run(host, launch, command, again, lock)
     }
 
-    fn busy(&self, launch: &Launch) -> Option<String> {
+    pub fn busy(&self, launch: &Launch) -> Option<String> {
         let process = launch.process.as_ref()?;
         let host = &launch.host;
         if launch.status != Status::Launched || launch.result.is_some() {

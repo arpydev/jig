@@ -20,6 +20,8 @@ const UNATTENDED: [&str; 6] = [
     "none",
 ];
 
+const STREAMED_IN: [&str; 3] = ["--input-format", "stream-json", "--replay-user-messages"];
+
 pub const SKILLS: (&str, &str) = ("claude", "needed to run Jig's skills in Claude Code");
 
 pub struct Claude;
@@ -34,6 +36,9 @@ fn command(launch: &Launch) -> Command {
     let mut command = Command::new("claude");
     if launch.ask.mode != Mode::Interactive {
         command.args(UNATTENDED);
+    }
+    if launch.ask.mode == Mode::Background {
+        command.args(STREAMED_IN);
     }
     if launch.ask.auto {
         command.args(["--permission-mode", "auto"]);
@@ -87,6 +92,18 @@ fn result(row: &Value) -> Event {
     Event::Failed(said.unwrap_or_else(|| format!("the session stopped: {kind}")))
 }
 
+fn repeated(row: &Value) -> Option<Event> {
+    if row["isReplay"] != true {
+        return None;
+    }
+    let content = &row["message"]["content"];
+    let block = content.as_array().and_then(|blocks| blocks.first());
+    let text = content
+        .as_str()
+        .or_else(|| block.and_then(|b| b["text"].as_str()));
+    text.map(|text| Event::Heard(text.to_string()))
+}
+
 fn read(line: &str) -> Vec<Event> {
     let row: Value = serde_json::from_str(line).unwrap_or_default();
     if !row["parent_tool_use_id"].is_null() {
@@ -98,6 +115,7 @@ fn read(line: &str) -> Vec<Event> {
             id.map(Event::Session).into_iter().collect()
         }
         (Some("assistant"), _) => blocks(&row),
+        (Some("user"), _) => repeated(&row).into_iter().collect(),
         (Some("result"), _) => vec![result(&row)],
         _ => Vec::new(),
     }
@@ -123,6 +141,11 @@ impl Host for Claude {
 
     fn works_in_background(&self) -> bool {
         true
+    }
+
+    fn input_line(&self, launch: &Launch, text: &str) -> Option<String> {
+        let row = json!({"type": "user", "message": {"role": "user", "content": text}});
+        (launch.ask.mode == Mode::Background).then(|| row.to_string())
     }
 
     fn resume(&self, launch: &Launch, session: &str, say: Option<&str>) -> Command {

@@ -1,5 +1,5 @@
 import { Text, VisuallyHidden } from '@mantine/core';
-import { memo, useId, useMemo, useRef } from 'react';
+import { memo, useId, useMemo, useRef, type ReactNode } from 'react';
 import { entries, type Entry, type Message, type SavedEvent } from './events';
 import { Markdown } from './Markdown';
 import { ToolCall } from './ToolCall';
@@ -52,7 +52,9 @@ function Announced({ fresh }: { fresh: SavedEvent[] }) {
   );
 }
 
-export function Conversation({ source, name }: { source: string; name: string }) {
+type Props = { source: string; name: string; children?: ReactNode };
+
+export function Conversation({ source, name, children }: Props) {
   const { events, fresh, problem } = useLive(source);
   const shown = useMemo(() => entries(events ?? []), [events]);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -72,7 +74,7 @@ export function Conversation({ source, name }: { source: string; name: string })
       {shown.map((entry) => (
         <Item key={entry.type === 'message' ? entry.message.id : entry.id} entry={entry} />
       ))}
-      <div ref={end} />
+      <div ref={end}>{children}</div>
       {events && problem && <Text role="alert">Showing what was last read. {problem}</Text>}
     </section>
   );

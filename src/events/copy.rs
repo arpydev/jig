@@ -1,6 +1,7 @@
 use super::log::{Figures, Log};
+use super::{Body, Event};
 use crate::cli::Outcome;
-use crate::launch::{Host, Hosts};
+use crate::launch::{said_on_page, Host, Hosts};
 use crate::runs;
 use serde_json::Value;
 use std::fmt::Write as _;
@@ -12,13 +13,32 @@ fn host_of<'a>(roster: &'a Hosts, state: &Value, session: &str) -> &'a dyn Host 
     *found.unwrap_or(&roster[0])
 }
 
+fn from_page(run_data: &Path, event: &mut Event) {
+    let Body::Message(text) = &mut event.body else {
+        return;
+    };
+    let author = event.facts.get("author").and_then(Value::as_str);
+    if !matches!(author, None | Some("developer")) {
+        return;
+    }
+    if let Some(words) = said_on_page(run_data, text) {
+        *text = words;
+        event.facts.insert("author".to_string(), "developer".into());
+    }
+}
+
 pub fn caught_up(roster: &Hosts, runs: &Path, run: &str) -> Result<Log, String> {
     let (_, state) = runs::find(runs, run)?;
     let log = Log::open(runs, run);
     let sessions = state["sessions"].as_array().into_iter().flatten();
     for session in sessions.filter_map(Value::as_str) {
         let host = host_of(roster, &state, session);
-        for batch in host.events(session, &|name| log.position(name)) {
+        for mut batch in host.events(session, &|name| log.position(name)) {
+            if let (None, Some(run_data)) = (&batch.parent, runs.parent()) {
+                for event in &mut batch.events {
+                    from_page(run_data, event);
+                }
+            }
             let parent = batch.parent.as_deref();
             log.append(&batch.session, parent, &batch.events, batch.position)?;
         }

@@ -1,6 +1,9 @@
 use super::actions::Actions;
+use super::server::{Body, Head};
+use super::words::Words;
 use super::{conversation, roadmap, runs};
 use crate::launch::Hosts;
+use crate::transition::HostRules;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
@@ -105,10 +108,11 @@ fn event_named(address: &str) -> Option<&str> {
     (!event.is_empty() && !event.contains('/')).then_some(event)
 }
 
-fn acted_on(path: &str) -> Option<(&str, &str)> {
+fn acted_on(path: &str) -> Option<(&str, &str, &str)> {
     let (project, rest) = path.strip_prefix("/p/")?.split_once('/')?;
-    let run = rest.strip_prefix("runs/")?.strip_suffix("/resume")?;
-    (!run.is_empty() && !run.contains('/')).then_some((project, run))
+    let (run, action) = rest.strip_prefix("runs/")?.split_once('/')?;
+    let known = matches!(action, "resume" | "words");
+    (known && !run.is_empty()).then_some((project, run, action))
 }
 
 pub fn is_action(path: &str) -> bool {
@@ -121,10 +125,11 @@ pub struct Site {
     checkout: PathBuf,
     files: Files,
     roster: &'static Hosts,
+    rules: &'static HostRules,
 }
 
 impl Site {
-    pub fn new(checkout: PathBuf, roster: &'static Hosts) -> Site {
+    pub fn new(checkout: PathBuf, roster: &'static Hosts, rules: &'static HostRules) -> Site {
         let name = checkout.file_name().unwrap_or_default();
         Site {
             actions: Actions::default(),
@@ -132,6 +137,17 @@ impl Site {
             checkout,
             files: page::FILES,
             roster,
+            rules,
+        }
+    }
+
+    fn words<'a>(&'a self, run: &'a str) -> Words<'a> {
+        Words {
+            roster: self.roster,
+            rules: self.rules,
+            checkout: &self.checkout,
+            actions: &self.actions,
+            run,
         }
     }
 
@@ -143,12 +159,15 @@ impl Site {
         runs::list(&self.checkout)
     }
 
-    pub fn act(&self, path: &str) -> Reply {
-        match acted_on(path) {
-            Some((project, run)) if decoded(project) == self.project => {
-                self.actions.resume(&self.checkout, &decoded(run))
-            }
-            _ => missing(),
+    pub fn act(&self, path: &str, head: &Head, body: &mut Body) -> Reply {
+        let asked = acted_on(path).filter(|(project, ..)| decoded(project) == self.project);
+        match asked {
+            Some((_, run, "resume")) => self.actions.resume(&self.checkout, &decoded(run)),
+            Some((_, run, _)) => match body.read(head) {
+                Ok(sent) => self.words(&decoded(run)).send(&sent),
+                Err(refused) => refused,
+            },
+            None => missing(),
         }
     }
 
@@ -157,6 +176,7 @@ impl Site {
             None if !address.is_empty() => self.shell(),
             Some((run, "status.json")) => runs::one(&self.checkout, &decoded(run)),
             Some((run, "action.json")) => self.actions.status(&self.checkout, &decoded(run)),
+            Some((run, "words.json")) => self.words(&decoded(run)).state(),
             Some((run, "sessions.json")) => {
                 conversation::sessions(self.roster, &self.checkout, &decoded(run))
             }
@@ -262,12 +282,21 @@ mod tests {
 
     const BUILT: Files = &[("/index.html", b"the page"), ("/assets/a.js", b"code")];
 
+    static NO_RULES: HostRules = HostRules {
+        usual: "",
+        stops_at_review: "",
+        why_it_stops: "",
+        model: |_| "",
+        stage_ended: |_, _| (),
+    };
+
     fn site(files: Files) -> Site {
         Site {
             actions: Actions::default(),
             project: "shop".to_string(),
             checkout: PathBuf::new(),
             roster: &[],
+            rules: &NO_RULES,
             files,
         }
     }
