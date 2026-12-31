@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const NEAR = 80;
 const SETTLE = 150;
+const SKIPPED_TO = 'content';
 
 type Held = { current: HTMLElement | null };
 
@@ -35,12 +36,15 @@ const placeOf = (end: Element) => {
 
 function useNewest(count: number | undefined, end: Held) {
   const last = useRef<Element | null>(null);
+  const wasEmpty = useRef(false);
   useLayoutEffect(() => {
     const mark = end.current;
     if (count === undefined || !mark) return;
     const before = last.current;
     last.current = mark.previousElementSibling;
-    if (before?.isConnected && before !== last.current && isSeen(before, mark)) mark.scrollIntoView({ block: 'end' });
+    const grew = before?.isConnected && before !== last.current && isSeen(before, mark);
+    if (grew || (wasEmpty.current && count > 0)) mark.scrollIntoView({ block: 'end' });
+    wasEmpty.current = count === 0;
   }, [count, end]);
 }
 
@@ -52,8 +56,8 @@ export function usePlace(count: number | undefined, heading: Held, end: Held) {
   useEffect(() => {
     const mark = end.current;
     if (!ready || !mark) return;
-    const asked = named();
-    const found = asked ? document.getElementById(asked) : null;
+    const asked = named() === SKIPPED_TO ? '' : named();
+    const found = messages(mark).find(({ id }) => id === asked);
     setMissing(!!asked && !found);
     if (found) found.scrollIntoView({ behavior: 'auto', block: 'start' });
     else mark.scrollIntoView({ block: 'end' });

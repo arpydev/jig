@@ -53,6 +53,8 @@ const whyNoDetails = (run: string, listing: Listing, read?: ReadSessions) => {
 export function SessionsPage({ base, run, session, shown, content, heading, onGo, onChoose }: Props) {
   const listing: Listing = useSaved(`${base}runs.json`);
   const [read, setRead] = useState<ReadSessions & { run: string }>();
+  const [asked, setAsked] = useState<{ run: string; from: string }>();
+  const from = `${run}/${session}`;
   const onRead = useCallback((found: ReadSessions) => setRead({ run, ...found }), [run]);
   const folder = (name: string) => `runs/${encodeURIComponent(name)}`;
   const ofRun = read?.run === run ? read : undefined;
@@ -77,6 +79,8 @@ export function SessionsPage({ base, run, session, shown, content, heading, onGo
                   run={each}
                   source={`${base}${folder(each.run)}/sessions.json`}
                   selected={each === chosenRun ? session : undefined}
+                  isAsked={asked?.run === each.run && asked.from === from}
+                  onAsk={(now) => setAsked(now ? { run: each.run, from } : undefined)}
                   onSelect={(id) => onChoose(`${folder(each.run)}/sessions/${encodeURIComponent(id)}`)}
                   onRead={onRead}
                 />

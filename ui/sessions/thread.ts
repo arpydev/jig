@@ -4,7 +4,7 @@ import type { Session } from '../shell/SessionTree';
 
 export type Thread = { first?: Session; later: Session[] };
 
-export const shortId = (id: string) => id.replace(/^agent-/, '').slice(0, 8);
+export const shortId = (id: string) => id.slice(-8);
 
 const isStep = ({ parent, phases }: SavedSession) => parent === null || phases.length > 0;
 

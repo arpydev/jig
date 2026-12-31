@@ -8,7 +8,7 @@ import { EVERY } from '../runs/useSaved';
 import { App } from '../shell/App';
 
 const HOME = '/p/sample-app/';
-const BUILD = 'runs/42/sessions/build-id-1234';
+const BUILD = 'runs/42/sessions/019b0000-build-id';
 
 const said = (id: string, text: string): SavedEvent => ({
   id,
@@ -19,11 +19,11 @@ const said = (id: string, text: string): SavedEvent => ({
 });
 
 const thread = [
-  session('grill-id-1234', { phases: ['grill', 'plan'], host: 'claude', model: 'opus', folder: '/w/42', context: 182_400 }),
-  session('build-id-1234', { phases: ['build'] }),
-  session('review-id-123', { phases: ['review'], state: 'waiting' }),
-  session('agent-explore1', { parent: 'grill-id-1234' }),
-  session('agent-worker12', { parent: 'build-id-1234' }),
+  session('019b0000-grill-id', { phases: ['grill', 'plan'], host: 'claude', model: 'opus', folder: '/w/42', context: 182_400 }),
+  session('019b0000-build-id', { phases: ['build'] }),
+  session('019b0000-review-i', { phases: ['review'], state: 'waiting' }),
+  session('agent-explore1', { parent: '019b0000-grill-id' }),
+  session('agent-worker12', { parent: '019b0000-build-id' }),
   session('agent-nested12', { parent: 'agent-worker12' }),
 ];
 
@@ -173,6 +173,32 @@ describe('the session list', () => {
     await waitFor(() => expect(facts().Phase).toBe('Grill'));
   });
 
+  it('opens the run clicked last when an earlier one answers first, and none once it is closed', async () => {
+    const answers: Record<string, () => void> = {};
+    const answering = fetch;
+    vi.stubGlobal('fetch', async (url: string) => {
+      const held = /runs\/(4[01])\/sessions\.json$/.exec(url);
+      if (held) await new Promise<void>((done) => (answers[held[1]] = done));
+      return answering(url);
+    });
+    const of = (name: string) => ({ sessions: [session(`first-of-${name}`, { phases: ['grill'] })] });
+    saved['runs.json'] = { runs: ['41', '40'].map((name) => run(name, { state: 'finished' })) };
+    saved['runs/40/sessions.json'] = of('40');
+    open();
+    const user = userEvent.setup();
+    await user.click(await row(/^41/));
+    await user.click(await row(/^40/));
+    await act(async () => answers['41']());
+    await row(/Hide sessions under 41/);
+    expect(location.pathname).toBe(HOME);
+    await user.click(await row(/Hide sessions under 40/));
+    await act(async () => answers['40']?.());
+    expect(location.pathname).toBe(HOME);
+    await user.click(await row(/^40/));
+    await act(async () => answers['40']());
+    await waitFor(() => expect(location.pathname).toBe(`${HOME}runs/40/sessions/first-of-40`));
+  });
+
   it('says it is reading, and that there is nothing', async () => {
     saved['runs.json'] = { runs: [] };
     open();
@@ -200,12 +226,12 @@ describe('a chosen session', () => {
     await user.click(await row(/^Build/));
     expect(location.pathname).toBe(HOME + BUILD);
     const shown = await conversation('Build · build-id');
-    await waitFor(() => expect(shown.textContent).toContain('hello from build-id-1234'));
+    await waitFor(() => expect(shown.textContent).toContain('hello from 019b0000-build-id'));
     await holdsFocus(shown);
     expect((await row(/^Build/)).getAttribute('aria-current')).toBe('true');
-    saved[`${BUILD}/after/build-id-1234%3A0.json`] = {
-      session: 'build-id-1234',
-      after: 'build-id-1234:0',
+    saved[`${BUILD}/after/019b0000-build-id%3A0.json`] = {
+      session: '019b0000-build-id',
+      after: '019b0000-build-id:0',
       events: [said('new', 'something new')],
     };
     await reads(1);
@@ -213,7 +239,7 @@ describe('a chosen session', () => {
   });
 
   it('has its details beside it, and says what was not recorded', async () => {
-    open('runs/42/sessions/grill-id-1234');
+    open('runs/42/sessions/019b0000-grill-id');
     await waitFor(() => expect(facts().Model).toBe('opus'));
     expect(facts()).toEqual({
       Run: '42 Fix the login form',
@@ -223,7 +249,7 @@ describe('a chosen session', () => {
       Model: 'opus',
       Worktree: '/w/42',
       'Context size': '182k tokens',
-      Session: 'grill-id-1234',
+      Session: '019b0000-grill-id',
     });
     const user = userEvent.setup();
     await user.click(await row(/Show 1 agent under Build/));
@@ -236,7 +262,7 @@ describe('a chosen session', () => {
   it('opens here when chosen on the page of its run, which it links back to', async () => {
     open('runs/42');
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: /^build-id-1234/ }));
+    await user.click(await screen.findByRole('button', { name: /^019b0000-build-id/ }));
     expect(await conversation('Build · build-id')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Sessions' }).getAttribute('aria-current')).toBe('true');
     expect((await row(/^Build/)).getAttribute('aria-current')).toBe('true');
@@ -288,6 +314,29 @@ describe('on a narrow page', () => {
     await user.click(await row(/^Build/));
     expect(screen.queryByRole('region', { name: 'Session list' })).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
+  });
+
+  const listed = () => screen.queryByRole('region', { name: 'Session list' });
+
+  it('shows the list again on Back and from the header', async () => {
+    open(BUILD);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('link', { name: 'Sessions' }));
+    expect(listed()).toBeTruthy();
+    await user.click(await row(/^Build/));
+    expect(listed()).toBeNull();
+    history.replaceState(null, '', HOME);
+    act(() => void dispatchEvent(new PopStateEvent('popstate')));
+    expect(listed()).toBeTruthy();
+    expect(await violations()).toEqual([]);
+  });
+
+  it('shows only the conversation when it is opened from the page of its run', async () => {
+    open('runs/42');
+    await userEvent.setup().click(await screen.findByRole('button', { name: /^019b0000-build-id/ }));
+    expect(await conversation('Build · build-id')).toBeTruthy();
+    expect(listed()).toBeNull();
+    expect(await violations()).toEqual([]);
   });
 
   it('starts at the conversation when its address names one', async () => {

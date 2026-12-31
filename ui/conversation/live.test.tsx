@@ -177,6 +177,15 @@ describe('a new message', () => {
     expect(document.activeElement).toBe(focused);
   });
 
+  it('is brought into view when it is the first, however long', async () => {
+    endingAt(900);
+    await open('s1');
+    scrolled = 0;
+    say('s1', 'one');
+    await pass(EVERY);
+    expect(scrolled).toBe(1);
+  });
+
   it('is announced, without moving focus or the page of a developer reading further up', async () => {
     endingAt(900);
     say('s1', 'one');

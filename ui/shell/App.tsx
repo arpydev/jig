@@ -59,6 +59,9 @@ function Layout() {
     document.title = `${session ? `Session of run ${run}` : run ? `Run ${run}` : PAGES[page]} · ${project} · jig`;
   }, [page, project, run, session]);
   useEffect(() => {
+    if (navigated.current && isNarrow()) setShown({ list: !session, details: false });
+  }, [page, run, session]);
+  useEffect(() => {
     const placed = content.current?.contains(document.activeElement);
     if (navigated.current && !placed) heading.current?.focus();
   }, [page, run, session]);
@@ -70,11 +73,11 @@ function Layout() {
   };
 
   const choose = (to: string) => {
-    if (isNarrow()) {
-      setShown({ list: false, details: false });
-      heading.current?.focus();
-    }
     if (location.pathname !== base + to) go(to);
+    else if (isNarrow()) {
+      setShown({ list: false, details: false });
+      heading.current?.focus({ preventScroll: true });
+    }
   };
 
   const title = (

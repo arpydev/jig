@@ -133,6 +133,14 @@ describe('a conversation', () => {
     await waitFor(() => expect(location.hash).toBe('#m3:0'));
   });
 
+  it('opens at the newest message after a skip to the content', async () => {
+    open(`${SESSION}#content`);
+    await conversation();
+    await waitFor(() => expect(document.activeElement!.id).toBe('m4:0'));
+    expect(jumped).not.toContain('content');
+    expect(screen.queryByText('No message at this address.')).toBeNull();
+  });
+
   it('names the first message above it, so a reload starts at the top', async () => {
     open(`${SESSION}#m3:0`);
     await conversation();

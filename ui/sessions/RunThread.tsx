@@ -1,5 +1,5 @@
 import { Text } from '@mantine/core';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef } from 'react';
 import { dateOf, stateOf, waitsFor, type Run } from '../runs/runs';
 import type { SavedSession } from '../runs/sessions';
 import { useSaved, type Saved } from '../runs/useSaved';
@@ -15,6 +15,8 @@ type Props = {
   selected?: string;
   onSelect: (session: string) => void;
   onRead: (read: ReadSessions) => void;
+  isAsked: boolean;
+  onAsk: (asked: boolean) => void;
 };
 
 export const titleOf = ({ run, title }: Run) => (title ? `${run} ${title}` : run);
@@ -60,11 +62,10 @@ function Sessions({ thread, problem, title, ...shared }: Shown) {
   );
 }
 
-export function RunThread({ run, source, selected, onSelect, onRead }: Props) {
+export function RunThread({ run, source, selected, onSelect, onRead, isAsked, onAsk }: Props) {
   const state = stateOf(run);
   const [open, toggle] = useBranch(reasonsToOpen(run, selected), STARTS_CLOSED.includes(state));
-  const [asked, setAsked] = useState<string>();
-  const read: ReadSessions = useSaved(open || selected || asked ? source : undefined, state !== 'finished');
+  const read: ReadSessions = useSaved(open || selected || isAsked ? source : undefined, state !== 'finished');
   const { data, problem } = read;
   const thread = useMemo(() => data && threadOf(data.sessions), [data]);
   const item = useRef<HTMLLIElement>(null);
@@ -76,10 +77,10 @@ export function RunThread({ run, source, selected, onSelect, onRead }: Props) {
     if (selected) onRead({ data, problem });
   }, [selected, data, problem, onRead]);
   useEffect(() => {
-    if (!asked || (!data && !problem)) return;
-    setAsked(undefined);
-    if (first && asked === location.pathname) onSelect(first);
-  }, [asked, data, problem, first, onSelect]);
+    if (!isAsked || (!data && !problem)) return;
+    onAsk(false);
+    if (first) onSelect(first);
+  }, [isAsked, data, problem, first, onSelect, onAsk]);
   useEffect(() => {
     if (selected && first) item.current?.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest' });
   }, [selected, first]);
@@ -88,8 +89,12 @@ export function RunThread({ run, source, selected, onSelect, onRead }: Props) {
     if (first) onSelect(first);
     else {
       if (!open) toggle();
-      setAsked(location.pathname);
+      onAsk(true);
     }
+  };
+  const openOrClose = () => {
+    if (isAsked) onAsk(false);
+    toggle();
   };
 
   if (run.problem)
@@ -111,7 +116,7 @@ export function RunThread({ run, source, selected, onSelect, onRead }: Props) {
         selected={selected}
         onSelect={openFirst}
       />
-      <Toggle open={open} controls={inside} onToggle={toggle} what="sessions" under={title} compact />
+      <Toggle open={open} controls={inside} onToggle={openOrClose} what="sessions" under={title} compact />
       <div id={inside} hidden={!open} className={classes.inside}>
         {(open || thread) && <Sessions {...{ thread, problem, title, selected, onSelect }} />}
       </div>

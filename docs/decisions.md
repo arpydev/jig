@@ -110,9 +110,17 @@ Reading a run's sessions first copies its new events, so `jig ui` writes to the 
 
 ### An open conversation asks for what is new (#195)
 
-An open conversation asks every two seconds for the events after the last one it has, and adds them at the end. When that event is no longer there, it gets the whole conversation again. New messages are announced politely, without moving focus or the page; tool calls are not announced. A finished run's conversations leave out events later than its finish time, or its finish date where an old run saved no time. They stay in the event files. An old spec run that saved neither is shown whole.
+An open conversation asks every two seconds for the events after the last one it has, and adds them at the end. When that event is no longer there, it gets the whole conversation again. New messages are announced politely, without moving focus, and the page follows them only while its reader is [at the end](#conversations-live-on-the-sessions-page-278); tool calls are not announced. A finished run's conversations leave out events later than its finish time, or its finish date where an old run saved no time. They stay in the event files. An old spec run that saved neither is shown whole.
 
 **Why:** the Runs page already reads this way, so it needs no second kind of connection, and a lost one carries on by itself. Streaming would be up to two seconds quicker, but holds a connection open for each page.
+
+### Conversations live on the Sessions page (#278)
+
+The Sessions page lists every run in the order of `jig runs`. A run's row stands for its first session; the later ones sit under it in one flat thread, each named by its phases, because each is the run's next step rather than a child of the one before. Agents a session started sit under it, closed at first. A conversation keeps the address it had on its run's page, and choosing a session there opens it here. It opens at its newest message, unless its address names one.
+
+The page reads the run list every two seconds, and the sessions of a run only while that run is open or holds the chosen session. A finished run is read once each time it is opened.
+
+**Why:** this is the project's chat interface, so conversations need one home. Reading a run's sessions reads all of its saved events, which is too much to do for every run every two seconds.
 
 ## Scripts over prose
 
