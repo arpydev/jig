@@ -35,6 +35,14 @@
   }
 }
 
+.compact {
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  text-align: center;
+  color: var(--mantine-color-dimmed);
+}
+
+.compact:focus-visible,
 .toggle:focus-visible,
 .row:focus-visible {
   outline: 2px solid var(--jig-accent);

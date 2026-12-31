@@ -19,10 +19,10 @@ type Props = {
 
 export const titleOf = ({ run, title }: Run) => (title ? `${run} ${title}` : run);
 
-const detailsOf = (run: Run) => {
+const detailsOf = (run: Run, first?: string) => {
   const waiting = run.sessions?.waiting ? `${run.sessions.waiting} waiting` : undefined;
   const needs = run.checkpoint ? waitsFor(run.checkpoint) : waiting;
-  return [needs, dateOf(run)?.day].filter((detail) => detail !== undefined);
+  return [needs, first, dateOf(run)?.day].filter((detail) => detail !== undefined);
 };
 
 const reasonsToOpen = (run: Run, selected?: string) => {
@@ -106,12 +106,12 @@ export function RunThread({ run, source, selected, onSelect, onRead }: Props) {
   return (
     <li ref={item} className={classes.run}>
       <Row
-        session={{ id: first ?? '', title, state, details: detailsOf(run) }}
+        session={{ id: first ?? '', title, state, details: detailsOf(run, thread?.first?.title) }}
         level={1}
         selected={selected}
         onSelect={openFirst}
       />
-      <Toggle open={open} controls={inside} onToggle={toggle} what="sessions" under={title} />
+      <Toggle open={open} controls={inside} onToggle={toggle} what="sessions" under={title} compact />
       <div id={inside} hidden={!open} className={classes.inside}>
         {(open || thread) && <Sessions {...{ thread, problem, title, selected, onSelect }} />}
       </div>

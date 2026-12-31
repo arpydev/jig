@@ -118,6 +118,7 @@ describe('the session list', () => {
       'checkout',
     ]);
     expect((await row(/^42/)).textContent).toMatch(/Waiting.*Needs your yes to start the deploy phase/);
+    expect((await row(/^42/)).textContent).toContain('Grill, plan · grill-id');
     expect((await row(/^Build/)).textContent).toContain('Finished');
     expect((await row(/^Review/)).textContent).toContain('Waiting');
     const later = list().getByRole('list', { name: 'Later sessions of 42 Fix the login form' });

@@ -58,14 +58,15 @@ export function Row({ session, level, selected, onSelect }: Shared & { session: 
   );
 }
 
-type Toggled = { open: boolean; controls: string; onToggle: () => void; what: string; under: string; closed?: string };
+type Toggled = { open: boolean; controls: string; onToggle: () => void; what: string; under: string; closed?: string; compact?: boolean };
 
-export function Toggle({ open, controls, onToggle, what, under: title, closed }: Toggled) {
+export function Toggle({ open, controls, onToggle, what, under: title, closed, compact }: Toggled) {
   const shown = !open && closed;
+  const words = `${open ? 'Hide' : 'Show'} ${what}`;
   return (
-    <UnstyledButton className={classes.toggle} aria-expanded={open} aria-controls={controls} onClick={onToggle}>
+    <UnstyledButton className={compact ? classes.compact : classes.toggle} aria-expanded={open} aria-controls={controls} onClick={onToggle}>
       <span aria-hidden="true">{open ? '▾ ' : '▸ '}</span>
-      {open ? 'Hide' : 'Show'} {what}{' '}
+      {compact ? <VisuallyHidden component="span">{words}</VisuallyHidden> : words}{' '}
       <VisuallyHidden component="span">
         under {title}
         {shown && ','}

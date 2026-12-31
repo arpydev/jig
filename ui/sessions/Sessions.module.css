@@ -1,5 +1,6 @@
 .side,
 .main {
+  position: relative;
   overflow: auto;
   padding: var(--mantine-spacing-md);
 }
@@ -29,6 +30,7 @@
 }
 
 .runs {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -41,14 +43,19 @@
   list-style: none;
 }
 
-.run,
-.unreadable {
-  padding-bottom: var(--mantine-spacing-xs);
+.run {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
 }
 
 .unreadable {
   padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
   overflow-wrap: anywhere;
+}
+
+.inside {
+  grid-column: 1 / -1;
 }
 
 .inside > p {
