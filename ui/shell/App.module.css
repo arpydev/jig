@@ -39,36 +39,31 @@
   color: var(--jig-accent);
 }
 
-.main,
-.side {
+.main {
   padding: var(--mantine-spacing-md);
 }
 
-.side {
-  background: var(--jig-panel);
+.fixed {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
 }
 
 .panes {
   display: flex;
-  min-height: calc(100vh - 3.5rem);
-}
-
-.panes > main {
   flex: 1;
-  min-width: 0;
-}
-
-.list {
-  flex: 0 0 20rem;
-}
-
-.details {
-  flex: 0 0 16rem;
+  min-height: 0;
 }
 
 @media (max-width: 860px) {
   .panes {
-    display: block;
+    flex-direction: column;
+  }
+}
+
+@media (max-height: 30em) {
+  .fixed {
+    height: auto;
   }
 }
 

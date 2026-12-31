@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-const NEAR_TOP = 80;
+const NEAR = 80;
 const SETTLE = 150;
+
+type Held = { current: HTMLElement | null };
 
 const named = () => {
   try {
@@ -11,33 +13,61 @@ const named = () => {
   }
 };
 
-const top = (element: Element) => element.getBoundingClientRect().top;
+const rect = (element: Element) => element.getBoundingClientRect();
 
-const reading = () => [...document.querySelectorAll('article[id]')].filter((each) => top(each) <= NEAR_TOP).at(-1);
+const view = (end: Element) => {
+  const { top, bottom } = rect(end.closest('main')!);
+  return { top: Math.max(0, top), bottom: Math.min(innerHeight, bottom) };
+};
 
-export function usePlace(ready: boolean, heading: { current: HTMLElement | null }) {
+const isSeen = (entry: Element, end: Element) => rect(entry).bottom <= view(end).bottom + NEAR;
+
+const isAtEnd = (end: Element) => !end.previousElementSibling || isSeen(end.previousElementSibling, end);
+
+const messages = (end: Element) => [...end.parentElement!.querySelectorAll('article[id]')];
+
+const placeOf = (end: Element) => {
+  if (isAtEnd(end)) return location.pathname + location.search;
+  const all = messages(end);
+  const reading = all.filter((each) => rect(each).top <= view(end).top + NEAR).at(-1) ?? all[0];
+  return reading ? `#${reading.id}` : location.pathname + location.search;
+};
+
+function useNewest(count: number | undefined, end: Held) {
+  const last = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const mark = end.current;
+    if (count === undefined || !mark) return;
+    const before = last.current;
+    last.current = mark.previousElementSibling;
+    if (before?.isConnected && before !== last.current && isSeen(before, mark)) mark.scrollIntoView({ block: 'end' });
+  }, [count, end]);
+}
+
+export function usePlace(count: number | undefined, heading: Held, end: Held) {
   const [missing, setMissing] = useState(false);
+  const ready = count !== undefined;
+  useNewest(count, end);
 
   useEffect(() => {
-    if (!ready) return;
+    const mark = end.current;
+    if (!ready || !mark) return;
     const asked = named();
     const found = asked ? document.getElementById(asked) : null;
     setMissing(!!asked && !found);
-    if (found) {
-      found.scrollIntoView({ behavior: 'auto', block: 'start' });
-      found.focus({ preventScroll: true });
-    } else heading.current?.focus();
-    let landed = found ? top(found) : undefined;
+    if (found) found.scrollIntoView({ behavior: 'auto', block: 'start' });
+    else mark.scrollIntoView({ block: 'end' });
+    const focused = found ?? messages(mark).at(-1) ?? heading.current;
+    (focused as HTMLElement | null)?.focus({ preventScroll: true });
+    let landed = found ? rect(found).top : undefined;
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const follow = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (found && top(found) === landed) return;
+        if (found && rect(found).top === landed) return;
         landed = undefined;
-        const message = reading();
-        const place = message ? `#${message.id}` : location.pathname + location.search;
-        history.replaceState(history.state, '', place);
+        history.replaceState(history.state, '', placeOf(mark));
       }, SETTLE);
     };
     document.addEventListener('scroll', follow, true);
@@ -45,7 +75,7 @@ export function usePlace(ready: boolean, heading: { current: HTMLElement | null 
       clearTimeout(timer);
       document.removeEventListener('scroll', follow, true);
     };
-  }, [ready, heading]);
+  }, [ready, heading, end]);
 
   return missing;
 }

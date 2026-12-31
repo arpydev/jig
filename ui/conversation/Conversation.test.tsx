@@ -2,7 +2,7 @@ import { MantineProvider } from '@mantine/core';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../shell/App';
 import { ticketStatus } from '../runs/sample';
 import { Markdown } from './Markdown';
@@ -32,10 +32,18 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => void vi.restoreAllMocks());
+
 const open = (path = SESSION) => {
   history.replaceState(null, '', HOME + path);
   return render(<App />);
 };
+
+const place = (tops: Record<string, number>) =>
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    const top = this.tagName === 'MAIN' ? 0 : (tops[this.id] ?? 700);
+    return { top, bottom: this.tagName === 'MAIN' ? 600 : top + 100 } as DOMRect;
+  });
 
 const conversation = async () => {
   const region = await screen.findByRole('region', { name: 'Conversation of s1' });
@@ -120,28 +128,36 @@ describe('a conversation', () => {
   it('moves the address as messages scroll past', async () => {
     open();
     await conversation();
-    const tops: Record<string, number> = { 'm1:0': -900, 'm2:0': -300, 'm3:0': 20 };
-    for (const message of document.querySelectorAll('article'))
-      message.getBoundingClientRect = () => ({ top: tops[message.id] ?? 700 }) as DOMRect;
+    place({ 'm1:0': -900, 'm2:0': -300, 'm3:0': 20 });
     document.dispatchEvent(new Event('scroll'));
     await waitFor(() => expect(location.hash).toBe('#m3:0'));
   });
 
-  it('drops the address above the first message, so a reload starts at the top', async () => {
+  it('names the first message above it, so a reload starts at the top', async () => {
     open(`${SESSION}#m3:0`);
     await conversation();
-    for (const message of document.querySelectorAll('article'))
-      message.getBoundingClientRect = () => ({ top: 700 }) as DOMRect;
+    place({});
+    document.dispatchEvent(new Event('scroll'));
+    await waitFor(() => expect(location.hash).toBe('#m1:0'));
+  });
+
+  it('opens at the newest message, and drops the address there, so a reload does too', async () => {
+    const mark = vi.fn();
+    Element.prototype.scrollIntoView = function (how) {
+      mark(this.previousElementSibling?.textContent, how);
+    };
+    open();
+    const region = await conversation();
+    await waitFor(() => expect(mark).toHaveBeenLastCalledWith('Failed: the app stopped', { block: 'end' }));
+    expect(document.activeElement).toBe([...region.querySelectorAll('article')].at(-1));
+    history.replaceState(null, '', '#m2:0');
     document.dispatchEvent(new Event('scroll'));
     await waitFor(() => expect(location.hash).toBe(''));
   });
 
   it('keeps the address it opened while the page cannot bring that message to the top', async () => {
     const tops: Record<string, number> = { 'm2:0': 20, 'm3:0': 400 };
-    const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect');
-    rect.mockImplementation(function (this: Element) {
-      return { top: tops[this.id] ?? 700 } as DOMRect;
-    });
+    place(tops);
     open(`${SESSION}#m3:0`);
     await conversation();
     await waitFor(() => expect(jumped).toEqual(['m3:0']));
@@ -151,13 +167,12 @@ describe('a conversation', () => {
     tops['m3:0'] = 500;
     document.dispatchEvent(new Event('scroll'));
     await waitFor(() => expect(location.hash).toBe('#m2:0'));
-    rect.mockRestore();
   });
 
-  it('takes focus to its heading when opened, and stops following scrolls when left', async () => {
+  it('takes focus to its last message when opened, and stops following scrolls when left', async () => {
     const shown = open();
     await conversation();
-    await waitFor(() => expect(document.activeElement!.textContent).toBe('Conversation of s1'));
+    await waitFor(() => expect(document.activeElement!.id).toBe('m4:0'));
     shown.unmount();
     history.replaceState(null, '', '#kept');
     document.dispatchEvent(new Event('scroll'));

@@ -3,13 +3,12 @@ import './global.css';
 import { MantineProvider, Text } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
 import { takeKey } from '../actions/key';
-import { Allowance } from './Allowance';
 import { RunsPage } from '../runs/RunsPage';
 import { RoadmapPage } from '../roadmap/RoadmapPage';
+import { SessionsPage } from '../sessions/SessionsPage';
 import { ComponentsPage } from './ComponentsPage';
 import { PageLink } from './PageLink';
 import { PanelToggle } from './PanelToggle';
-import { SessionTree } from './SessionTree';
 import { cssVariables, theme } from './theme';
 import { ThemeSwitch } from './ThemeSwitch';
 import classes from './App.module.css';
@@ -26,16 +25,23 @@ const PAGES = { '': 'Sessions', runs: 'Runs', components: 'Components', roadmap:
 
 const isPage = (name: string): name is keyof typeof PAGES => Object.hasOwn(PAGES, name);
 
+const isNarrow = () => matchMedia('(max-width: 860px)').matches;
+
 const address = () => {
   const [, , project = '', page = '', run = '', , session = ''] = location.pathname.split('/');
   const known = isPage(page) ? page : '';
   const runs = known === 'runs';
-  return { project: decoded(project), page: known, run: runs ? decoded(run) : '', session: runs ? decoded(session) : '' };
+  return {
+    project: decoded(project),
+    page: runs && session ? ('' as const) : known,
+    run: runs ? decoded(run) : '',
+    session: runs ? decoded(session) : '',
+  };
 };
 
 function Layout() {
   const [{ project, page, run, session }, setAddress] = useState(address);
-  const [shown, setShown] = useState({ list: true, details: true });
+  const [shown, setShown] = useState(() => ({ list: !session || !isNarrow(), details: !isNarrow() }));
   const content = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const navigated = useRef(false);
@@ -50,18 +56,32 @@ function Layout() {
     return () => removeEventListener('popstate', onPop);
   }, []);
   useEffect(() => {
-    document.title = `${run ? `Run ${run}` : PAGES[page]} · ${project} · jig`;
-  }, [page, project, run]);
+    document.title = `${session ? `Session of run ${run}` : run ? `Run ${run}` : PAGES[page]} · ${project} · jig`;
+  }, [page, project, run, session]);
   useEffect(() => {
     const placed = content.current?.contains(document.activeElement);
     if (navigated.current && !placed) heading.current?.focus();
-  }, [page, run]);
+  }, [page, run, session]);
 
   const go = (to: string) => {
     history.pushState(null, '', base + to);
     navigated.current = true;
     setAddress(address());
   };
+
+  const choose = (to: string) => {
+    if (isNarrow()) {
+      setShown({ list: false, details: false });
+      heading.current?.focus();
+    }
+    if (location.pathname !== base + to) go(to);
+  };
+
+  const title = (
+    <h1 ref={heading} tabIndex={-1} className={classes.heading}>
+      {page && run ? `Run ${run}` : page === 'components' ? PAGES.components : `${project} ${page || 'sessions'}`}
+    </h1>
+  );
 
   const link = (to: keyof typeof PAGES) => (
     <PageLink
@@ -86,7 +106,7 @@ function Layout() {
   );
 
   return (
-    <div className={classes.page}>
+    <div className={`${classes.page} ${page ? '' : classes.fixed}`}>
       <a className={classes.skip} href="#content">
         Skip to content
       </a>
@@ -104,28 +124,23 @@ function Layout() {
         {!page && toggle('list', 'session list')}
         {!page && toggle('details', 'details')}
       </header>
-      <div className={page ? undefined : classes.panes}>
-        {!page && (
-          <section id="list" className={`${classes.side} ${classes.list}`} aria-label="Session list" hidden={!shown.list}>
-            <SessionTree sessions={[]} onSelect={() => {}} />
-            <Allowance />
-          </section>
-        )}
+      {page ? (
         <main ref={content} id="content" className={classes.main}>
-          <h1 ref={heading} tabIndex={-1} className={classes.heading}>
-            {run ? `Run ${run}` : page === 'components' ? PAGES.components : `${project} ${page || 'sessions'}`}
-          </h1>
-          {page === 'runs' && <RunsPage base={base} run={run} session={session} onGo={go} />}
-          {page === '' && <Text c="dimmed">Choose a session to read it.</Text>}
+          {title}
+          {page === 'runs' && <RunsPage base={base} run={run} onGo={go} />}
           {page === 'components' && <ComponentsPage />}
           {page === 'roadmap' && <RoadmapPage source={`${base}roadmap.json`} />}
         </main>
-        {!page && (
-          <aside id="details" className={`${classes.side} ${classes.details}`} aria-label="Session details" hidden={!shown.details}>
-            <Text c="dimmed">No session chosen.</Text>
-          </aside>
-        )}
-      </div>
+      ) : (
+        <div className={classes.panes}>
+          <SessionsPage
+            {...{ base, run, session, shown, content }}
+            heading={title}
+            onGo={go}
+            onChoose={choose}
+          />
+        </div>
+      )}
     </div>
   );
 }

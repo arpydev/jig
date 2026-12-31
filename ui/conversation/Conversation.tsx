@@ -52,16 +52,17 @@ function Announced({ fresh }: { fresh: SavedEvent[] }) {
   );
 }
 
-export function Conversation({ source, session }: { source: string; session: string }) {
+export function Conversation({ source, name }: { source: string; name: string }) {
   const { events, fresh, problem } = useLive(source);
   const shown = useMemo(() => entries(events ?? []), [events]);
   const heading = useRef<HTMLHeadingElement>(null);
-  const missing = usePlace(!!events, heading);
+  const end = useRef<HTMLDivElement>(null);
+  const missing = usePlace(events?.length, heading, end);
   const id = useId();
   return (
     <section aria-labelledby={id} className={classes.conversation}>
       <h2 id={id} ref={heading} tabIndex={-1} className={classes.name}>
-        Conversation of {session}
+        Conversation of {name}
       </h2>
       <Announced fresh={fresh} />
       {!events && !problem && <Text role="status">Reading the conversation…</Text>}
@@ -71,6 +72,7 @@ export function Conversation({ source, session }: { source: string; session: str
       {shown.map((entry) => (
         <Item key={entry.type === 'message' ? entry.message.id : entry.id} entry={entry} />
       ))}
+      <div ref={end} />
       {events && problem && <Text role="alert">Showing what was last read. {problem}</Text>}
     </section>
   );

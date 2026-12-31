@@ -5,7 +5,7 @@ import classes from './Runs.module.css';
 import { byPhase, type SavedSession } from './sessions';
 import { useSaved } from './useSaved';
 
-type Props = { source: string; selected?: string; onSelect: (id: string) => void };
+type Props = { source: string; onSelect: (id: string) => void };
 
 function Phase({ name, ...tree }: Parameters<typeof SessionTree>[0] & { name: string }) {
   const id = useId();
@@ -19,10 +19,10 @@ function Phase({ name, ...tree }: Parameters<typeof SessionTree>[0] & { name: st
   );
 }
 
-export function RunSessions({ source, selected, onSelect }: Props) {
+export function RunSessions({ source, onSelect }: Props) {
   const { data, problem } = useSaved<{ sessions: SavedSession[] }>(source);
   const id = useId();
-  const tree = { selected, onSelect };
+  const tree = { onSelect };
   return (
     <section aria-labelledby={id} className={classes.group}>
       <h2 id={id} className={classes.name}>

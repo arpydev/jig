@@ -54,6 +54,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -157,9 +158,30 @@ describe('a working session', () => {
 });
 
 describe('a new message', () => {
-  it('is announced, without moving focus or the page', async () => {
+  const endingAt = (bottom: number) =>
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return { top: 0, bottom: this.tagName === 'MAIN' ? 600 : bottom } as DOMRect;
+    });
+
+  it('is brought into view while the one before it is in view, leaving focus where it was', async () => {
+    endingAt(600);
     say('s1', 'one');
     await open('s1');
+    scrolled = 0;
+    const focused = document.activeElement;
+    await pass(EVERY);
+    expect(scrolled).toBe(0);
+    say('s1', 'two');
+    await pass(EVERY);
+    expect(scrolled).toBe(1);
+    expect(document.activeElement).toBe(focused);
+  });
+
+  it('is announced, without moving focus or the page of a developer reading further up', async () => {
+    endingAt(900);
+    say('s1', 'one');
+    await open('s1');
+    scrolled = 0;
     expect(announced().textContent).toBe('');
     const reading = conversation().querySelector('article')!;
     reading.focus();

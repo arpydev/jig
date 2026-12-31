@@ -19,7 +19,6 @@ const serve = (all: Run[] = runs) => {
     'runs/42/sessions.json': { sessions: sessionList },
     'runs/search/status.json': specStatus,
     'runs/search/sessions.json': { sessions: [] },
-    'runs/42/sessions/helper.json': { session: 'helper', events: [] },
     'runs/cut/status.json': '/runs/cut-implement.json is not valid JSON',
   };
   const fetched = vi.fn(async (url: string) => {
@@ -244,20 +243,6 @@ describe('sessions on a run page', () => {
     expect(full).toContain('Context: 182k tokens');
     const empty = (await sessionRow('stray')).textContent;
     for (const part of ['Phase', 'Host', 'Model', 'Worktree', 'Context']) expect(empty).toContain(`${part}: not recorded`);
-  });
-
-  it('opens a session at its own address, keeping the run, with focus on its conversation, over a reload', async () => {
-    const { unmount } = open('runs/42');
-    const row = await sessionRow('helper');
-    await userEvent.setup().click(row);
-    expect(location.pathname).toBe(`${HOME}runs/42/sessions/helper`);
-    expect(row.getAttribute('aria-current')).toBe('true');
-    const heading = await screen.findByRole('heading', { name: 'Conversation of helper' });
-    await waitFor(() => expect(document.activeElement).toBe(heading));
-    unmount();
-    render(<App />);
-    expect((await sessionRow('helper')).getAttribute('aria-current')).toBe('true');
-    expect(screen.getByRole('heading', { level: 1, name: 'Run 42' })).toBeTruthy();
   });
 
   it('opens a closed branch when a session three deep starts waiting, leaving focus where it was', async () => {

@@ -14,6 +14,7 @@ export type Session = {
   seconds?: number;
   details?: string[];
   children?: Session[];
+  childrenAreAgents?: boolean;
 };
 
 type Props = { sessions: Session[]; selected?: string; onSelect: (id: string) => void };
@@ -22,17 +23,17 @@ type Shared = Omit<Props, 'sessions'> & { level: number };
 
 const under = (session: Session): Session[] => (session.children ?? []).flatMap((child) => [child, ...under(child)]);
 
-function useOpenUntilClosedOrNewlyWaiting(waiting: string[]) {
-  const [seen, setSeen] = useState<string[]>();
+export function useBranch(reasonsToOpen: string[], startsClosed = false) {
+  const [seen, setSeen] = useState<string[] | undefined>(startsClosed && !reasonsToOpen.length ? [] : undefined);
   if (seen) {
-    const still = seen.filter((id) => waiting.includes(id));
-    if (waiting.some((id) => !seen.includes(id))) setSeen(undefined);
+    const still = seen.filter((reason) => reasonsToOpen.includes(reason));
+    if (reasonsToOpen.some((reason) => !seen.includes(reason))) setSeen(undefined);
     else if (still.length < seen.length) setSeen(still);
   }
-  return [!seen, () => setSeen(seen ? undefined : waiting)] as const;
+  return [!seen, () => setSeen(seen ? undefined : reasonsToOpen)] as const;
 }
 
-function Row({ session, level, selected, onSelect }: Shared & { session: Session }) {
+export function Row({ session, level, selected, onSelect }: Shared & { session: Session }) {
   const details = session.details ?? [tokenCount(session.tokens), duration(session.seconds)];
   return (
     <UnstyledButton
@@ -57,43 +58,68 @@ function Row({ session, level, selected, onSelect }: Shared & { session: Session
   );
 }
 
-function Item({ session, ...shared }: Shared & { session: Session }) {
+type Toggled = { open: boolean; controls: string; onToggle: () => void; what: string; under: string; closed?: string };
+
+export function Toggle({ open, controls, onToggle, what, under: title, closed }: Toggled) {
+  const shown = !open && closed;
+  return (
+    <UnstyledButton className={classes.toggle} aria-expanded={open} aria-controls={controls} onClick={onToggle}>
+      <span aria-hidden="true">{open ? '▾ ' : '▸ '}</span>
+      {open ? 'Hide' : 'Show'} {what}{' '}
+      <VisuallyHidden component="span">
+        under {title}
+        {shown && ','}
+      </VisuallyHidden>{' '}
+      {shown}
+    </UnstyledButton>
+  );
+}
+
+const agentsIn = ({ length }: Session[]) => (length === 1 ? '1 agent' : `${length} agents`);
+
+export function Children({ session, ...shared }: Shared & { session: Session }) {
+  const { title, children = [], childrenAreAgents: agents } = session;
   const inside = under(session);
   const waiting = inside.filter(({ state }) => state === 'waiting').map(({ id }) => id);
   const working = inside.filter(({ state }) => state === 'in-session').length;
-  const [open, toggle] = useOpenUntilClosedOrNewlyWaiting(waiting);
+  const chosen = inside.filter(({ id }) => agents && id === shared.selected).map(({ id }) => `chosen ${id}`);
+  const [open, toggle] = useBranch([...waiting, ...chosen], agents);
   const list = useId();
+  const counts = `${working} working, ${waiting.length} waiting`;
+  return (
+    <>
+      <Toggle
+        open={open}
+        controls={list}
+        onToggle={toggle}
+        what={agents ? agentsIn(children) : 'sessions'}
+        under={title}
+        closed={agents && !working && !waiting.length ? undefined : counts}
+      />
+      <Branch
+        {...shared}
+        id={list}
+        hidden={!open}
+        sessions={children}
+        level={shared.level + 1}
+        label={`Child sessions of ${title}`}
+      />
+    </>
+  );
+}
+
+function Item({ session, ...shared }: Shared & { session: Session }) {
   return (
     <li>
       <Row session={session} {...shared} />
-      {session.children && (
-        <>
-          <UnstyledButton className={classes.toggle} aria-expanded={open} aria-controls={list} onClick={toggle}>
-            <span aria-hidden="true">{open ? '▾ ' : '▸ '}</span>
-            {open ? 'Hide sessions' : 'Show sessions'}{' '}
-            <VisuallyHidden component="span">
-              under {session.title}
-              {!open && ','}
-            </VisuallyHidden>{' '}
-            {!open && `${working} working, ${waiting.length} waiting`}
-          </UnstyledButton>
-          <Branch
-            {...shared}
-            id={list}
-            hidden={!open}
-            sessions={session.children}
-            level={shared.level + 1}
-            label={`Child sessions of ${session.title}`}
-          />
-        </>
-      )}
+      {session.children && <Children session={session} {...shared} />}
     </li>
   );
 }
 
 type Listed = Shared & { sessions: Session[]; id?: string; hidden?: boolean; label?: string };
 
-function Branch({ sessions, id, hidden, label, ...shared }: Listed) {
+export function Branch({ sessions, id, hidden, label, ...shared }: Listed) {
   return (
     <ul id={id} hidden={hidden} className={label ? classes.children : classes.tree} aria-label={label}>
       {sessions.map((session) => (
