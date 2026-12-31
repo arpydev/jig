@@ -1,4 +1,5 @@
 use super::texts::How;
+use super::words::{Question, MOVED};
 use super::{phase_of, Answer, Ticket};
 use crate::cli::{Failure, Outcome};
 use crate::gate::waiting_phase;
@@ -13,7 +14,7 @@ enum Next<'a> {
     Report,
 }
 
-fn half_moved(state: &Value) -> Option<&str> {
+pub(super) fn half_moved(state: &Value) -> Option<&str> {
     let checkpoint = &state["checkpoint"];
     let phase = checkpoint["phase"].as_str()?;
     (checkpoint["status"] == "approved" && phase != phase_of(state)).then_some(phase)
@@ -23,9 +24,6 @@ fn again(ask: &Ask, launch: &Launch) -> String {
     format!("{INTERRUPTED}\n\n{}{}", ask.text, launch.last_answer())
 }
 
-const MOVED: &str =
-    "the run has moved on from the question these words answer, so they were not sent";
-
 fn page<'a>(answer: Option<&Answer<'a>>) -> Option<&'a Message> {
     match answer {
         Some(Answer::Page(message)) => Some(message),
@@ -34,9 +32,7 @@ fn page<'a>(answer: Option<&Answer<'a>>) -> Option<&'a Message> {
 }
 
 fn reply<'b>(ask: &Ask, launch: &Launch, message: &Message) -> Result<Next<'b>, String> {
-    if message.launch != launch.id || launch.turn != Some(message.turn) {
-        return Err(MOVED.to_string());
-    }
+    Question::of(launch).is_answered_by(message)?;
     let words = message.answer();
     if launch.result.is_some() {
         return Ok(Next::Tell(words, None));

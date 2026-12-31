@@ -2,6 +2,7 @@ mod detached;
 mod outward;
 mod relay;
 mod texts;
+mod words;
 
 use super::retro::check_transcripts;
 use super::run::{finished, names, Run};
@@ -112,7 +113,10 @@ pub fn send(run: Run, rules: &'static HostRules, id: &str) -> Outcome {
     if message.delivery != Delivery::Sent {
         return Err(format!("message {id} was already passed on").into());
     }
-    let sent = ticket.detached(Some(&message));
+    let sent = ticket
+        .takes_reply(&message)
+        .map_err(Failure::from)
+        .and_then(|()| ticket.detached(Some(&message)));
     if sent.is_err() {
         launcher.refuse(id)?;
     }

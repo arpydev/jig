@@ -189,7 +189,7 @@ impl Launcher {
         self.run(host, launch, command, again, lock)
     }
 
-    fn busy(&self, launch: &Launch) -> Option<String> {
+    pub fn busy(&self, launch: &Launch) -> Option<String> {
         let process = launch.process.as_ref()?;
         let host = &launch.host;
         if launch.status != Status::Launched || launch.result.is_some() {

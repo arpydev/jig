@@ -118,6 +118,79 @@ class Replies(Waiting):
         self.assertEqual(self.state_of(), "answered")
 
 
+class NoWords(Waiting):
+    """Each session that can't take words refuses them, with the reason and what to run instead."""
+
+    def change_launch(self, **changes):
+        launch = {**self.launch(), **changes}
+        write(os.path.join(self.data, "launches", f"{launch['id']}.json"), json.dumps(launch))
+
+    def change_state(self, **changes):
+        write(self.run_file("7-implement.json"), json.dumps({**self.state(), **changes}))
+
+    def no_words(self, says):
+        self.refused(says)
+        self.assertIn("`jig implement 7`", self.refusal)
+        self.assertEqual(self.state_of(), "missed")
+
+    def refused(self, says, **env):
+        calls, state = len(self.calls()), self.state()
+        r = self.answer(**env)
+        self.assertEqual((r.returncode, r.stdout, len(self.calls())), (1, "", calls), r.stderr)
+        self.assertIn(says, r.stderr)
+        self.assertEqual(self.state(), state)
+        self.refusal = r.stderr
+
+    def test_a_finished_run(self):
+        self.message("why that way?")
+        self.change_state(finished="2026-12-31")
+        self.no_words("is finished")
+
+    def test_a_stage_in_a_terminal(self):
+        self.message("why that way?")
+        self.change_launch(mode="interactive")
+        self.no_words("runs in a terminal")
+
+    def test_a_session_jig_did_not_start(self):
+        self.message("why that way?")
+        self.change_launch(status="joined")
+        self.no_words("didn't start in the background")
+
+    def test_a_stage_on_codex(self):
+        self.message("why that way?")
+        self.change_launch(host="codex")
+        self.no_words("codex can't take words")
+
+    def test_a_phase_that_needs_a_conversation(self):
+        self.message("why that way?")
+        self.change_state(phase="plan")
+        self.no_words("needs a conversation")
+
+    def test_a_run_with_no_session_yet(self):
+        self.message("why that way?")
+        os.remove(os.path.join(self.data, "launches", f"{self.launch()['id']}.json"))
+        self.change_state(sessions=[])
+        self.no_words("no session")
+
+    def test_a_missing_worktree(self):
+        self.message("why that way?")
+        self.change_launch(worktree=os.path.join(self.tmp, "gone"))
+        self.no_words("is gone")
+
+    def test_a_working_stage_an_older_jig_started(self):
+        self.message("why that way?")
+        self.change_launch(turn=None, result=None, pid=os.getpid(), pidStarted=None, pidBoot=None,
+                           pidNamespace=None)
+        self.no_words("older `jig`")
+
+    def test_a_waiting_stage_an_older_jig_started_takes_a_reply(self):
+        self.message("why that way?", turn=0)
+        self.change_launch(turn=None)
+        r = self.answer(FAKE_TICKET="")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((self.state_of(), self.turn()), ("answered", 1))
+
+
 LATER = "aaaaaaaa-0000-4000-8000-000000000002"
 
 
@@ -147,6 +220,16 @@ class Interjections(Waiting):
         out = self.interject(*self.working())
         self.assertNotIn("LATE ANSWER", out)
         self.assertEqual((self.state_of(), self.state_of(LATER), self.turn()), ("answered", "answered", 2))
+
+    def test_a_reply_is_refused_while_the_stage_is_running(self):
+        process, go_on = self.working()
+        third = "aaaaaaaa-0000-4000-8000-000000000003"
+        launch = self.launch()
+        r = self.answer(self.message("and this?", third, turn=launch["turn"], state="sent"))
+        go_on()
+        process.communicate(timeout=30)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("is running", r.stderr)
 
     def test_words_that_start_one_more_turn_keep_both_answers(self):
         out = self.interject(*self.working(FAKE_LATE="1"))
