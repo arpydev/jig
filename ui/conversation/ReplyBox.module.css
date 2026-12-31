@@ -41,6 +41,11 @@
   align-self: flex-start;
 }
 
+.send:not([data-disabled]) {
+  color: var(--jig-on-accent);
+  background: var(--jig-accent);
+}
+
 .link {
   color: var(--jig-accent);
 }
