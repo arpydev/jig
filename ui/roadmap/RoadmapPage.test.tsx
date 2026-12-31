@@ -132,7 +132,7 @@ describe('roadmap page', () => {
 describe('in the app', () => {
   it('is reached from the header, with its own heading and tab title', async () => {
     const fetched = served(sample);
-    history.replaceState(null, '', '/p/sample-app/');
+    history.replaceState(null, '', '/p/sample-app/components');
     render(<App />);
     await userEvent.setup().click(screen.getByRole('link', { name: 'Roadmap' }));
     expect(location.pathname).toBe('/p/sample-app/roadmap');

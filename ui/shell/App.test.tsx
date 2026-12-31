@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import globalCss from './global.css?raw';
 import treeCss from './SessionTree.module.css?raw';
@@ -122,12 +122,13 @@ describe('shared look', () => {
 });
 
 describe('sessions page', () => {
-  it('has the session list and the details beside the main content as landmarks', () => {
+  it('has the session list and the details beside the main content as landmarks', async () => {
+    vi.stubGlobal('fetch', async () => new Response('{"runs": []}'));
     open('/p/sample-app/');
     expect(screen.getByRole('region', { name: 'Session list' })).toBeTruthy();
     expect(screen.getByRole('main')).toBeTruthy();
     expect(screen.getByRole('complementary', { name: 'Session details' })).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: 'Session list' })).getByText('No sessions yet.')).toBeTruthy();
+    expect(await within(screen.getByRole('region', { name: 'Session list' })).findByText('No sessions yet.')).toBeTruthy();
   });
 });
 

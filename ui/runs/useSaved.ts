@@ -6,12 +6,12 @@ export const EVERY = 2000;
 
 export const STOPPED = "jig ui isn't answering. Run `jig ui` again and open its new link.";
 
-export const repeat = (read: (left: () => boolean) => Promise<void>) => {
+export const repeat = (read: (left: () => boolean) => Promise<unknown>) => {
   let gone = false;
   let timer: ReturnType<typeof setTimeout>;
   const again = async () => {
-    await read(() => gone);
-    if (!gone) timer = setTimeout(() => void again(), EVERY);
+    const done = await read(() => gone);
+    if (!gone && done !== true) timer = setTimeout(() => void again(), EVERY);
   };
   void again();
   return () => {
@@ -20,10 +20,11 @@ export const repeat = (read: (left: () => boolean) => Promise<void>) => {
   };
 };
 
-export function useSaved<T>(source: string): Saved<T> {
+export function useSaved<T>(source: string | undefined, keepReading = true): Saved<T> {
   const [saved, setSaved] = useState<Saved<T>>({});
 
   useEffect(() => {
+    if (!source) return;
     let last: string | undefined;
     const show = (text: string, ok: boolean) => {
       const read = `${ok} ${text}`;
@@ -36,11 +37,13 @@ export function useSaved<T>(source: string): Saved<T> {
         const response = await fetch(source);
         const text = (await response.text()).trim();
         if (!left()) show(text, response.ok);
+        return response.ok && !keepReading;
       } catch {
         if (!left()) show(STOPPED, false);
+        return false;
       }
     });
-  }, [source]);
+  }, [source, keepReading]);
 
   return saved;
 }

@@ -8,6 +8,7 @@ afterEach(() => {
   history.replaceState(null, '', '/');
 });
 
+Element.prototype.scrollIntoView ??= () => {};
 vi.stubGlobal('matchMedia', (query: string) => ({
   matches: false,
   media: query,

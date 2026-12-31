@@ -1,7 +1,6 @@
 import { Stack, Text } from '@mantine/core';
 import { useId, type ReactNode } from 'react';
 import { Resume } from '../actions/Resume';
-import { Conversation } from '../conversation/Conversation';
 import { StateBadge } from '../shell/Badges';
 import { PageLink } from '../shell/PageLink';
 import { DateOf } from './RunList';
@@ -189,11 +188,10 @@ type Props = {
   folder: string;
   listed?: Run[];
   back: { href: string; onOpen: () => void };
-  selected?: string;
   onSelect: (session: string) => void;
 };
 
-export function RunPage({ folder, listed: found, back, selected, onSelect }: Props) {
+export function RunPage({ folder, listed: found, back, onSelect }: Props) {
   const { data, problem } = useSaved<Status>(`${folder}/status.json`);
   const run = found?.length === 1 ? found[0] : undefined;
   return (
@@ -211,14 +209,7 @@ export function RunPage({ folder, listed: found, back, selected, onSelect }: Pro
         </div>
       )}
       {!data && !problem && <Text role="status">Reading the run…</Text>}
-      {data && <RunSessions source={`${folder}/sessions.json`} selected={selected} onSelect={onSelect} />}
-      {data && selected && (
-        <Conversation
-          key={selected}
-          session={selected}
-          source={`${folder}/sessions/${encodeURIComponent(selected)}`}
-        />
-      )}
+      {data && <RunSessions source={`${folder}/sessions.json`} onSelect={onSelect} />}
       {data && <Details status={data} />}
     </Stack>
   );
