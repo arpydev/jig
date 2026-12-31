@@ -1,7 +1,7 @@
 .conversation {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--mantine-spacing-sm);
+  gap: var(--mantine-spacing-md);
 }
 
 .name {
@@ -15,27 +15,54 @@
 .message,
 .call {
   min-width: 0;
+}
+
+.call {
   background: var(--jig-panel);
   border: 1px solid var(--jig-line);
   border-radius: var(--mantine-radius-sm);
 }
 
-.message {
-  padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+.mine {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+/* The border shows the bubble where forced colours drop its background. */
+.mine .markdown {
+  max-width: min(85%, 40rem);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  background: var(--jig-selected);
+  border: 1px solid transparent;
+  border-radius: 1rem;
 }
 
 .author {
   margin: 0;
-  font-size: var(--mantine-font-size-sm);
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
 }
 
 .time {
   font-weight: 400;
-  color: var(--jig-accent);
+  color: inherit;
 }
 
 .markdown {
   overflow-wrap: anywhere;
+}
+
+.markdown > :first-child {
+  margin-top: 0.25rem;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.mine .markdown > :first-child {
+  margin-top: 0;
 }
 
 .markdown h4 {

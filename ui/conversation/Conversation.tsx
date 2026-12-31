@@ -7,6 +7,8 @@ import { useLive } from './useLive';
 import { usePlace } from './usePlace';
 import classes from './Conversation.module.css';
 
+const UNLABELLED = new Set(['developer', 'agent']);
+
 const AUTHORS: Record<string, string> = { developer: 'Developer', agent: 'Agent', session: 'Another session' };
 
 const SPOKEN = 200;
@@ -16,12 +18,18 @@ const authorOf = ({ author }: Message) => AUTHORS[author ?? ''] ?? 'Author not r
 const when = (time: string) => time.slice(0, 16).replace('T', ' ');
 
 const Said = memo(function Said({ message }: { message: Message }) {
-  const { id, time, text } = message;
+  const { id, time, text, author = '' } = message;
   const name = useId();
+  const said = authorOf(message);
   return (
-    <article id={id} tabIndex={-1} className={classes.message} aria-labelledby={name}>
+    <article
+      id={id}
+      tabIndex={-1}
+      className={author === 'developer' ? `${classes.message} ${classes.mine}` : classes.message}
+      aria-labelledby={name}
+    >
       <h3 id={name} className={classes.author}>
-        {authorOf(message)}{' '}
+        {UNLABELLED.has(author) ? <VisuallyHidden component="span">{said}</VisuallyHidden> : said}{' '}
         <a href={`#${id}`} className={classes.time}>
           {when(time)}
         </a>
