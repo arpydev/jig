@@ -99,6 +99,7 @@ impl Launcher {
         launch.ask.mode = Mode::Background;
         launch.ask.auto = turn.ask.auto;
         launch.ask.phase.clone_from(&turn.ask.phase);
+        launch.turn.get_or_insert(0);
         launch.result = None;
         let command = host.resume(&launch, &session, None);
         launch.session = Some(session);
@@ -139,6 +140,7 @@ impl Launcher {
             Event::Finished(result) => {
                 launch.result = Some(result.clone());
                 launch.said = None;
+                launch.turn = launch.turn.map(|turn| turn + 1);
                 self.records.save(&launch)?;
                 return Ok(result);
             }

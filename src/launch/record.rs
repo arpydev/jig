@@ -42,6 +42,7 @@ pub struct Launch {
     pub process: Option<Process>,
     pub result: Option<String>,
     pub said: Option<String>,
+    pub turn: Option<u64>,
     pub turn_ended: Option<PathBuf>,
 }
 
@@ -93,6 +94,7 @@ impl Launch {
             process: None,
             result: None,
             said: None,
+            turn: Some(0),
             turn_ended: None,
         })
     }
@@ -138,6 +140,7 @@ impl Launch {
             "model": self.ask.model,
             "phase": self.ask.phase,
             "said": self.said,
+            "turn": self.turn,
         })
     }
 
@@ -169,6 +172,7 @@ impl Launch {
                 }),
             result: text(&value["result"]),
             said: text(&value["said"]),
+            turn: value["turn"].as_u64(),
             turn_ended: None,
         })
     }
