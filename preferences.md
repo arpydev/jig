@@ -8,7 +8,7 @@ When reporting to the developer in chat (findings, status, recaps, answers), be 
 
 ## Confirm before writing outside the conversation
 
-"Create", "post", "raise" or "send" often means "draft it for me": draft the content in chat, show it, and ask whether to create or post it. The outbound-guard hook asks for the yes.
+"Create", "post", "raise" or "send" often means "draft it for me": draft the content in chat, show it, and ask whether to create or post it. The outbound-guard hook asks for the yes. A yes to a fix is not a yes to push it. Name the push in the question, so one answer covers both.
 
 ## Plans the developer can read at a glance
 
