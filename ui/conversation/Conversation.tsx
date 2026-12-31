@@ -61,7 +61,7 @@ function Announced({ fresh }: { fresh: SavedEvent[] }) {
   );
 }
 
-type Props = { source: string; name: string; children?: ReactNode };
+type Props = { source: string; name: string; children?: (events: SavedEvent[]) => ReactNode };
 
 export function Conversation({ source, name, children }: Props) {
   const { events, fresh, problem } = useLive(source);
@@ -88,7 +88,7 @@ export function Conversation({ source, name, children }: Props) {
       <div ref={end} />
       {events && problem && <Text role="alert">Showing what was last read. {problem}</Text>}
       <div ref={footer} className={classes.footer}>
-        {children}
+        {children?.(events ?? [])}
       </div>
     </section>
   );
