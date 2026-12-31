@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -82,14 +82,17 @@ const tabTo = async (keys: ReturnType<typeof user>, control: () => HTMLElement) 
 };
 
 describe('replying by keyboard', () => {
-  it('is reached by tabbing, sends on Ctrl+Enter only, and keeps focus while the words are on their way', async () => {
+  it('is reached by tabbing, sends on Enter but not Shift+Enter, and keeps focus while the words are on their way', async () => {
     open();
     const keys = user();
     const text = await field();
     await tabTo(keys, () => text);
-    await keys.keyboard('why that{Enter}way?');
+    expect(document.getElementById(text.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'Enter sends, Shift+Enter adds a line',
+    );
+    await keys.keyboard('why that{Shift>}{Enter}{/Shift}way?');
     expect(sent).toEqual([]);
-    await keys.keyboard('{Control>}{Enter}{/Control}');
+    await keys.keyboard('{Enter}');
     expect(sent).toEqual([
       { headers: { 'Jig-Action-Key': KEY }, body: { words: 'why that\nway?', launch: 'launch-1', turn: 1 } },
     ]);
@@ -131,11 +134,29 @@ describe('replying by keyboard', () => {
     expect(document.activeElement).toBe(text);
   });
 
-  it('sends nothing when there are only spaces', async () => {
+  it.each(['Control', 'Meta'])('still sends on %s+Enter', async (modifier) => {
     open();
-    const keys = user();
-    await keys.type(await field(), '   {Control>}{Enter}{/Control}');
+    await user().type(await field(), `go on{${modifier}>}{Enter}{/${modifier}}`);
+    expect(sent.map(({ body }) => body)).toMatchObject([{ words: 'go on' }]);
+  });
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    'leaves an Enter that belongs to an input method alone (%o)',
+    async (composing) => {
+      open();
+      const text = await field();
+      await user().type(text, 'にほん');
+      expect(fireEvent.keyDown(text, { key: 'Enter', ...composing })).toBe(true);
+      expect(sent).toEqual([]);
+    },
+  );
+
+  it('sends nothing, and adds no line, when there are only spaces', async () => {
+    open();
+    const text = await field();
+    await user().type(text, '   {Enter}');
     expect(sent).toEqual([]);
+    expect(text.value).toBe('   ');
   });
 });
 

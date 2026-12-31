@@ -70,7 +70,9 @@ export function ReplyBox({ folder, session, name, hrefOf, onOpen }: Props) {
     void send(words, id);
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
+    const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+    const newLine = event.shiftKey && !event.ctrlKey && !event.metaKey;
+    if (event.key !== 'Enter' || composing || newLine) return;
     event.preventDefault();
     void sendDraft();
   };
@@ -107,7 +109,7 @@ export function ReplyBox({ folder, session, name, hrefOf, onOpen }: Props) {
             id={id}
             ref={field}
             label={`${box.takes === 'reply' ? 'Reply to' : 'Interject in'} ${name}`}
-            description="Ctrl+Enter sends"
+            description="Enter sends, Shift+Enter adds a line"
             autosize
             minRows={2}
             maxRows={10}
