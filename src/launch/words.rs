@@ -2,7 +2,7 @@ use super::record::Records;
 use super::{Launch, Launcher};
 use serde_json::{json, Value};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const VERSION: u64 = 1;
 
@@ -105,6 +105,11 @@ impl Records {
             .filter(|message| message.launch == launch)
             .collect()
     }
+}
+
+pub fn given(run_data: &Path, id: &str) -> Option<Message> {
+    let message = Records::new(run_data).message(id).ok()?;
+    matches!(message.delivery, Delivery::PassedIn | Delivery::Read).then_some(message)
 }
 
 impl Launcher {

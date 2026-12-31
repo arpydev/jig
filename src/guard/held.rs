@@ -1,11 +1,13 @@
 use super::{log, marker, Fault, Request};
-use crate::launch::wrote_brief;
+use crate::launch::{given, wrote_brief, Message};
 use crate::policy::{self, Lifting};
+use crate::repo::Settings;
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::Path;
 
 const FIELD: &str = "unconfirmed";
+const RECEIPTS: &str = "receipts";
 const MOST: usize = 5;
 const UNSURE: &str =
     "Jig: the words that lift a guard weren't taken, as jig couldn't confirm you typed them.";
@@ -178,10 +180,51 @@ fn add(request: &Request, marker: &mut Map<String, Value>, said: &Lifting) {
     keep(marker, held);
 }
 
+fn is_the_prompt_of(message: &Message, prompt: &str) -> bool {
+    let launch = format!("Jig launch {}\n", message.launch);
+    let words = format!("\n\n{}", message.answer());
+    prompt.starts_with(&launch) && prompt.ends_with(words.trim_end())
+}
+
+fn redeemed(
+    request: &Request,
+    marker: &Map<String, Value>,
+    prompt: &str,
+) -> Option<(Value, Message)> {
+    let receipts = marker.get(RECEIPTS)?.as_array()?;
+    if receipts.is_empty() {
+        return None;
+    }
+    let run_data = Settings::load(&request.folder).ok()?.run_data().ok()?;
+    receipts.iter().find_map(|receipt| {
+        let message = given(&run_data, receipt["id"].as_str()?)?;
+        let same = receipt["words"] == message.words && is_the_prompt_of(&message, prompt);
+        same.then(|| (receipt.clone(), message))
+    })
+}
+
+fn redeem(request: &Request, session: &str, prompt: &str) -> Result<(), Fault> {
+    let prompt = prompt.trim();
+    let Some((receipt, message)) = redeemed(request, &marker::saved(session), prompt) else {
+        return Ok(());
+    };
+    marker::update(session, |marker| {
+        let Some(receipts) = marker.get_mut(RECEIPTS).and_then(Value::as_array_mut) else {
+            return;
+        };
+        let Some(at) = receipts.iter().position(|kept| *kept == receipt) else {
+            return;
+        };
+        receipts.remove(at);
+        release(marker, &policy::lifting(&message.words));
+    })
+}
+
 pub fn hold(request: &Request, session: &str) -> Result<Option<&'static str>, Fault> {
     let prompt = request.event["prompt"].as_str().unwrap_or_default();
     let own = (request.host.own)(prompt);
     if wrote_brief(own.trim_start()) {
+        redeem(request, session, &own)?;
         return Ok(None);
     }
     let said = policy::lifting(&own);

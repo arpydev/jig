@@ -17,7 +17,7 @@ pub use command::{run, ABOUT, ARGS};
 pub use event::{Action, Event};
 pub use options::parse;
 pub use record::{wrote_brief, Launch};
-pub use words::{Delivery, Message};
+pub use words::{given, Delivery, Message};
 
 use crate::cli::{Failure, Outcome};
 use crate::events;

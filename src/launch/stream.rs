@@ -85,11 +85,14 @@ impl Launcher {
         for message in self.sent_to(launch) {
             let text = format!("{}\n\n{}", launch.marker(), message.answer());
             let line = host.input_line(launch, &text);
-            if !line.is_some_and(|line| write(input, &line)) {
+            let Some(line) = line else {
                 break;
-            }
+            };
             self.pass_in(&message.id)?;
             talk.unread.push((message.id, text));
+            if !write(input, &line) {
+                break;
+            }
         }
         Ok(())
     }
