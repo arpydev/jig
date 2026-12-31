@@ -74,6 +74,14 @@ _Avoid_: metrics, telemetry
 A point in a run that waits for the developer's yes unless the autonomy level passes it. While a ticket run waits at one, its state says which phase would start, and whether the yes has been given.
 _Avoid_: gate (the ledger's answer, go or wait, except in the command `jig gate`, which says whether a checkpoint waits), approval step
 
+**Reply**
+Words the developer sends to a session that has ended its turn and waits for them. It starts the next turn, and is never a yes to a checkpoint.
+_Avoid_: answer (the general word), message (a saved event)
+
+**Interjection**
+Words the developer sends to a session while it works. The session reads them in the same turn, or straight after it.
+_Avoid_: interrupt (nothing is stopped), reply
+
 **Brief**
 What a stage's session starts from, built by the driver from the run's saved state: the agreed criteria, the plan, what is done, the sections the stage needs, and the model's handoff of decisions and open questions.
 _Avoid_: prompt, context dump
