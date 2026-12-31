@@ -7,9 +7,14 @@ use crate::transition::HostRules;
 use crate::workflow::implement::{takes, Question, Takes, MOVED};
 use serde_json::{json, Value};
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 const BUSY: &str =
     "a Resume or a reply is running, so these words weren't sent: send them once it ends";
+const NOT_WAITING: &str = "those words are no longer waiting to be sent again";
+const NOT_READ: &str = "not read";
+
+static SENDING: Mutex<()> = Mutex::new(());
 
 pub struct Words<'a> {
     pub roster: &'static Hosts,
@@ -47,7 +52,7 @@ fn shown(message: &Message, working: bool) -> Option<Value> {
     let state = match message.delivery {
         Delivery::Answered | Delivery::Read => return None,
         Delivery::Sent | Delivery::PassedIn if working => "on its way",
-        _ => "not read",
+        _ => NOT_READ,
     };
     Some(json!({"id": message.id, "words": message.words, "state": state}))
 }
@@ -109,11 +114,29 @@ impl Words<'_> {
         Ok((question, reply))
     }
 
+    fn still_unread(&self, launcher: &Launcher, id: &str) -> Result<(), String> {
+        let starting = self.actions.running(self.run);
+        let unread = launcher
+            .words_of(self.run)
+            .iter()
+            .any(|(message, working)| {
+                let state = shown(message, *working || starting);
+                message.id == id && state.is_some_and(|state| state["state"] == NOT_READ)
+            });
+        unread.then_some(()).ok_or_else(|| NOT_WAITING.to_string())
+    }
+
     fn pass_on(&self, sent: &Sent) -> Result<(), String> {
+        let _one_at_a_time = SENDING.lock().unwrap_or_else(PoisonError::into_inner);
         let (question, reply) = self.asked(sent)?;
         let launcher = self.launcher()?;
-        let message = launcher.write_words(&question.launch, question.turn, &sent.words)?;
-        guard::receipt(&question.session, &message)?;
+        if let Some(old) = &sent.replaces {
+            self.still_unread(&launcher, old)?;
+        }
+        let message =
+            launcher.write_words(&question.launch, question.turn, &sent.words, |message| {
+                guard::receipt(&question.session, message)
+            })?;
         if reply
             && !self
                 .actions

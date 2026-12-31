@@ -11,7 +11,10 @@ struct Talk {
     unread: Vec<(String, String)>,
     report: Vec<String>,
     last: Option<Event>,
+    later_turn_open: bool,
 }
+
+const LATER_TURN_LOST: &str = "The turn that read your later words ended with no result";
 
 fn write(input: &mut ChildStdin, line: &str) -> bool {
     writeln!(input, "{line}")
@@ -48,12 +51,18 @@ impl Launcher {
             unread: Vec::new(),
             report: Vec::new(),
             last: None,
+            later_turn_open: false,
         };
         self.listen(host, &lines, launch, &mut talk)?;
         for (id, _) in &talk.unread {
             self.miss(id)?;
         }
-        Ok(talk.last)
+        Ok(match talk.last {
+            Some(Event::Finished(report)) if talk.later_turn_open => {
+                Some(Event::Finished(format!("{report}\n\n{LATER_TURN_LOST}.")))
+            }
+            last => last,
+        })
     }
 
     fn listen(
@@ -112,14 +121,21 @@ impl Launcher {
             Event::Heard(text) => self.heard(talk, &text)?,
             Event::Finished(result) => {
                 talk.report.push(result);
+                talk.later_turn_open = false;
                 talk.last = Some(Event::Finished(talk.report.join("\n\n")));
                 self.pass_new(host, launch, talk)?;
                 if talk.unread.is_empty() {
                     talk.input = None;
                 }
             }
-            Event::Failed(_) => {
-                talk.last = Some(event);
+            Event::Failed(reason) => {
+                talk.later_turn_open = false;
+                talk.last = Some(match talk.last.take() {
+                    Some(Event::Finished(report)) => {
+                        Event::Finished(format!("{report}\n\n{LATER_TURN_LOST}: {reason}"))
+                    }
+                    _ => Event::Failed(reason),
+                });
                 talk.input = None;
             }
             _ => {}
@@ -132,10 +148,7 @@ impl Launcher {
             return Ok(());
         };
         let (id, _) = talk.unread.remove(at);
-        let starts_another_turn = matches!(talk.last, Some(Event::Finished(_)));
-        if starts_another_turn {
-            talk.last = None;
-        }
+        talk.later_turn_open |= matches!(talk.last, Some(Event::Finished(_)));
         self.read(&id)
     }
 }

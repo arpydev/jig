@@ -3,7 +3,9 @@
 Installed as `claude` or `codex`, it logs each call, saves a session where the real host does, and in
 unattended mode replays a stream recorded from that host (tests/fixtures/hosts). FAKE_* variables change it:
 FAKE_LATE and FAKE_DEAF say when words
-streamed in are read (see `talk`), FAKE_STREAM names the recording, FAKE_UNSAVED saves no session, FAKE_HANG waits after saving, FAKE_HOLD
+streamed in are read, FAKE_DROP leaves once they
+are read with no result for them, FAKE_STAY names a file
+to wait for between reading them and the result, FAKE_FAIL makes a later turn report a failure (see `talk`), FAKE_STREAM names the recording, FAKE_UNSAVED saves no session, FAKE_HANG waits after saving, FAKE_HOLD
 names a file it waits for, FAKE_CUT stops
 before the result, FAKE_SILENT prints nothing, FAKE_EXIT sets the exit code, FAKE_LOCKS names a launches folder
 it makes read-only before printing, then waits. FAKE_TICKET has fake_ticket.py work the ticket in it."""
@@ -116,8 +118,9 @@ def replay(text):
 
 
 def answer_to(session):
-    return json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "LATE ANSWER",
-                       "session_id": session})
+    failed = "FAKE_FAIL" in os.environ
+    return json.dumps({"type": "result", "subtype": "error" if failed else "success", "is_error": failed,
+                       "result": "LATE ANSWER", "session_id": session})
 
 
 def talk(lines, words, session):
@@ -127,12 +130,18 @@ def talk(lines, words, session):
     if "FAKE_DEAF" in os.environ:
         return print("\n".join(lines), flush=True)
     early = words.ready()
+    cut = "FAKE_DROP" in os.environ
+    result = next((i for i, line in enumerate(lines) if '"type":"result"' in line), len(lines))
     if not late:
-        result = next((i for i, line in enumerate(lines) if '"type":"result"' in line), len(lines))
-        lines = lines[:result] + [replay(text) for text in early] + lines[result:]
+        print("\n".join(lines[:result] + [replay(text) for text in early]), flush=True)
+        while "FAKE_STAY" in os.environ and not os.path.exists(os.environ["FAKE_STAY"]):
+            time.sleep(0.05)
+        lines = [] if cut else lines[result:]
     print("\n".join(lines), flush=True)
     for text in early if late else []:
-        print("\n".join([replay(text), answer_to(session)]), flush=True)
+        print("\n".join([replay(text)] + ([] if cut else [answer_to(session)])), flush=True)
+    if cut:
+        return
     for text in words.rest():
         print("\n".join([replay(text), answer_to(session)]), flush=True)
 

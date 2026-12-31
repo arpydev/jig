@@ -135,6 +135,19 @@ describe('what became of the words', () => {
     expect(state()).toBe('Read');
   });
 
+  it('says words were read when the session had them before the next look', async () => {
+    box = takes({ takes: 'interject' });
+    answer = () => json({ ...box, messages: [message('on its way')] });
+    open();
+    const keys = user();
+    const text = await field(/^Interject in /);
+    await later();
+    await keys.type(text, 'why that way?{Control>}{Enter}{/Control}');
+    await later();
+    expect(state()).toBe('Read');
+    expect(screen.queryByRole('list', { name: 'Words sent' })).toBeNull();
+  });
+
   it('keeps words that were not read, and sends them again only when asked', async () => {
     box = takes({ messages: [message('not read')] });
     answer = () => {

@@ -27,16 +27,17 @@ export function useWords(folder: string) {
   const [sending, setSending] = useState(false);
   const busy = useRef(false);
   const sends = useRef(0);
+  const polled = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    let last: string | undefined;
+    polled.current = undefined;
     return repeat(async (left) => {
       const before = sends.current;
       try {
         const response = await fetch(`${folder}/words.json`);
         const text = (await response.text()).trim();
-        if (left() || busy.current || before !== sends.current || text === last) return;
-        last = text;
+        if (left() || busy.current || before !== sends.current || text === polled.current) return;
+        polled.current = text;
         if (!response.ok) setSaved((now) => ({ ...now, problem: text }));
         else {
           const box: Box = JSON.parse(text);
@@ -44,7 +45,7 @@ export function useWords(folder: string) {
         }
       } catch {
         if (left()) return;
-        last = undefined;
+        polled.current = undefined;
         setSaved((now) => ({ ...now, problem: STOPPED }));
       }
     });
@@ -61,6 +62,7 @@ export function useWords(folder: string) {
       if (!response.ok) setRefused(text);
       else {
         const box: Box = JSON.parse(text);
+        polled.current = undefined;
         setSaved((now) => ({ ...after(now, box), read: false }));
       }
       return response.ok;

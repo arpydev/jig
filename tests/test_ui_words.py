@@ -99,8 +99,36 @@ class Box(Sending):
         self.ended()
         self.assertEqual((self.shown(), len(self.calls())), ([], calls + 1))
 
+    def test_an_interjection_clears_once_read_while_the_turn_still_runs(self):
+        stay = os.path.join(self.tmp, "stay")
+        self.addCleanup(write, stay, "")
+        go_on = self.held(FAKE_STAY=stay)
+        calls = len(self.calls())
+        self.sent("why that way?")
+        self.called(calls + 1)
+        self.sent("use the other name")
+        time.sleep(0.5)
+        go_on()
+        self.wait_for(lambda: [words for words, _ in self.shown()] == ["why that way?"])
+        self.assertEqual(self.box()["takes"], "interject")
+        write(stay, "")
+        self.ended()
+
 
 class Kept(Sending):
+    def test_words_are_sent_again_once_and_only_if_they_were_not_read(self):
+        go_on = self.held()
+        calls = len(self.calls())
+        on_its_way = self.sent("why that way?")["messages"][0]["id"]
+        self.called(calls + 1)
+        lost = self.message("lost", state="missed")
+        self.assertEqual(self.send("again", replaces=on_its_way)[0], 409)
+        self.assertEqual(self.send("lost", replaces=lost)[0], 200)
+        self.assertEqual(self.send("lost", replaces=lost)[0], 409)
+        self.assertEqual(sorted(words for words, _ in self.shown()), ["lost", "why that way?"])
+        go_on()
+        self.ended()
+
     def test_words_of_a_cut_off_turn_stay_over_a_restart_until_sent_again(self):
         self.start(FAKE_CUT="1")
         calls = len(self.calls())
@@ -167,6 +195,21 @@ class Guards(Sending):
         self.called(calls + 1)
         self.submit(self.calls()[-1]["prompt"])
         self.assertEqual(self.lifted(), (True, []))
+        go_on()
+        self.ended()
+
+    def test_words_whose_receipt_cant_be_saved_are_not_passed_on(self):
+        go_on = self.held()
+        calls = len(self.calls())
+        self.sent("why that way?")
+        self.called(calls + 1)
+        folder = os.path.dirname(self.marker_file())
+        os.makedirs(folder, exist_ok=True)
+        os.chmod(folder, 0o500)
+        self.addCleanup(os.chmod, folder, 0o700)
+        self.assertEqual(self.send("adhoc")[0], 409)
+        self.assertEqual([words for words, _ in self.shown()], ["why that way?"])
+        os.chmod(folder, 0o700)
         go_on()
         self.ended()
 

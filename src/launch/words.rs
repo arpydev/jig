@@ -135,7 +135,13 @@ impl Launcher {
         self.records.message(id)
     }
 
-    pub fn write_words(&self, launch: &str, turn: u64, words: &str) -> Result<Message, String> {
+    pub fn write_words(
+        &self,
+        launch: &str,
+        turn: u64,
+        words: &str,
+        before_it_can_be_read: impl FnOnce(&Message) -> Result<(), String>,
+    ) -> Result<Message, String> {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default();
@@ -146,6 +152,7 @@ impl Launcher {
             words: words.to_string(),
             delivery: Delivery::Sent,
         };
+        before_it_can_be_read(&message)?;
         self.records.keep(&message)?;
         Ok(message)
     }
@@ -199,7 +206,7 @@ impl Launcher {
     }
 
     pub(super) fn leave_behind(&self, launch: &str, but: Option<&str>) -> Result<(), String> {
-        let open = [Delivery::Sent, Delivery::PassedIn, Delivery::Read];
+        let open = [Delivery::Sent, Delivery::PassedIn];
         for mut message in self.records.messages(launch) {
             if open.contains(&message.delivery) && but != Some(message.id.as_str()) {
                 message.moved_to(Delivery::Missed, &self.records)?;
@@ -213,7 +220,7 @@ impl Launcher {
             let was = message.delivery;
             message.delivery = match was {
                 Delivery::PassedIn | Delivery::Read if succeeded => Delivery::Answered,
-                Delivery::Sent | Delivery::PassedIn | Delivery::Read => Delivery::Missed,
+                Delivery::Sent | Delivery::PassedIn => Delivery::Missed,
                 done => done,
             };
             if message.delivery != was {

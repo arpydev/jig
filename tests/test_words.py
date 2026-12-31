@@ -238,6 +238,28 @@ class Interjections(Waiting):
         self.assertIn(report, out)
         self.assertEqual(self.state_of(LATER), "answered")
 
+    def test_words_read_before_a_turn_is_cut_off_are_not_missed(self):
+        process, go_on = self.working(FAKE_DROP="1")
+        self.message("use the other name", LATER)
+        self.wait_for(lambda: self.state_of(LATER) != "sent")
+        go_on()
+        process.communicate(timeout=30)
+        self.assertEqual((process.returncode, self.state_of(), self.state_of(LATER)), (1, "missed", "read"))
+
+    def test_a_late_turn_that_fails_keeps_the_answer_already_given(self):
+        out = self.interject(*self.working(FAKE_DROP="1", FAKE_LATE="1"))
+        report = self.launch()["result"]
+        self.assertIn("later words ended with no result", report)
+        self.assertIn(report, out)
+        self.assertEqual((self.state_of(), self.turn()), ("answered", 2))
+
+    def test_a_late_turn_that_reports_a_failure_keeps_the_answer_already_given(self):
+        out = self.interject(*self.working(FAKE_FAIL="1", FAKE_LATE="1"))
+        report = self.launch()["result"]
+        self.assertIn("later words ended with no result: ", report)
+        self.assertIn(report, out)
+        self.assertEqual((self.state_of(), self.turn()), ("answered", 2))
+
     def test_words_the_session_never_read_are_missed(self):
         self.interject(*self.working(FAKE_DEAF="1"))
         self.assertEqual((self.state_of(), self.state_of(LATER)), ("answered", "missed"))
