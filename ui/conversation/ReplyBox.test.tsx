@@ -164,7 +164,7 @@ describe('what became of the words', () => {
     const keys = user();
     const text = await field();
     await keys.type(text, 'yes{Control>}{Enter}{/Control}');
-    expect(state()).toBe(MOVED);
+    await vi.waitFor(() => expect(state()).toBe(MOVED));
     expect(text.value).toBe('yes');
     box = takes({ question: { launch: 'launch-1', turn: 2 } });
     await later();
