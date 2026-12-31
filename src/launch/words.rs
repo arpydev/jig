@@ -1,4 +1,4 @@
-use super::record::{new_id, Records};
+use super::record::{launch_of, new_id, Records};
 use super::{Launch, Launcher};
 use serde_json::{json, Value};
 use std::fs;
@@ -64,6 +64,12 @@ impl Message {
         format!("My answer:\n{}", self.words)
     }
 
+    pub fn is_the_prompt(&self, prompt: &str) -> bool {
+        let launch = format!("Jig launch {}\n", self.launch);
+        let words = format!("\n\n{}", self.answer());
+        prompt.starts_with(&launch) && prompt.ends_with(words.trim_end())
+    }
+
     fn moved_to(&mut self, delivery: Delivery, records: &Records) -> Result<(), String> {
         self.delivery = delivery;
         records.keep(self)
@@ -116,6 +122,12 @@ impl Records {
 pub fn given(run_data: &Path, id: &str) -> Option<Message> {
     let message = Records::new(run_data).message(id).ok()?;
     matches!(message.delivery, Delivery::PassedIn | Delivery::Read).then_some(message)
+}
+
+pub fn said_on_page(run_data: &Path, prompt: &str) -> Option<String> {
+    let messages = Records::new(run_data).messages(launch_of(prompt)?);
+    let said = messages.into_iter().find(|m| m.is_the_prompt(prompt));
+    said.map(|message| message.words)
 }
 
 impl Launcher {

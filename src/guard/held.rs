@@ -194,12 +194,6 @@ pub fn receipt(session: &str, message: &Message) -> Result<(), String> {
     .map_err(|_| format!("can't write the marker of session {session}"))
 }
 
-fn is_the_prompt_of(message: &Message, prompt: &str) -> bool {
-    let launch = format!("Jig launch {}\n", message.launch);
-    let words = format!("\n\n{}", message.answer());
-    prompt.starts_with(&launch) && prompt.ends_with(words.trim_end())
-}
-
 fn redeemed(
     request: &Request,
     marker: &Map<String, Value>,
@@ -212,7 +206,7 @@ fn redeemed(
     let run_data = Settings::load(&request.folder).ok()?.run_data().ok()?;
     receipts.iter().find_map(|receipt| {
         let message = given(&run_data, receipt["id"].as_str()?)?;
-        let same = receipt["words"] == message.words && is_the_prompt_of(&message, prompt);
+        let same = receipt["words"] == message.words && message.is_the_prompt(prompt);
         same.then(|| (receipt.clone(), message))
     })
 }

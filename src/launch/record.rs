@@ -9,11 +9,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const VERSION: u64 = 1;
 const MARKER: &str = "Jig launch ";
 
+pub(super) fn launch_of(text: &str) -> Option<&str> {
+    let id = text.strip_prefix(MARKER)?.lines().next()?;
+    let known = !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+    known.then_some(id)
+}
+
 pub fn wrote_brief(text: &str) -> bool {
-    let id = text
-        .strip_prefix(MARKER)
-        .and_then(|rest| rest.lines().next());
-    id.is_some_and(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))
+    launch_of(text).is_some()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
