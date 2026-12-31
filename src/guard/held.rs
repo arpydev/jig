@@ -180,6 +180,20 @@ fn add(request: &Request, marker: &mut Map<String, Value>, said: &Lifting) {
     keep(marker, held);
 }
 
+pub fn receipt(session: &str, message: &Message) -> Result<(), String> {
+    if policy::lifting(&message.words) == Lifting::default() {
+        return Ok(());
+    }
+    let receipt = json!({"id": message.id, "words": message.words});
+    marker::update(session, |marker| {
+        let receipts = marker.entry(RECEIPTS).or_insert_with(|| json!([]));
+        if let Some(receipts) = receipts.as_array_mut() {
+            receipts.push(receipt);
+        }
+    })
+    .map_err(|_| format!("can't write the marker of session {session}"))
+}
+
 fn is_the_prompt_of(message: &Message, prompt: &str) -> bool {
     let launch = format!("Jig launch {}\n", message.launch);
     let words = format!("\n\n{}", message.answer());

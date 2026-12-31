@@ -1,16 +1,22 @@
 use super::detached::other_holder;
 use super::texts::How;
 use super::{phase_of, relay, Ticket};
+use crate::launch::Hosts;
 use crate::launch::{Launch, Message, Mode};
 use crate::runs::{self, stage_of, Kind};
+use crate::transition::HostRules;
+use crate::workflow::run::Run;
+use crate::workflow::Workflow;
 use serde_json::Value;
+use std::path::Path;
 
 pub const MOVED: &str =
     "the run has moved on from the question these words answer, so they were not sent";
 
 pub struct Question {
-    launch: String,
-    turn: u64,
+    pub launch: String,
+    pub turn: u64,
+    pub session: String,
 }
 
 impl Question {
@@ -18,6 +24,7 @@ impl Question {
         Question {
             launch: launch.id.clone(),
             turn: launch.turn.unwrap_or(0),
+            session: launch.session_id().to_string(),
         }
     }
 
@@ -35,8 +42,19 @@ pub enum Takes {
     No { why: String, command: String },
 }
 
+pub fn takes(
+    roster: &'static Hosts,
+    rules: &'static HostRules,
+    checkout: &Path,
+    name: &str,
+) -> Result<Takes, String> {
+    let workflow = Workflow::load(roster, checkout, None)?;
+    let run = Run { workflow, name };
+    Ticket { run, rules }.takes()
+}
+
 impl Ticket<'_> {
-    pub fn takes(&self) -> Result<Takes, String> {
+    fn takes(&self) -> Result<Takes, String> {
         let name = self.name();
         let no = |why: String, command: &str| Takes::No {
             why,

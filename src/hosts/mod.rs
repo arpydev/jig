@@ -110,7 +110,7 @@ pub const UI: Command = Command {
     name: "ui",
     args: "",
     about: ui::ABOUT,
-    run: |cwd, args| ui::run(ALL, cwd, args),
+    run: |cwd, args| ui::run(ALL, TICKET, cwd, args),
 };
 
 pub const GUARD: Command = Command {

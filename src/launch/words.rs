@@ -1,8 +1,9 @@
-use super::record::Records;
+use super::record::{new_id, Records};
 use super::{Launch, Launcher};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const VERSION: u64 = 1;
 
@@ -92,7 +93,7 @@ impl Records {
             .map_err(|e| format!("can't save {}: {e}", path.display()))
     }
 
-    fn messages(&self, launch: &str) -> Vec<Message> {
+    fn every_message(&self) -> Vec<Message> {
         let entries = fs::read_dir(self.words()).into_iter().flatten().flatten();
         let ids = entries.filter_map(|entry| {
             let path = entry.path();
@@ -100,10 +101,15 @@ impl Records {
             let id = path.file_stem()?.to_str()?.to_string();
             json.then_some(id)
         });
-        let messages = ids.filter_map(|id| self.message(&id).ok());
+        let mut messages: Vec<Message> = ids.filter_map(|id| self.message(&id).ok()).collect();
+        messages.sort_by(|a, b| a.id.cmp(&b.id));
         messages
-            .filter(|message| message.launch == launch)
-            .collect()
+    }
+
+    fn messages(&self, launch: &str) -> Vec<Message> {
+        let mut messages = self.every_message();
+        messages.retain(|message| message.launch == launch);
+        messages
     }
 }
 
@@ -115,6 +121,37 @@ pub fn given(run_data: &Path, id: &str) -> Option<Message> {
 impl Launcher {
     pub fn message(&self, id: &str) -> Result<Message, String> {
         self.records.message(id)
+    }
+
+    pub fn write_words(&self, launch: &str, turn: u64, words: &str) -> Result<Message, String> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let message = Message {
+            id: format!("{:012x}-{}", now.as_millis(), new_id()?),
+            launch: launch.to_string(),
+            turn,
+            words: words.to_string(),
+            delivery: Delivery::Sent,
+        };
+        self.records.keep(&message)?;
+        Ok(message)
+    }
+
+    pub fn words_of(&self, run: &str) -> Vec<(Message, bool)> {
+        let messages = self.records.every_message().into_iter();
+        let in_run = messages.filter_map(|message| {
+            let launch = self.records.load(&message.launch).ok()?;
+            let working = self.busy(&launch).is_some();
+            (launch.ask.run.as_deref() == Some(run)).then_some((message, working))
+        });
+        in_run.collect()
+    }
+
+    pub fn forget_words(&self, id: &str) -> Result<(), String> {
+        let message = self.records.message(id)?;
+        let path = self.records.words().join(format!("{}.json", message.id));
+        fs::remove_file(&path).map_err(|e| format!("can't remove {}: {e}", path.display()))
     }
 
     pub fn pass_in(&self, id: &str) -> Result<(), String> {

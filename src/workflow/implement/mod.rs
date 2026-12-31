@@ -4,6 +4,8 @@ mod relay;
 mod texts;
 mod words;
 
+pub use words::{takes, Question, Takes, MOVED};
+
 use super::retro::check_transcripts;
 use super::run::{finished, names, Run};
 use super::Workflow;

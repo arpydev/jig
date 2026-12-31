@@ -46,7 +46,7 @@ pub struct Launch {
     pub turn_ended: Option<PathBuf>,
 }
 
-fn new_id() -> Result<String, String> {
+pub(super) fn new_id() -> Result<String, String> {
     let mut bytes = [0u8; 16];
     File::open("/dev/urandom")
         .and_then(|mut f| f.read_exact(&mut bytes))
