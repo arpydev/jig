@@ -123,6 +123,15 @@ def answer_to(session):
                        "result": "LATE ANSWER", "session_id": session})
 
 
+def wait_for_file(name):
+    """Wait for the file a FAKE_* variable names, or leave once its folder is gone: the test has ended."""
+    path = os.environ.get(name)
+    while path and not os.path.exists(path):
+        if not os.path.isdir(os.path.dirname(path)):
+            sys.exit(1)
+        time.sleep(0.02)
+
+
 def talk(lines, words, session):
     """Print a streamed turn. Words already in are read mid-turn, or with FAKE_LATE after the result, in a turn of
     their own; FAKE_DEAF leaves without reading them."""
@@ -134,8 +143,7 @@ def talk(lines, words, session):
     result = next((i for i, line in enumerate(lines) if '"type":"result"' in line), len(lines))
     if not late:
         print("\n".join(lines[:result] + [replay(text) for text in early]), flush=True)
-        while "FAKE_STAY" in os.environ and not os.path.exists(os.environ["FAKE_STAY"]):
-            time.sleep(0.05)
+        wait_for_file("FAKE_STAY")
         lines = [] if cut else lines[result:]
     print("\n".join(lines), flush=True)
     for text in early if late else []:
@@ -160,8 +168,7 @@ def host_main():
         f.write(json.dumps(call) + "\n")
     if "FAKE_HANG" in os.environ:
         time.sleep(60)
-    while "FAKE_HOLD" in os.environ and not os.path.exists(os.environ["FAKE_HOLD"]):
-        time.sleep(0.02)
+    wait_for_file("FAKE_HOLD")
     said = fake_ticket.turn(host, args, prompt, session, headless) if "FAKE_TICKET" in os.environ else None
     if headless:
         stream = recorded(host, os.environ.get("FAKE_STREAM", "command"))
