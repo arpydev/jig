@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,6 +26,7 @@ const takes = (change: object = {}) => ({
 const message = (state: Message['state'], words = 'why that way?', id = 'm1') => ({ id, words, state });
 
 let box: ReturnType<typeof takes>;
+let said: object[];
 let answer: (body: { words: string }) => Response;
 let sent: { headers: unknown; body: object }[];
 
@@ -34,6 +35,7 @@ const json = (body: object) => new Response(JSON.stringify(body), { status: 200 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   box = takes();
+  said = [];
   sent = [];
   answer = ({ words }) => {
     box = { ...box, messages: [message('on its way', words)] };
@@ -51,7 +53,7 @@ beforeEach(() => {
       'runs.json': { runs: [run('42', { state: 'waiting' })] },
       'runs/42/status.json': ticketStatus(),
       'runs/42/sessions.json': { sessions: [saved(GRILL, { phases: ['grill'] }), saved(BUILD, { phases: ['build'] })] },
-      [`runs/42/sessions/${BUILD}.json`]: { session: BUILD, after: null, events: [] },
+      [`runs/42/sessions/${BUILD}.json`]: { session: BUILD, after: null, events: said },
       [`runs/42/sessions/${GRILL}.json`]: { session: GRILL, after: null, events: [] },
       'runs/42/words.json': box,
     };
@@ -82,14 +84,17 @@ const tabTo = async (keys: ReturnType<typeof user>, control: () => HTMLElement) 
 };
 
 describe('replying by keyboard', () => {
-  it('is reached by tabbing, sends on Ctrl+Enter only, and keeps focus while the words are on their way', async () => {
+  it('is reached by tabbing, sends on Enter but not Shift+Enter, and keeps focus while the words are on their way', async () => {
     open();
     const keys = user();
     const text = await field();
     await tabTo(keys, () => text);
-    await keys.keyboard('why that{Enter}way?');
+    expect(document.getElementById(text.getAttribute('aria-describedby')!)?.textContent).toBe(
+      'Enter sends, Shift+Enter adds a line',
+    );
+    await keys.keyboard('why that{Shift>}{Enter}{/Shift}way?');
     expect(sent).toEqual([]);
-    await keys.keyboard('{Control>}{Enter}{/Control}');
+    await keys.keyboard('{Enter}');
     expect(sent).toEqual([
       { headers: { 'Jig-Action-Key': KEY }, body: { words: 'why that\nway?', launch: 'launch-1', turn: 1 } },
     ]);
@@ -131,11 +136,29 @@ describe('replying by keyboard', () => {
     expect(document.activeElement).toBe(text);
   });
 
-  it('sends nothing when there are only spaces', async () => {
+  it.each(['Control', 'Meta'])('still sends on %s+Enter', async (modifier) => {
     open();
-    const keys = user();
-    await keys.type(await field(), '   {Control>}{Enter}{/Control}');
+    await user().type(await field(), `go on{${modifier}>}{Enter}{/${modifier}}`);
+    expect(sent.map(({ body }) => body)).toMatchObject([{ words: 'go on' }]);
+  });
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    'leaves an Enter that belongs to an input method alone (%o)',
+    async (composing) => {
+      open();
+      const text = await field();
+      await user().type(text, 'にほん');
+      expect(fireEvent.keyDown(text, { key: 'Enter', ...composing })).toBe(true);
+      expect(sent).toEqual([]);
+    },
+  );
+
+  it('sends nothing, and adds no line, when there are only spaces', async () => {
+    open();
+    const text = await field();
+    await user().type(text, '   {Enter}');
     expect(sent).toEqual([]);
+    expect(text.value).toBe('   ');
   });
 });
 
@@ -164,6 +187,38 @@ describe('what became of the words', () => {
     await later();
     expect(state()).toBe('Read');
     expect(screen.queryByRole('list', { name: 'Words sent' })).toBeNull();
+  });
+
+  const sentAt = (time: string, tail: string) => `${Date.parse(time).toString(16).padStart(12, '0')}-${tail}`;
+  const heard = (time: string) => ({
+    id: time,
+    time,
+    event: 'message',
+    text: 'why that way?',
+    author: 'developer',
+  });
+  const SENT = '2026-12-31T10:00:00Z';
+  const copies = () =>
+    within(screen.queryByRole('list', { name: 'Words sent' }) ?? document.createElement('ul')).queryAllByRole(
+      'listitem',
+    ).length;
+
+  it.each([
+    ['hides the copy once the conversation shows the words', 'on its way', ['2026-12-31T10:00:01Z'], 1, 0],
+    ['keeps the copy when only an earlier message said the same', 'on its way', ['2026-12-31T09:59:00Z'], 1, 1],
+    ['hides one copy for each time the words are shown', 'on its way', ['2026-12-31T10:00:01Z'], 2, 1],
+    ['keeps words that were not read, though the conversation shows them', 'not read', ['2026-12-31T10:00:01Z'], 1, 1],
+  ] as const)('%s', async (_, how, times, sends, left) => {
+    said = times.map(heard);
+    box = takes({
+      messages: Array.from({ length: sends }, (_, n) => message(how, 'why that way?', sentAt(SENT, `${n}`))),
+    });
+    open();
+    await field();
+    await later();
+    expect(screen.getAllByRole('article')).toHaveLength(times.length);
+    expect(copies()).toBe(left);
+    expect(state()).toBe(how === 'not read' ? 'Not read' : 'On its way');
   });
 
   it('keeps words that were not read, and sends them again only when asked', async () => {

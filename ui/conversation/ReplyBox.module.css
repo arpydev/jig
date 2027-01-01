@@ -7,6 +7,7 @@
 .messages {
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: var(--mantine-spacing-xs);
   margin: 0;
   padding: 0;
@@ -14,9 +15,11 @@
 }
 
 .sent {
-  padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+  max-width: min(85%, 40rem);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
+  background: var(--jig-selected);
   border: 1px dashed var(--jig-field-line);
-  border-radius: var(--mantine-radius-sm);
+  border-radius: 1rem;
 }
 
 .words {
@@ -36,6 +39,11 @@
 
 .send {
   align-self: flex-start;
+}
+
+.send:not([data-disabled]) {
+  color: var(--jig-on-accent);
+  background: var(--jig-accent);
 }
 
 .link {

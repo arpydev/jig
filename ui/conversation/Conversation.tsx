@@ -4,8 +4,11 @@ import { entries, type Entry, type Message, type SavedEvent } from './events';
 import { Markdown } from './Markdown';
 import { ToolCall } from './ToolCall';
 import { useLive } from './useLive';
+import { usePinned } from './usePinned';
 import { usePlace } from './usePlace';
 import classes from './Conversation.module.css';
+
+const UNLABELLED = new Set(['developer', 'agent']);
 
 const AUTHORS: Record<string, string> = { developer: 'Developer', agent: 'Agent', session: 'Another session' };
 
@@ -16,12 +19,18 @@ const authorOf = ({ author }: Message) => AUTHORS[author ?? ''] ?? 'Author not r
 const when = (time: string) => time.slice(0, 16).replace('T', ' ');
 
 const Said = memo(function Said({ message }: { message: Message }) {
-  const { id, time, text } = message;
+  const { id, time, text, author = '' } = message;
   const name = useId();
+  const said = authorOf(message);
   return (
-    <article id={id} tabIndex={-1} className={classes.message} aria-labelledby={name}>
+    <article
+      id={id}
+      tabIndex={-1}
+      className={author === 'developer' ? `${classes.message} ${classes.mine}` : classes.message}
+      aria-labelledby={name}
+    >
       <h3 id={name} className={classes.author}>
-        {authorOf(message)}{' '}
+        {UNLABELLED.has(author) ? <VisuallyHidden component="span">{said}</VisuallyHidden> : said}{' '}
         <a href={`#${id}`} className={classes.time}>
           {when(time)}
         </a>
@@ -52,14 +61,16 @@ function Announced({ fresh }: { fresh: SavedEvent[] }) {
   );
 }
 
-type Props = { source: string; name: string; children?: ReactNode };
+type Props = { source: string; name: string; children?: (events: SavedEvent[]) => ReactNode };
 
 export function Conversation({ source, name, children }: Props) {
   const { events, fresh, problem } = useLive(source);
   const shown = useMemo(() => entries(events ?? []), [events]);
   const heading = useRef<HTMLHeadingElement>(null);
   const end = useRef<HTMLDivElement>(null);
+  const footer = useRef<HTMLDivElement>(null);
   const missing = usePlace(events?.length, heading, end);
+  usePinned(footer);
   const id = useId();
   return (
     <section aria-labelledby={id} className={classes.conversation}>
@@ -74,8 +85,11 @@ export function Conversation({ source, name, children }: Props) {
       {shown.map((entry) => (
         <Item key={entry.type === 'message' ? entry.message.id : entry.id} entry={entry} />
       ))}
-      <div ref={end}>{children}</div>
+      <div ref={end} />
       {events && problem && <Text role="alert">Showing what was last read. {problem}</Text>}
+      <div ref={footer} className={classes.footer}>
+        {children?.(events ?? [])}
+      </div>
     </section>
   );
 }

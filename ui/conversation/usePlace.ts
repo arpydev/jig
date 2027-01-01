@@ -18,7 +18,9 @@ const rect = (element: Element) => element.getBoundingClientRect();
 
 const view = (end: Element) => {
   const { top, bottom } = rect(end.closest('main')!);
-  return { top: Math.max(0, top), bottom: Math.min(innerHeight, bottom) };
+  const pinned = end.parentElement!.lastElementChild!;
+  const covered = (pinned as HTMLElement).offsetHeight || 0;
+  return { top: Math.max(0, top), bottom: Math.min(innerHeight, bottom) - covered };
 };
 
 const isSeen = (entry: Element, end: Element) => rect(entry).bottom <= view(end).bottom + NEAR;

@@ -101,13 +101,16 @@ export function SessionsPage({ base, run, session, shown, content, heading, onGo
             name={name}
             source={base + addressOf(session)}
           >
-            <ReplyBox
-              folder={base + folder(run)}
-              session={session}
-              name={name}
-              hrefOf={(id) => base + addressOf(id)}
-              onOpen={(id) => onChoose(addressOf(id))}
-            />
+            {(events) => (
+              <ReplyBox
+                folder={base + folder(run)}
+                session={session}
+                name={name}
+                events={events}
+                hrefOf={(id) => base + addressOf(id)}
+                onOpen={(id) => onChoose(addressOf(id))}
+              />
+            )}
           </Conversation>
         ) : (
           <Text c="dimmed">Choose a session to read it.</Text>

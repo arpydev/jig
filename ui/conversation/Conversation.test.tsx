@@ -70,6 +70,15 @@ describe('a conversation', () => {
     expect(shown.textContent).toContain('[image not saved]');
   });
 
+  it('names each message by who said it, showing no name for mine or the agent\'s', async () => {
+    open();
+    const shown = await conversation();
+    for (const [author, seen] of [['Developer', false], ['Agent', false], ['Another session', true]] as const) {
+      const [message] = within(shown).getAllByRole('article', { name: new RegExp(`^${author} `) });
+      expect(message.querySelector('h3')!.firstChild!.nodeType === Node.TEXT_NODE).toBe(seen);
+    }
+  });
+
   it('puts a message\'s headings under its author, without skipping a level', () => {
     render(<Markdown text={'### First\n\n# Top\n\n### Under\n\n#### Deeper\n\n##### Deepest\n\n> ## Quoted'} />);
     expect(screen.getAllByRole('heading').map((heading) => heading.tagName)).toEqual(['H4', 'H4', 'H5', 'H6', 'H6', 'H5']);

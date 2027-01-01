@@ -1,6 +1,7 @@
 import { Button, Text, Textarea } from '@mantine/core';
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { PageLink } from '../shell/PageLink';
+import type { Message as SavedMessage, SavedEvent } from './events';
 import classes from './ReplyBox.module.css';
 import { useWords, type Box, type Message } from './useWords';
 
@@ -8,16 +9,29 @@ type Props = {
   folder: string;
   session: string;
   name: string;
+  events: SavedEvent[];
   hrefOf: (session: string) => string;
   onOpen: (session: string) => void;
 };
-
-const NEAR = 80;
 
 const stateOf = ({ messages }: Box, read?: boolean) => {
   if (messages.some(({ state }) => state === 'not read')) return 'Not read';
   if (messages.length) return 'On its way';
   return read ? 'Read' : '';
+};
+
+const notShown = (messages: Message[], events: SavedEvent[]) => {
+  const said = events.filter(
+    (event): event is SavedMessage => event.event === 'message' && event.author === 'developer',
+  );
+  return messages.filter(({ id, state, words }) => {
+    if (state !== 'on its way') return true;
+    const sentAt = parseInt(id, 16);
+    const at = said.findIndex((event) => event.text === words && Date.parse(event.time) >= sentAt);
+    if (at < 0) return true;
+    said.splice(at, 1);
+    return false;
+  });
 };
 
 function useDraft(key: string) {
@@ -31,18 +45,6 @@ function useDraft(key: string) {
     if ((localStorage.getItem(key) ?? '') === sent) write('');
   };
   return { text, write, clear };
-}
-
-function useShown(ready: boolean) {
-  const shown = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const box = shown.current;
-    const main = box?.closest('main');
-    if (!ready || !box || !main || location.hash) return;
-    const bottom = Math.min(innerHeight, main.getBoundingClientRect().bottom);
-    if (box.getBoundingClientRect().top <= bottom + NEAR) box.scrollIntoView({ block: 'nearest' });
-  }, [ready]);
-  return shown;
 }
 
 function Sent({ message, onAgain }: { message: Message; onAgain?: () => void }) {
@@ -65,12 +67,12 @@ function Sent({ message, onAgain }: { message: Message; onAgain?: () => void }) 
   );
 }
 
-export function ReplyBox({ folder, session, name, hrefOf, onOpen }: Props) {
+export function ReplyBox({ folder, session, name, events, hrefOf, onOpen }: Props) {
   const { box, problem, read, refused, sending, send } = useWords(folder);
   const draft = useDraft(`jig-draft:${folder}`);
-  const shown = useShown(!!box);
   const field = useRef<HTMLTextAreaElement>(null);
   const id = useId();
+  const waiting = notShown(box?.messages ?? [], events);
   const takes = !!box && box.takes !== 'no';
   const here = takes && box.session === session;
   const elsewhere = takes && !here ? box.session : null;
@@ -85,13 +87,15 @@ export function ReplyBox({ folder, session, name, hrefOf, onOpen }: Props) {
     void send(words, id);
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
+    const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+    const newLine = event.shiftKey && !event.ctrlKey && !event.metaKey;
+    if (event.key !== 'Enter' || composing || newLine) return;
     event.preventDefault();
     void sendDraft();
   };
 
   return (
-    <div ref={shown} className={classes.box}>
+    <div className={classes.box}>
       {!box && problem && <Text c="dimmed">The reply box can't be shown.</Text>}
       {elsewhere && (
         <Text size="sm">
@@ -106,9 +110,9 @@ export function ReplyBox({ folder, session, name, hrefOf, onOpen }: Props) {
           No reply box: {box.why}. In a terminal: <code>{box.command}</code>
         </Text>
       )}
-      {box && !elsewhere && box.messages.length > 0 && (
+      {!elsewhere && waiting.length > 0 && (
         <ul className={classes.messages} aria-label="Words sent">
-          {box.messages.map((message) => (
+          {waiting.map((message) => (
             <Sent key={message.id} message={message} onAgain={here ? () => sendAgain(message) : undefined} />
           ))}
         </ul>
@@ -122,7 +126,7 @@ export function ReplyBox({ folder, session, name, hrefOf, onOpen }: Props) {
             id={id}
             ref={field}
             label={`${box.takes === 'reply' ? 'Reply to' : 'Interject in'} ${name}`}
-            description="Ctrl+Enter sends"
+            description="Enter sends, Shift+Enter adds a line"
             autosize
             minRows={2}
             maxRows={10}
